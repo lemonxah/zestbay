@@ -32,7 +32,7 @@ for series in "${SERIES[@]}"; do
     rm -rf "$SRC"
     mkdir -p "$WORK"
     tar -C "$WORK" -xJf "$ORIG"
-    cp -r debian "$SRC/debian"
+    cp -r "$SCRIPT_DIR/debian" "$SRC/debian"
     cat > "$SRC/debian/changelog" <<EOL
 zestbay ($VERSION-0ppa$REV~$series) $series; urgency=medium
 

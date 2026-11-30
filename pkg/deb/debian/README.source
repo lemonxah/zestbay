@@ -1,0 +1,29 @@
+About this packaging
+====================
+
+This directory builds the Ubuntu PPA (pkg/deb/build-ppa.sh). It is not the
+official Debian packaging, and anyone packaging ZestBay for Debian is welcome
+to start from it or ignore it.
+
+ZestBay builds offline against vendored Rust crates. Every GitHub release has
+a source tarball with them included:
+
+    https://github.com/lemonxah/zestbay/releases/download/v<version>/zestbay_<version>.orig.tar.xz
+
+To build from it, unpack the tarball, copy this directory into it as debian/,
+add a debian/changelog entry for the version, and run dpkg-buildpackage:
+
+    tar -xJf zestbay_<version>.orig.tar.xz
+    cp -r zestbay/pkg/deb/debian zestbay-<version>/debian
+    cd zestbay-<version> && dch -v <version>-1 "Release <version>." && dpkg-buildpackage -us -uc
+
+ZestBay needs Rust 1.88 or newer. Debian 13 ships 1.85, so on trixie install
+the build dependencies from trixie-backports (rustc and cargo 1.97 there):
+
+    sudo mk-build-deps -i -r -t 'apt-get -y --no-install-recommends -t trixie-backports' debian/control
+
+Debian unstable has a new enough Rust in the main archive.
+
+pkg/deb/make-orig.sh --out <dir> makes the tarball from a checkout (needs cargo
+and network access). pkg/deb/test-source-build.sh builds the whole thing
+offline in a clean Debian container.

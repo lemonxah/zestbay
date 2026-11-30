@@ -93,15 +93,6 @@ jobs:
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- pkg/
 
-      - name: Check debian/changelog matches Cargo.toml
-        run: |
-          version=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          deb=$(head -1 debian/changelog | sed 's/.*(\(.*\)-[^-]*).*/\1/')
-          if [ "$deb" != "$version" ]; then
-            echo "::error::debian/changelog is at $deb but Cargo.toml is $version"
-            exit 1
-          fi
-
       - name: Build orig tarball
         run: pkg/deb/make-orig.sh --out orig
 

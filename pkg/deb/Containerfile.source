@@ -10,6 +10,6 @@ RUN . /etc/os-release \
          TARGET="-t trixie-backports"; \
        fi \
     && apt-get update \
-    && apt-get install -y --no-install-recommends devscripts equivs git git-buildpackage ca-certificates \
+    && apt-get install -y --no-install-recommends devscripts equivs ca-certificates \
     && mk-build-deps -i -r -t "apt-get -y --no-install-recommends $TARGET" /tmp/control \
     && rm -rf /var/lib/apt/lists/* /tmp/control
