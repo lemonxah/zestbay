@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay"
-version = "1.2.12"
+version = "1.2.13"
 dependencies = [
  "alsa",
  "base64",

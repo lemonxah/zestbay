@@ -1,5 +1,5 @@
 Name:           zestbay
-Version:        1.2.12
+Version:        1.2.13
 Release:        1%{?dist}
 Summary:        PipeWire patchbay and audio routing manager
 
