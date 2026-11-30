@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use alsa::mixer::{Mixer, Selem, SelemChannelId, SelemId};
+use alsa::poll::Descriptors;
 
 use super::types::HwVolume;
 
@@ -38,6 +39,22 @@ impl AlsaHw {
             .entry(card)
             .or_insert_with(|| Mixer::new(&format!("hw:{card}"), true).ok())
             .as_ref()
+    }
+
+    pub fn changed_cards(&mut self) -> Vec<u32> {
+        let mut changed = Vec::new();
+        for (card, mixer) in &self.mixers {
+            let Some(mixer) = mixer else { continue };
+            let Ok(mut fds) = mixer.get() else { continue };
+            if fds.is_empty() {
+                continue;
+            }
+            if matches!(alsa::poll::poll(&mut fds, 0), Ok(n) if n > 0) {
+                let _ = mixer.handle_events();
+                changed.push(*card);
+            }
+        }
+        changed
     }
 
     pub fn retain_cards(&mut self, cards: &[u32]) {

@@ -545,7 +545,7 @@ struct Host {
     last_op_time: Cell<Instant>,
     changes_pending: Cell<bool>,
     owned: RefCell<HashMap<String, (OwnedNodeSpec, OwnedNode)>>,
-    node_proxies: RefCell<HashMap<ObjectId, (PwNode, NodeListener)>>,
+    node_proxies: RefCell<HashMap<ObjectId, (Rc<PwNode>, NodeListener)>>,
     device_proxies: RefCell<HashMap<ObjectId, (Rc<PwDevice>, DeviceListener)>>,
     alsa_hw: RefCell<AlsaHw>,
     hw_controls: RefCell<HashMap<ObjectId, Option<HwControl>>>,
@@ -641,11 +641,22 @@ impl Host {
                 return;
             }
         };
+        let proxy = Rc::new(proxy);
+        let weak = Rc::downgrade(&proxy);
         let on_info = self.mix.clone();
         let on_param = self.mix.clone();
         let listener = proxy
             .add_listener_local()
             .info(move |info| {
+                if info.change_mask().contains(NodeChangeMask::PARAMS)
+                    && let Some(node) = weak.upgrade()
+                    && info.params().iter().any(|p| {
+                        p.id() == ParamType::Props
+                            && p.flags().contains(libspa::param::ParamInfoFlags::READ)
+                    })
+                {
+                    node.enum_params(0, Some(ParamType::Props), 0, u32::MAX);
+                }
                 if !info.change_mask().contains(NodeChangeMask::PROPS) {
                     return;
                 }
@@ -837,20 +848,31 @@ impl Host {
     }
 
     fn poll_hw(&self, now: Instant) {
-        if now.duration_since(self.last_hw_poll.get()) < Duration::from_millis(300) {
-            return;
-        }
-        self.last_hw_poll.set(now);
-        let (ids, cards): (Vec<ObjectId>, Vec<u32>) = {
+        let hw_nodes: Vec<(ObjectId, u32)> = {
             let m = self.mix.mixer.borrow();
             m.nodes
                 .iter()
                 .filter_map(|(id, n)| n.alsa.map(|(card, _, _)| (*id, card)))
-                .unzip()
+                .collect()
         };
-        self.alsa_hw.borrow_mut().retain_cards(&cards);
-        for id in ids {
-            self.refresh_hw(id);
+        let full = now.duration_since(self.last_hw_poll.get()) >= Duration::from_secs(1);
+        if full {
+            self.last_hw_poll.set(now);
+            let cards: Vec<u32> = hw_nodes.iter().map(|(_, c)| *c).collect();
+            self.alsa_hw.borrow_mut().retain_cards(&cards);
+            for (id, _) in &hw_nodes {
+                self.refresh_hw(*id);
+            }
+            return;
+        }
+        let changed = self.alsa_hw.borrow_mut().changed_cards();
+        if changed.is_empty() {
+            return;
+        }
+        for (id, card) in &hw_nodes {
+            if changed.contains(card) {
+                self.refresh_hw(*id);
+            }
         }
     }
 
