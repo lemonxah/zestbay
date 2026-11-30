@@ -32,6 +32,7 @@ Item {
         mouseArea: mouseArea,
         nameMetrics: nameMetrics,
         nameTimer: nameTimer,
+        volumeTimer: volumeTimer,
         nameTip: nameTip,
         nodeContextMenu: graphMenus.elements.nodeContextMenu,
         nudgeTimer: nudgeTimer,
@@ -39,6 +40,7 @@ Item {
         pinTip: pinTip,
         portContextMenu: graphMenus.elements.portContextMenu,
         presetMenu: graphMenus.elements.presetMenu,
+        profileMenu: graphMenus.elements.profileMenu,
         presetSaveDialog: graphMenus.elements.presetSaveDialog,
         repaintTimer: repaintTimer,
         subgraphDialog: graphMenus.elements.subgraphDialog,
@@ -122,6 +124,12 @@ Item {
     property real connectMouseX: 0
     property real connectMouseY: 0
     property int connectAllCount: 0
+    property int volumeDragNodeId: -1
+    property string volumeDragKind: "pw"
+    property var localVolume: ({})
+    property var localMute: ({})
+    property var volumePending: null
+    property real volumeSentAt: 0
     property var connectAllPairs: []
 
     property var nodes: []
@@ -195,6 +203,11 @@ Item {
     property int contextNodeId: -1
     property int contextPortId: -1
     property var contextNode: null
+    property var audioDevices: []
+    property int profileMenuDeviceId: -1
+    property string profileMenuName: ""
+    property var profileMenuProfiles: []
+    property int profileMenuCurrent: -1
     property var contextCanvasPos: null
 
     property string currentSubgraph: ""
@@ -1009,6 +1022,159 @@ Item {
         return Nodes.isValidDropTarget(graphView, port, nodeId);
     }
 
+    function refreshAudioDevices() {
+        try {
+            audioDevices = JSON.parse(controller.get_devices_json());
+        } catch (e) {
+            audioDevices = [];
+        }
+    }
+
+    function prepareProfileMenu(deviceId) {
+        refreshAudioDevices();
+        const dev = audioDevices.find(d => d.id === deviceId);
+        if (!dev)
+            return false;
+        profileMenuDeviceId = dev.id;
+        profileMenuName = dev.name;
+        profileMenuCurrent = dev.current === null || dev.current === undefined ? -1 : dev.current;
+        profileMenuProfiles = dev.profiles;
+        return true;
+    }
+
+    function openProfileMenu(deviceId) {
+        if (prepareProfileMenu(deviceId))
+            elements.profileMenu.popup();
+    }
+
+    function openNodeProfileMenu(n) {
+        const pos = n ? nodePositions[n.id] : null;
+        if (!pos || !prepareProfileMenu(n.deviceId))
+            return;
+        const b = profileRect(n, pos.x, pos.y, calculateNodeHeight(n)).box;
+        const sp = toScreen(b.x, b.y + b.h);
+        elements.profileMenu.popup(sp.x, sp.y + 2);
+    }
+
+    property var profileSwitch: null
+
+    function selectProfile(deviceId, profile) {
+        if (profile.index === profileMenuCurrent)
+            return;
+        controller.set_device_profile(deviceId, profile.index);
+        profileSwitch = {
+            id: deviceId,
+            index: profile.index,
+            name: profileMenuName,
+            label: profile.description
+        };
+        profileCheckTimer.restart();
+        showToast("Switching " + profileMenuName + " to " + profile.description + "\u2026");
+    }
+
+    Timer {
+        id: profileCheckTimer
+        interval: 3000
+        onTriggered: {
+            const s = graphView.profileSwitch;
+            graphView.profileSwitch = null;
+            if (!s)
+                return;
+            graphView.refreshAudioDevices();
+            const dev = graphView.audioDevices.find(d => d.id === s.id);
+            if (dev && dev.current === s.index)
+                graphView.showToast(s.name + " is now on " + s.label + ".");
+            else
+                graphView.showToast(s.name + " did not switch to " + s.label + ". The device may not support it while in use; try Reset device or Restart PipeWire.");
+            graphView.refreshData();
+        }
+    }
+
+    function nodeDevice(n) {
+        return Nodes.nodeDevice(graphView, n);
+    }
+
+    function hasProfileRow(n) {
+        return Nodes.hasProfileRow(graphView, n);
+    }
+
+    function currentProfileLabel(n) {
+        return Nodes.currentProfileLabel(graphView, n);
+    }
+
+    function profileRect(n, nx, ny, nh) {
+        return HitTesting.profileRect(graphView, n, nx, ny, nh);
+    }
+
+    property var deviceReset: null
+
+    function resetDevice(deviceId) {
+        const off = profileMenuProfiles.find(p => p.name === "off");
+        if (!off || profileMenuCurrent < 0 || profileMenuCurrent === off.index)
+            return;
+        deviceReset = {
+            id: deviceId,
+            index: profileMenuCurrent
+        };
+        controller.set_device_profile(deviceId, off.index);
+        deviceResetTimer.restart();
+        showToast("Resetting " + profileMenuName + "\u2026");
+    }
+
+    Timer {
+        id: deviceResetTimer
+        interval: 800
+        onTriggered: {
+            if (graphView.deviceReset)
+                graphView.controller.set_device_profile(graphView.deviceReset.id, graphView.deviceReset.index);
+            graphView.deviceReset = null;
+        }
+    }
+
+    function hasVolume(n) {
+        return Nodes.hasVolume(graphView, n);
+    }
+
+    function hasHwVolume(n) {
+        return Nodes.hasHwVolume(graphView, n);
+    }
+
+    function volumeKinds(n) {
+        return Nodes.volumeKinds(graphView, n);
+    }
+
+    function hasMuteSwitch(n, kind) {
+        return Nodes.hasMuteSwitch(graphView, n, kind);
+    }
+
+    function nodeVolume(n, kind) {
+        return Nodes.nodeVolume(graphView, n, kind);
+    }
+
+    function nodeMuted(n, kind) {
+        return Nodes.nodeMuted(graphView, n, kind);
+    }
+
+    function setVolume(nodeId, value, force, kind) {
+        return Nodes.setVolume(graphView, nodeId, value, force, kind);
+    }
+
+    function flushVolume() {
+        return Nodes.flushVolume(graphView);
+    }
+
+    function toggleMute(n, kind) {
+        return Nodes.toggleMute(graphView, n, kind);
+    }
+
+    function volumeAt(n, sx, kind) {
+        return Nodes.volumeAt(graphView, n, sx, kind);
+    }
+
+    function volumeRects(n, nx, ny, nh, kind) {
+        return HitTesting.volumeRects(graphView, n, nx, ny, nh, kind);
+    }
+
     function connectAllSources(fromPortId, fromDir) {
         return Nodes.connectAllSources(graphView, fromPortId, fromDir);
     }
@@ -1146,6 +1312,11 @@ Item {
         id: nameMetrics
         font: nameTip.font
         text: nameTip.text
+    }
+    Timer {
+        id: volumeTimer
+        interval: 35
+        onTriggered: graphView.flushVolume()
     }
     Timer {
         id: nameTimer

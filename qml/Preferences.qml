@@ -78,6 +78,8 @@ ZbWindow {
 
     readonly property var themeModes: ["system", "dark", "light"]
     readonly property var wireStyles: ["bezier", "straight", "stepped", "circuit"]
+    readonly property var wheelModes: ["zoom", "pan"]
+    property string currentWheelMode: "zoom"
 
     function wireStyleIndex() {
         return Math.max(0, wireStyles.indexOf(pref("wire_style", "bezier")));
@@ -121,6 +123,7 @@ ZbWindow {
         loadPrefs();
         loadSessions();
         sessionError = "";
+        searchField.text = "";
         prefsWindow.visible = true;
         prefsWindow.raise();
         prefsWindow.requestActivate();
@@ -182,6 +185,7 @@ ZbWindow {
         wireSegmented.currentIndex = Qt.binding(() => prefsWindow.wireStyleIndex());
         dragModeChanged(pref("drag_mode", "grab"));
         wheelModeChanged(pref("wheel_mode", "zoom"));
+        wheelSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode)));
         Theme.mode = "system";
         themeSegmented.currentIndex = Qt.binding(() => prefsWindow.themeIndex());
     }
@@ -194,7 +198,58 @@ ZbWindow {
     Shortcut {
         sequence: "Escape"
         enabled: prefsWindow.visible
-        onActivated: prefsWindow.visible = false
+        onActivated: {
+            if (searchField.text !== "")
+                searchField.text = "";
+            else
+                prefsWindow.visible = false;
+        }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: prefsWindow.visible
+        onActivated: {
+            searchField.forceActiveFocus();
+            searchField.selectAll();
+        }
+    }
+
+    property bool noMatches: false
+
+    function searchWords(q) {
+        return q.toLowerCase().split(/\s+/).filter(w => w.length > 0);
+    }
+
+    function matchesWords(text, words) {
+        const t = text.toLowerCase();
+        return words.every(w => t.indexOf(w) >= 0);
+    }
+
+    function searchText(item) {
+        let out = "";
+        if (typeof item.title === "string")
+            out += " " + item.title;
+        if (typeof item.description === "string")
+            out += " " + item.description;
+        if (Array.isArray(item.model))
+            out += " " + item.model.filter(m => typeof m === "string").join(" ");
+        const kids = item.children || [];
+        for (let i = 0; i < kids.length; i++)
+            out += searchText(kids[i]);
+        return out;
+    }
+
+    function applySearch() {
+        const words = searchWords(searchField.text);
+        let any = false;
+        const sections = settingsColumn.children;
+        for (let i = 0; i < sections.length; i++) {
+            if (typeof sections[i].applyFilter === "function" && sections[i].applyFilter(words))
+                any = true;
+        }
+        noMatches = words.length > 0 && !any;
+        prefsFlickable.contentY = 0;
     }
 
     component RowText: ColumnLayout {
@@ -226,9 +281,60 @@ ZbWindow {
         id: section
         property string label
         property string hint: ""
+        property bool filterRows: true
+        property bool matched: true
         default property alias rows: rowsColumn.data
         Layout.fillWidth: true
         spacing: Theme.grid * 2
+        visible: matched
+
+        function showAllRows() {
+            if (!filterRows)
+                return;
+            const kids = rowsColumn.children;
+            for (let i = 0; i < kids.length; i++)
+                kids[i].visible = true;
+        }
+
+        function applyFilter(words) {
+            if (words.length === 0) {
+                showAllRows();
+                matched = true;
+                return true;
+            }
+            if (prefsWindow.matchesWords(label, words)) {
+                showAllRows();
+                matched = true;
+                return true;
+            }
+            if (!filterRows) {
+                matched = prefsWindow.matchesWords(label + " " + hint + " " + prefsWindow.searchText(rowsColumn), words);
+                return matched;
+            }
+            let any = false;
+            let pending = null;
+            const kids = rowsColumn.children;
+            for (let i = 0; i < kids.length; i++) {
+                const kid = kids[i];
+                const text = prefsWindow.searchText(kid);
+                if (text.trim() === "") {
+                    kid.visible = false;
+                    if (any)
+                        pending = kid;
+                    continue;
+                }
+                const ok = prefsWindow.matchesWords(label + " " + text, words);
+                kid.visible = ok;
+                if (ok) {
+                    if (pending)
+                        pending.visible = true;
+                    pending = null;
+                    any = true;
+                }
+            }
+            matched = any;
+            return any;
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -435,9 +541,33 @@ ZbWindow {
             title: "Preferences"
         }
 
+        ZbSearchField {
+            id: searchField
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.dialogPadding
+            Layout.rightMargin: Theme.dialogPadding
+            Layout.bottomMargin: Theme.grid * 4
+            placeholderText: "Search settings (Ctrl+F)"
+            onTextChanged: prefsWindow.applySearch()
+        }
+
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: Theme.dialogPadding * 2
+                width: parent.width - Theme.dialogPadding * 2
+                horizontalAlignment: Text.AlignHCenter
+                visible: prefsWindow.noMatches
+                wrapMode: Text.WordWrap
+                text: "No settings match \u201c" + searchField.text.trim() + "\u201d"
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.sizeBody
+                color: Theme.textMuted
+            }
 
             Flickable {
                 id: prefsFlickable
@@ -462,6 +592,7 @@ ZbWindow {
                     SettingsSection {
                         label: "Session"
                         hint: "Switching saves this session and loads the other."
+                        filterRows: false
 
                         RowText {
                             Layout.fillWidth: true
@@ -830,6 +961,30 @@ ZbWindow {
                                 model: ["Curved", "Straight", "Stepped", "Circuit"]
                                 currentIndex: prefsWindow.wireStyleIndex()
                                 onActivated: index => prefsWindow.setWireStyle(prefsWindow.wireStyles[index])
+                            }
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.grid * 4
+                            Layout.rightMargin: Theme.grid * 4
+                            Layout.topMargin: Theme.grid * 3
+                            Layout.bottomMargin: Theme.grid * 3
+                            spacing: Theme.grid * 4
+                            RowText {
+                                Layout.fillWidth: true
+                                title: "Scroll wheel"
+                                description: "What the scroll wheel does on the canvas. With Pan, Ctrl+scroll zooms and Shift+scroll pans sideways. The same switch is in the top bar."
+                            }
+                            ZbSegmented {
+                                id: wheelSegmented
+                                Layout.alignment: Qt.AlignVCenter
+                                model: ["Zoom", "Pan"]
+                                currentIndex: Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode))
+                                onActivated: index => {
+                                    prefsWindow.wheelModeChanged(prefsWindow.wheelModes[index]);
+                                    wheelSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode)));
+                                }
                             }
                         }
                         ZbDivider { Layout.fillWidth: true }

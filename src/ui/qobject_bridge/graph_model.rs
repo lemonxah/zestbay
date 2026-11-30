@@ -279,6 +279,25 @@ pub(super) fn node_to_json(
         val["vdevId"] = serde_json::json!(vdev);
     }
 
+    if let Some(ref v) = n.volume {
+        val["volume"] = serde_json::json!(v.level());
+        val["muted"] = serde_json::json!(v.mute);
+    }
+
+    if let Some(device_id) = n.device_id {
+        val["deviceId"] = serde_json::json!(device_id);
+    }
+
+    if let Some(ref hw) = n.hw_volume {
+        val["hwVolume"] = serde_json::json!(hw.level);
+        if let Some(db) = hw.db {
+            val["hwDb"] = serde_json::json!(db);
+        }
+        if let Some(m) = hw.mute {
+            val["hwMuted"] = serde_json::json!(m);
+        }
+    }
+
     if !n.media_name.is_empty() && n.media_name != n.display_name() {
         val["mediaName"] = serde_json::json!(n.media_name);
     }

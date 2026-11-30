@@ -79,6 +79,49 @@ pub struct Node {
     pub subgraph: Option<SubgraphTag>,
     pub vdev_id: Option<String>,
     pub media_name: String,
+    pub volume: Option<NodeVolume>,
+    pub hw_volume: Option<HwVolume>,
+    pub device_id: Option<ObjectId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceProfile {
+    pub index: i32,
+    pub name: String,
+    pub description: String,
+    pub available: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AudioDevice {
+    pub id: ObjectId,
+    pub name: String,
+    pub profiles: Vec<DeviceProfile>,
+    pub current: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HwVolume {
+    pub level: f32,
+    pub db: Option<f32>,
+    pub mute: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeVolume {
+    pub channels: Vec<f32>,
+    pub mute: bool,
+}
+
+impl NodeVolume {
+    pub fn level(&self) -> f32 {
+        self.channels
+            .iter()
+            .copied()
+            .fold(0.0f32, f32::max)
+            .max(0.0)
+            .cbrt()
+    }
 }
 
 impl Node {
@@ -158,6 +201,7 @@ pub enum PwEvent {
     LinkRemoved(ObjectId),
     Error(String),
     BatchComplete,
+    DevicesChanged,
     Plugin(PluginEvent),
 }
 
@@ -236,6 +280,26 @@ pub enum PwCommand {
     },
     SetMediaNames {
         enabled: bool,
+    },
+    SetNodeVolume {
+        node_id: ObjectId,
+        volume: f32,
+    },
+    SetNodeMute {
+        node_id: ObjectId,
+        mute: bool,
+    },
+    SetNodeHwVolume {
+        node_id: ObjectId,
+        volume: f32,
+    },
+    SetNodeHwMute {
+        node_id: ObjectId,
+        mute: bool,
+    },
+    SetDeviceProfile {
+        device_id: ObjectId,
+        index: i32,
     },
 }
 

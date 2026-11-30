@@ -615,6 +615,7 @@ each release.
 
 **Runtime:**
 - PipeWire
+- ALSA library (libasound)
 - Qt6 (Base, Declarative)
 - lilv, LV2, suil
 - GTK3
@@ -633,9 +634,9 @@ each release.
 ```sh
 # Build dependencies
 sudo apt install build-essential pkg-config cmake clang libclang-dev \
-    libpipewire-0.3-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev \
-    qt6-declarative-private-dev liblilv-dev lv2-dev libsuil-dev libdbus-1-dev \
-    libx11-dev libgtk-3-dev
+    libpipewire-0.3-dev libasound2-dev qt6-base-dev qt6-base-private-dev \
+    qt6-declarative-dev qt6-declarative-private-dev liblilv-dev lv2-dev libsuil-dev \
+    libdbus-1-dev libx11-dev libgtk-3-dev
 
 # QML modules ZestBay loads when it runs
 sudo apt install qml6-module-qtquick qml6-module-qtquick-controls \
@@ -650,15 +651,15 @@ The `rustc` package on Debian 13 and Ubuntu 24.04 is older than ZestBay needs, s
 
 ```sh
 sudo dnf install rust cargo clang cmake pkgconf-pkg-config pipewire-devel \
-    qt6-qtbase-devel qt6-qtdeclarative-devel lilv-devel lv2-devel suil-devel \
+    alsa-lib-devel qt6-qtbase-devel qt6-qtdeclarative-devel lilv-devel lv2-devel suil-devel \
     gtk3-devel libX11-devel dbus-devel
 ```
 
 #### Arch Linux
 
 ```sh
-sudo pacman -S --needed base-devel rust clang cmake pipewire qt6-base \
-    qt6-declarative lilv lv2 suil gtk3 libx11 dbus
+sudo pacman -S --needed base-devel rust clang cmake pipewire alsa-lib \
+    qt6-base qt6-declarative lilv lv2 suil gtk3 libx11 dbus
 ```
 
 Leave out `rust` if you manage your toolchain with `rustup`.

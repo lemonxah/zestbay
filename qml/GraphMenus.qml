@@ -14,6 +14,7 @@ Item {
         subgraphDialog: subgraphDialog,
         vdevDialog: vdevDialog,
         presetMenu: presetMenu,
+        profileMenu: profileMenu,
         presetSaveDialog: presetSaveDialog,
         deleteSelectionDialog: deleteSelectionDialog
     })
@@ -395,6 +396,7 @@ Item {
 
     ZbMenu {
         id: canvasContextMenu
+        onAboutToShow: graph.refreshAudioDevices()
 
         ZbMenuItem {
             text: graph.canUndo ? "Undo " + graph.undoStack[graph.undoStack.length - 1].label : "Undo"
@@ -452,6 +454,23 @@ Item {
                     graph.pendingPluginName = "";
                 }
                 graph.openPluginBrowser();
+            }
+        }
+
+        ZbMenu {
+            id: devicesMenu
+            title: "Audio devices"
+            enabled: graph.audioDevices.length > 0
+
+            Instantiator {
+                model: graph.audioDevices
+                delegate: ZbMenuItem {
+                    required property var modelData
+                    text: modelData.name + "\u2026"
+                    onTriggered: graph.openProfileMenu(modelData.id)
+                }
+                onObjectAdded: (index, object) => devicesMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => devicesMenu.removeItem(object)
             }
         }
 
@@ -575,6 +594,38 @@ Item {
                 graph.controller.add_virtual_device(name, kind, channels);
             else
                 graph.controller.update_virtual_device(vdevId, name, channels);
+        }
+    }
+
+    ZbMenu {
+        id: profileMenu
+
+        ZbMenuItem {
+            text: graph.profileMenuName
+            enabled: false
+        }
+
+        ZbMenuSeparator {}
+
+        Instantiator {
+            model: graph.profileMenuProfiles
+            delegate: ZbMenuItem {
+                required property var modelData
+                text: modelData.description
+                selected: modelData.index === graph.profileMenuCurrent
+                enabled: modelData.available
+                onTriggered: graph.selectProfile(graph.profileMenuDeviceId, modelData)
+            }
+            onObjectAdded: (index, object) => profileMenu.insertItem(index + 2, object)
+            onObjectRemoved: (index, object) => profileMenu.removeItem(object)
+        }
+
+        ZbMenuSeparator {}
+
+        ZbMenuItem {
+            text: "Reset device (off and back on)"
+            enabled: graph.profileMenuCurrent >= 0 && graph.profileMenuProfiles.some(p => p.name === "off") && graph.profileMenuProfiles.some(p => p.index === graph.profileMenuCurrent && p.name !== "off")
+            onTriggered: graph.resetDevice(graph.profileMenuDeviceId)
         }
     }
 

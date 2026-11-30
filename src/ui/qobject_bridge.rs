@@ -164,6 +164,18 @@ pub mod qobject {
         fn set_plugin_bypass(self: Pin<&mut Self>, node_id: u32, bypassed: bool);
 
         #[qinvokable]
+        fn set_node_volume(self: Pin<&mut Self>, node_id: u32, volume: f64);
+
+        #[qinvokable]
+        fn set_node_mute(self: Pin<&mut Self>, node_id: u32, mute: bool);
+
+        #[qinvokable]
+        fn set_node_hw_volume(self: Pin<&mut Self>, node_id: u32, volume: f64);
+
+        #[qinvokable]
+        fn set_node_hw_mute(self: Pin<&mut Self>, node_id: u32, mute: bool);
+
+        #[qinvokable]
         fn set_plugin_enabled(self: Pin<&mut Self>, node_id: u32, enabled: bool);
 
         #[qinvokable]
@@ -233,6 +245,12 @@ pub mod qobject {
 
         #[qinvokable]
         fn get_node_names_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn get_devices_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn set_device_profile(self: Pin<&mut Self>, device_id: u32, index: i32);
 
         #[qinvokable]
         fn add_rule(

@@ -303,6 +303,12 @@ function drawNode(graph, ctx, node, nx, ny) {
         ctx.fillText(label, lx + 12, cy);
     }
 
+    var volKinds = graph.volumeKinds(node);
+    for (var vk = 0; vk < volKinds.length; vk++)
+        drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, volKinds[vk]);
+    if (graph.hasProfileRow(node))
+        drawProfileRow(graph, ctx, node, nx, ny, nw, nh);
+
     if (isSubgraph) {
         ctx.fillStyle = "" + graph.theme.borderHairline;
         ctx.fillRect(nx + 1, ny + nh - graph.theme.nodeFooter, nw - 2, 1);
@@ -401,6 +407,90 @@ function drawNode(graph, ctx, node, nx, ny) {
         }
     }
     ctx.restore();
+}
+
+function drawProfileRow(graph, ctx, node, nx, ny, nw, nh) {
+    var pr = graph.profileRect(node, nx, ny, nh);
+    var b = pr.box;
+    var hover = graph.hoveredButton === node.id + ":profile";
+    ctx.fillStyle = "" + graph.theme.borderHairline;
+    ctx.fillRect(nx + 1, pr.row.y, nw - 2, 1);
+    graph.roundRectPath(ctx, b.x, b.y, b.w, b.h, graph.theme.radiusSmall);
+    ctx.fillStyle = "" + (hover ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fill();
+    graph.drawGlyph(ctx, "settings", b.x + 6, b.y + (b.h - 12) / 2, 12, graph.theme.textIcon);
+    ctx.font = graph.fontSpec(500, 11, false);
+    ctx.fillStyle = "" + graph.theme.textPrimary;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(graph.elide(ctx, graph.currentProfileLabel(node), b.w - 24 - 18), b.x + 24, b.y + b.h / 2 + 0.5);
+    graph.drawGlyph(ctx, "chevronDown", b.x + b.w - 14, b.y + (b.h - 8) / 2, 8, graph.theme.textMuted);
+}
+
+function drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, kind) {
+    var vr = graph.volumeRects(node, nx, ny, nh, kind);
+    var prefix = kind === "hw" ? "hw" : "";
+    var vol = graph.nodeVolume(node, kind);
+    var muted = graph.nodeMuted(node, kind);
+    var canMute = graph.hasMuteSwitch(node, kind);
+    var hoverMute = canMute && graph.hoveredButton === node.id + ":" + prefix + "mute";
+    var hoverVol = graph.hoveredButton === node.id + ":" + prefix + "volume" || (graph.volumeDragNodeId === node.id && graph.volumeDragKind === kind);
+    ctx.fillStyle = "" + graph.theme.borderHairline;
+    ctx.fillRect(nx + 1, vr.row.y, nw - 2, 1);
+    if (hoverMute) {
+        graph.roundRectPath(ctx, vr.mute.x, vr.mute.y, vr.mute.w, vr.mute.h, graph.theme.radiusSmall);
+        ctx.fillStyle = "" + graph.theme.bgHover;
+        ctx.fill();
+    }
+    var iconCol = muted ? graph.theme.textDestructive : (hoverMute ? graph.theme.textPrimary : (canMute ? graph.theme.textIcon : graph.theme.textDisabled));
+    graph.drawGlyph(ctx, "speaker", vr.mute.x + 3, vr.mute.y + 3, 14, iconCol);
+    if (muted) {
+        ctx.save();
+        ctx.strokeStyle = "" + graph.theme.textDestructive;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(vr.mute.x + 3, vr.mute.y + 3);
+        ctx.lineTo(vr.mute.x + vr.mute.w - 3, vr.mute.y + vr.mute.h - 3);
+        ctx.stroke();
+        ctx.restore();
+    }
+    if (kind === "hw") {
+        ctx.font = graph.fontSpec(600, graph.theme.sizeBadge, true);
+        ctx.fillStyle = "" + graph.theme.textMuted;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText("HW", vr.tag.x, vr.tag.y + 0.5);
+    }
+    var track = vr.track;
+    graph.roundRectPath(ctx, track.x, track.y, track.w, track.h, track.h / 2);
+    ctx.fillStyle = "" + graph.theme.borderStrong;
+    ctx.fill();
+    var fillCol = muted ? graph.theme.textDisabled : (kind === "hw" ? graph.theme.textSecondary : graph.theme.accent);
+    if (vol > 0) {
+        graph.roundRectPath(ctx, track.x, track.y, Math.max(track.h, track.w * vol), track.h, track.h / 2);
+        ctx.fillStyle = "" + fillCol;
+        ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(track.x + track.w * vol, track.y + track.h / 2, hoverVol ? 6 : 5, 0, Math.PI * 2);
+    ctx.fillStyle = "" + graph.theme.bgSurface;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "" + fillCol;
+    ctx.stroke();
+    var text;
+    if (muted)
+        text = "muted";
+    else if (kind === "hw" && typeof node.hwDb === "number" && graph.volumeDragNodeId !== node.id)
+        text = (node.hwDb <= -99 ? "-\u221e" : node.hwDb.toFixed(1)) + " dB";
+    else
+        text = Math.round(vol * 100) + "%";
+    ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);
+    ctx.fillStyle = "" + (muted ? graph.theme.textDisabled : graph.theme.textSecondary);
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, vr.text.x, vr.text.y + 0.5);
 }
 
 function drawPin(graph, ctx, port, nodeId, cx, cy, nodeSelected) {

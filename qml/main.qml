@@ -388,8 +388,11 @@ ZbWindow {
     }
 
     function setWheelMode(mode) {
+        if (graphView.wheelMode === mode)
+            return;
         controller.set_preference("wheel_mode", mode);
         graphView.wheelMode = mode;
+        graphView.showToast(mode === "pan" ? "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways." : "Scroll wheel zooms.");
     }
 
     function setSnapToGrid(on) {
@@ -623,6 +626,50 @@ ZbWindow {
 
             Rectangle {
                 implicitHeight: Theme.controlHeight
+                implicitWidth: wheelRow.implicitWidth + 2
+                radius: Theme.radiusControl
+                color: Theme.bgRaised
+                border.width: 1
+                border.color: Theme.borderStrong
+
+                Row {
+                    id: wheelRow
+                    anchors.centerIn: parent
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        leftPadding: 10
+                        rightPadding: 6
+                        text: "Scroll"
+                        font.family: Theme.fontSans
+                        font.pixelSize: 11
+                        color: Theme.textMuted
+                    }
+                    ZoomCell {
+                        width: 70
+                        iconName: "search"
+                        label: "Zoom"
+                        active: graphView.wheelMode === "zoom"
+                        tip: "Scroll wheel zooms"
+                        onClicked: mainWindow.setWheelMode("zoom")
+                    }
+                    Rectangle {
+                        width: 1
+                        height: Theme.controlHeight - 2
+                        color: Theme.borderHairline
+                    }
+                    ZoomCell {
+                        width: 62
+                        iconName: "grab"
+                        label: "Pan"
+                        active: graphView.wheelMode === "pan"
+                        tip: "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways"
+                        onClicked: mainWindow.setWheelMode("pan")
+                    }
+                }
+            }
+
+            Rectangle {
+                implicitHeight: Theme.controlHeight
                 implicitWidth: zoomRow.implicitWidth + 2
                 radius: Theme.radiusControl
                 color: Theme.bgRaised
@@ -632,19 +679,6 @@ ZbWindow {
                 Row {
                     id: zoomRow
                     anchors.centerIn: parent
-                    ZoomCell {
-                        width: 64
-                        iconName: graphView.wheelMode === "pan" ? "grab" : "search"
-                        label: graphView.wheelMode === "pan" ? "Pan" : "Zoom"
-                        active: graphView.wheelMode === "pan"
-                        tip: graphView.wheelMode === "pan" ? "Scroll wheel pans; Ctrl+scroll zooms, Shift+scroll pans sideways. Click to make the wheel zoom." : "Scroll wheel zooms. Click to make the wheel pan, with Ctrl+scroll to zoom."
-                        onClicked: mainWindow.setWheelMode(graphView.wheelMode === "pan" ? "zoom" : "pan")
-                    }
-                    Rectangle {
-                        width: 1
-                        height: Theme.controlHeight - 2
-                        color: Theme.borderHairline
-                    }
                     ZoomCell {
                         iconName: "minus"
                         tip: "Zoom out"
@@ -1249,7 +1283,8 @@ ZbWindow {
         onSnapToGridChanged: enabled => graphView.snapToGrid = enabled
         onGridSizeChanged: px => graphView.gridSize = px
         onDragModeChanged: mode => graphView.dragMode = mode
-        onWheelModeChanged: mode => graphView.wheelMode = mode
+        currentWheelMode: graphView.wheelMode
+        onWheelModeChanged: mode => mainWindow.setWheelMode(mode)
         onNodeSpacingChanged: px => graphView.nodeSpacing = px
         onCardRowChanged: px => graphView.cardRow = px
         onWireStyleChanged: style => graphView.wireStyle = style

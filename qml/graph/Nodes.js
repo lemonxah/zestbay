@@ -179,6 +179,125 @@ function visiblePortCount(graph, ports) {
     return Math.min(ports.length, Math.max(last + 1, 3));
 }
 
+function hasVolume(graph, n) {
+    return !!n && typeof n.volume === "number";
+}
+
+function hasHwVolume(graph, n) {
+    return !!n && typeof n.hwVolume === "number";
+}
+
+function volumeKinds(graph, n) {
+    var kinds = [];
+    if (hasVolume(graph, n))
+        kinds.push("pw");
+    if (hasHwVolume(graph, n))
+        kinds.push("hw");
+    return kinds;
+}
+
+function nodeDevice(graph, n) {
+    if (!n || n.deviceId === undefined)
+        return null;
+    for (var i = 0; i < graph.audioDevices.length; i++) {
+        if (graph.audioDevices[i].id === n.deviceId)
+            return graph.audioDevices[i];
+    }
+    return null;
+}
+
+function hasProfileRow(graph, n) {
+    return !!n && n.type === "Sink" && nodeDevice(graph, n) !== null;
+}
+
+function currentProfileLabel(graph, n) {
+    var dev = nodeDevice(graph, n);
+    if (!dev)
+        return "";
+    for (var i = 0; i < dev.profiles.length; i++) {
+        if (dev.profiles[i].index === dev.current)
+            return dev.profiles[i].description;
+    }
+    return "Profile\u2026";
+}
+
+function hasMuteSwitch(graph, n, kind) {
+    return kind !== "hw" || typeof n.hwMuted === "boolean";
+}
+
+function nodeVolume(graph, n, kind) {
+    var local = graph.localVolume[kind + ":" + n.id];
+    var dragging = graph.volumeDragNodeId === n.id && graph.volumeDragKind === kind;
+    if (local && (dragging || Date.now() - local.t < 1000))
+        return local.v;
+    return kind === "hw" ? n.hwVolume : n.volume;
+}
+
+function nodeMuted(graph, n, kind) {
+    var local = graph.localMute[kind + ":" + n.id];
+    if (local && Date.now() - local.t < 1000)
+        return local.m;
+    return kind === "hw" ? !!n.hwMuted : !!n.muted;
+}
+
+function sendVolume(graph, nodeId, v, kind) {
+    graph.volumeSentAt = Date.now();
+    if (kind === "hw")
+        graph.controller.set_node_hw_volume(nodeId, v);
+    else
+        graph.controller.set_node_volume(nodeId, v);
+}
+
+function setVolume(graph, nodeId, value, force, kind) {
+    var v = Math.max(0, Math.min(1, value));
+    graph.localVolume[kind + ":" + nodeId] = {
+        v: v,
+        t: Date.now()
+    };
+    if (force || Date.now() - graph.volumeSentAt > 30) {
+        sendVolume(graph, nodeId, v, kind);
+    } else {
+        graph.volumePending = {
+            id: nodeId,
+            v: v,
+            kind: kind
+        };
+        graph.elements.volumeTimer.restart();
+    }
+    graph.elements.canvas.requestPaint();
+}
+
+function flushVolume(graph) {
+    var p = graph.volumePending;
+    graph.volumePending = null;
+    if (p)
+        sendVolume(graph, p.id, p.v, p.kind);
+}
+
+function toggleMute(graph, n, kind) {
+    if (!n || !hasMuteSwitch(graph, n, kind))
+        return;
+    var m = !graph.nodeMuted(n, kind);
+    graph.localMute[kind + ":" + n.id] = {
+        m: m,
+        t: Date.now()
+    };
+    if (kind === "hw")
+        graph.controller.set_node_hw_mute(n.id, m);
+    else
+        graph.controller.set_node_mute(n.id, m);
+    graph.elements.canvas.requestPaint();
+}
+
+function volumeAt(graph, n, sx, kind) {
+    var pos = graph.nodePositions[n.id];
+    if (!pos)
+        return graph.nodeVolume(n, kind);
+    var vr = graph.volumeRects(n, pos.x, pos.y, graph.calculateNodeHeight(n), kind);
+    var c = graph.toCanvas(sx, 0);
+    return Math.max(0, Math.min(1, (c.x - vr.track.x) / vr.track.w));
+}
+
 function isMeterNode(graph, n) {
     return !!n && n.type === "Plugin" && (n.meterChannels || 0) > 0;
 }
@@ -214,6 +333,7 @@ function computeNodeLayout(graph, node, sorted) {
         h += graph.theme.nodeFooter;
     if (node.type === "Plugin" && !meter)
         h += graph.theme.nodePresetRow;
+    h += graph.theme.nodeVolumeRow * (graph.volumeKinds(node).length + (graph.hasProfileRow(node) ? 1 : 0));
     return {
         inputs: visIn,
         outputs: visOut,

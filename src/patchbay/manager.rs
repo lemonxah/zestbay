@@ -1134,6 +1134,9 @@ mod tests {
             subgraph: None,
             vdev_id: None,
             media_name: String::new(),
+            volume: None,
+            hw_volume: None,
+            device_id: None,
         }
     }
 

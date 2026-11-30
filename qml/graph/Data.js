@@ -200,6 +200,7 @@ function refreshDataNow(graph) {
         graph.nodeStylesLoaded = true;
     }
 
+    graph.refreshAudioDevices();
     try {
         var nodesJson = graph.controller.get_nodes_json();
         var linksJson = graph.controller.get_links_json();

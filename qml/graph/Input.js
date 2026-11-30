@@ -242,6 +242,13 @@ function keyReleased(graph, event) {
 function pointerDoubleClicked(graph, mouse) {
         if (mouse.button !== Qt.LeftButton)
             return;
+        var volHit = graph.findButtonAt(mouse.x, mouse.y);
+        if (volHit && volHit.button === "volume") {
+            graph.setVolume(volHit.nodeId, 1, true, "pw");
+            return;
+        }
+        if (volHit && (volHit.button === "hwvolume" || volHit.button === "hwmute" || volHit.button === "mute"))
+            return;
         var dn = graph.findNodeData(graph.findNodeAt(mouse.x, mouse.y));
         if (dn && dn.type === "Subgraph")
             graph.enterSubgraph(dn.subgraphId);
@@ -340,7 +347,19 @@ function pointerPressed(graph, mouse) {
 
             var btnHit = graph.findButtonAt(mouse.x, mouse.y);
             if (btnHit) {
-                if (btnHit.button === "toggle") {
+                if (btnHit.button === "profile") {
+                    graph.openNodeProfileMenu(graph.findNodeData(btnHit.nodeId));
+                    return;
+                } else if (btnHit.button === "mute" || btnHit.button === "hwmute") {
+                    graph.toggleMute(graph.findNodeData(btnHit.nodeId), btnHit.kind);
+                    return;
+                } else if (btnHit.button === "volume" || btnHit.button === "hwvolume") {
+                    var vn = graph.findNodeData(btnHit.nodeId);
+                    graph.volumeDragNodeId = btnHit.nodeId;
+                    graph.volumeDragKind = btnHit.kind;
+                    graph.setVolume(btnHit.nodeId, graph.volumeAt(vn, mouse.x, btnHit.kind), false, btnHit.kind);
+                    return;
+                } else if (btnHit.button === "toggle") {
                     var tn = graph.findNodeData(btnHit.nodeId);
                     if (tn)
                         graph.toggleExpanded(tn);
@@ -518,6 +537,12 @@ function pointerPressed(graph, mouse) {
 
 function pointerPositionChanged(graph, mouse) {
         graph.shiftHeld = !!(mouse.modifiers & Qt.ShiftModifier);
+        if (graph.volumeDragNodeId >= 0) {
+            var dragged = graph.findNodeData(graph.volumeDragNodeId);
+            if (dragged)
+                graph.setVolume(dragged.id, graph.volumeAt(dragged, mouse.x, graph.volumeDragKind), false, graph.volumeDragKind);
+            return;
+        }
         if (graph.placingNodeId >= 0) {
             var pc = graph.toCanvas(mouse.x, mouse.y);
             var pn = graph.findNodeData(graph.placingNodeId);
@@ -643,6 +668,16 @@ function pointerPositionChanged(graph, mouse) {
 
 function pointerReleased(graph, mouse) {
         graph.activeSnapLines = [];
+        if (graph.volumeDragNodeId >= 0 && mouse.button === Qt.LeftButton) {
+            var released = graph.findNodeData(graph.volumeDragNodeId);
+            var releasedKind = graph.volumeDragKind;
+            graph.volumeDragNodeId = -1;
+            graph.elements.volumeTimer.stop();
+            graph.volumePending = null;
+            if (released)
+                graph.setVolume(released.id, graph.volumeAt(released, mouse.x, releasedKind), true, releasedKind);
+            return;
+        }
         if (mouse.button === Qt.MiddleButton) {
             graph.middlePanning = false;
             graph.updateCursor();
@@ -813,6 +848,15 @@ function pointerReleased(graph, mouse) {
 
 function pointerWheel(graph, wheel) {
         var ctrl = !!(wheel.modifiers & Qt.ControlModifier);
+        var wheelHit = graph.findButtonAt(wheel.x, wheel.y);
+        if (wheelHit && wheelHit.kind && wheel.angleDelta.y !== 0) {
+            var wn = graph.findNodeData(wheelHit.nodeId);
+            if (wn) {
+                var step = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
+                graph.setVolume(wn.id, Math.round((graph.nodeVolume(wn, wheelHit.kind) + step) * 20) / 20, true, wheelHit.kind);
+            }
+            return;
+        }
         if (graph.wheelMode === "pan" && !ctrl) {
             graph.panByWheel(wheel);
             return;

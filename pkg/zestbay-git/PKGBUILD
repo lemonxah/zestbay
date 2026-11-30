@@ -8,6 +8,7 @@ license=('MIT')
 options=('!lto' '!debug')
 depends=(
   'pipewire'
+  'alsa-lib'
   'qt6-base'
   'qt6-declarative'
   'lilv'
@@ -25,6 +26,7 @@ makedepends=(
   'qt6-base'
   'qt6-declarative'
   'pipewire'
+  'alsa-lib'
   'lilv'
   'lv2'
   'libx11'

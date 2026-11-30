@@ -60,6 +60,7 @@ pub struct GraphState {
     nodes: RwLock<HashMap<ObjectId, Node>>,
     ports: RwLock<HashMap<ObjectId, Port>>,
     links: RwLock<HashMap<ObjectId, Link>>,
+    devices: RwLock<BTreeMap<ObjectId, AudioDevice>>,
     change_counter: RwLock<u64>,
 }
 
@@ -78,10 +79,60 @@ impl GraphState {
     }
 
     pub fn clear(&self) {
+        self.devices.write().clear();
         self.links.write().clear();
         self.ports.write().clear();
         self.nodes.write().clear();
         self.mark_changed();
+    }
+
+    pub fn insert_device(&self, id: ObjectId, name: String) {
+        self.devices.write().entry(id).or_insert_with(|| AudioDevice {
+            id,
+            name,
+            ..Default::default()
+        });
+    }
+
+    pub fn remove_device(&self, id: ObjectId) -> bool {
+        let removed = self.devices.write().remove(&id).is_some();
+        if removed {
+            self.mark_changed();
+        }
+        removed
+    }
+
+    pub fn set_device_profile(&self, id: ObjectId, index: u32, profile: DeviceProfile) -> bool {
+        let mut devices = self.devices.write();
+        let Some(dev) = devices.get_mut(&id) else {
+            return false;
+        };
+        if index == 0 {
+            dev.profiles.clear();
+        }
+        dev.profiles.retain(|p| p.index != profile.index);
+        dev.profiles.push(profile);
+        drop(devices);
+        self.mark_changed();
+        true
+    }
+
+    pub fn set_device_current(&self, id: ObjectId, current: Option<i32>) -> bool {
+        let mut devices = self.devices.write();
+        let Some(dev) = devices.get_mut(&id) else {
+            return false;
+        };
+        if dev.current == current {
+            return false;
+        }
+        dev.current = current;
+        drop(devices);
+        self.mark_changed();
+        true
+    }
+
+    pub fn get_devices(&self) -> Vec<AudioDevice> {
+        self.devices.read().values().cloned().collect()
     }
 
     pub fn insert_node(&self, node: Node) {
@@ -141,6 +192,28 @@ impl GraphState {
             node.description = description.to_string();
             self.mark_changed();
         }
+    }
+
+    pub fn set_node_hw_volume(&self, id: ObjectId, hw: Option<HwVolume>) -> bool {
+        if let Some(node) = self.nodes.write().get_mut(&id)
+            && node.hw_volume != hw
+        {
+            node.hw_volume = hw;
+            self.mark_changed();
+            return true;
+        }
+        false
+    }
+
+    pub fn set_node_volume(&self, id: ObjectId, volume: Option<NodeVolume>) -> bool {
+        if let Some(node) = self.nodes.write().get_mut(&id)
+            && node.volume != volume
+        {
+            node.volume = volume;
+            self.mark_changed();
+            return true;
+        }
+        false
     }
 
     pub fn set_node_media_name(&self, id: ObjectId, media_name: &str) -> bool {
@@ -367,6 +440,9 @@ mod tests {
             subgraph: None,
             vdev_id: None,
             media_name: String::new(),
+            volume: None,
+            hw_volume: None,
+            device_id: None,
         }
     }
 

@@ -12,6 +12,7 @@ Build-Depends:
  clang,
  libclang-dev,
  libpipewire-0.3-dev,
+ libasound2-dev,
  qt6-base-dev,
  qt6-base-private-dev,
  qt6-declarative-dev,

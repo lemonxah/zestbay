@@ -13,6 +13,7 @@ BuildRequires:  clang
 BuildRequires:  cmake
 BuildRequires:  pkg-config
 BuildRequires:  pipewire-devel
+BuildRequires:  alsa-lib-devel
 BuildRequires:  qt6-qtbase-devel
 BuildRequires:  qt6-qtdeclarative-devel
 BuildRequires:  lilv-devel
@@ -23,6 +24,7 @@ BuildRequires:  suil-devel
 BuildRequires:  gtk3-devel
 
 Requires:       pipewire
+Requires:       alsa-lib
 Requires:       qt6-qtbase
 Requires:       qt6-qtdeclarative
 Requires:       lilv

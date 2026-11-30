@@ -5,12 +5,14 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use libspa::param::ParamType;
 use libspa::utils::dict::DictRef;
 use pipewire::{
     context::ContextRc,
     core::CoreRc,
     link::Link as PwLink,
     main_loop::MainLoopRc,
+    device::{Device as PwDevice, DeviceChangeMask, DeviceListener},
     node::{Node as PwNode, NodeChangeMask, NodeListener},
     permissions::PermissionFlags,
     registry::GlobalObject,
@@ -18,11 +20,43 @@ use pipewire::{
     types::ObjectType,
 };
 
+use super::alsa_hw::{AlsaHw, HwControl};
+use super::mixer;
 use super::owned::OwnedNode;
 use super::state::GraphState;
 use super::types::*;
 
 type StateEntry = crate::lv2::state::StateEntry;
+
+#[derive(Clone)]
+struct MixCtx {
+    graph: Arc<GraphState>,
+    event_tx: Sender<PwEvent>,
+    mixer: Rc<RefCell<mixer::Mixer>>,
+}
+
+impl MixCtx {
+    fn refresh(&self, id: ObjectId) {
+        let (title, volume) = {
+            let m = self.mixer.borrow();
+            let Some(n) = m.nodes.get(&id) else { return };
+            let show = n.has_app
+                && crate::pipewire::ENABLE_MEDIA_NAMES.load(std::sync::atomic::Ordering::Relaxed)
+                && self.graph.get_node(id).is_some_and(|g| g.is_stream());
+            (
+                if show { n.title.clone() } else { String::new() },
+                m.effective(id).map(|(_, v)| v),
+            )
+        };
+        let named = self.graph.set_node_media_name(id, &title);
+        let leveled = self.graph.set_node_volume(id, volume);
+        if (named || leveled)
+            && let Some(node) = self.graph.get_node(id)
+        {
+            let _ = self.event_tx.send(PwEvent::NodeChanged(node));
+        }
+    }
+}
 type InstanceMap<V> = RefCell<HashMap<u64, Rc<RefCell<V>>>>;
 
 const RECONNECT_MIN: Duration = Duration::from_secs(1);
@@ -198,7 +232,12 @@ pub fn start(
                     | PwCommand::ClosePluginUI { .. }
                     | PwCommand::StartMidiLearn { .. }
                     | PwCommand::CancelMidiLearn
-                    | PwCommand::SetMediaNames { .. } => {
+                    | PwCommand::SetMediaNames { .. }
+                    | PwCommand::SetNodeVolume { .. }
+                    | PwCommand::SetNodeMute { .. }
+                    | PwCommand::SetNodeHwVolume { .. }
+                    | PwCommand::SetNodeHwMute { .. }
+                    | PwCommand::SetDeviceProfile { .. } => {
                         log::debug!("PipeWire disconnected; dropping {:?}", cmd);
                     }
                     other => r.deferred.push(other),
@@ -337,6 +376,15 @@ fn run_pipewire_thread(
         changes_pending: Cell::new(false),
         owned: RefCell::new(HashMap::new()),
         node_proxies: RefCell::new(HashMap::new()),
+        device_proxies: RefCell::new(HashMap::new()),
+        alsa_hw: RefCell::new(AlsaHw::default()),
+        hw_controls: RefCell::new(HashMap::new()),
+        last_hw_poll: Cell::new(Instant::now()),
+        mix: MixCtx {
+            graph: graph.clone(),
+            event_tx: event_tx.clone(),
+            mixer: Rc::new(RefCell::new(mixer::Mixer::default())),
+        },
     });
 
     let lost: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -498,6 +546,11 @@ struct Host {
     changes_pending: Cell<bool>,
     owned: RefCell<HashMap<String, (OwnedNodeSpec, OwnedNode)>>,
     node_proxies: RefCell<HashMap<ObjectId, (PwNode, NodeListener)>>,
+    device_proxies: RefCell<HashMap<ObjectId, (Rc<PwDevice>, DeviceListener)>>,
+    alsa_hw: RefCell<AlsaHw>,
+    hw_controls: RefCell<HashMap<ObjectId, Option<HwControl>>>,
+    last_hw_poll: Cell<Instant>,
+    mix: MixCtx,
 }
 
 impl Host {
@@ -523,17 +576,20 @@ impl Host {
                     }
 
                     let id = node.id;
-                    let is_stream = node.is_stream();
                     self.graph.insert_node(node.clone());
                     let _ = self.event_tx.send(PwEvent::NodeChanged(node));
                     self.changes_pending.set(true);
-
-                    if is_stream
-                        && crate::pipewire::ENABLE_MEDIA_NAMES
-                            .load(std::sync::atomic::Ordering::Relaxed)
-                    {
-                        self.watch_media_name(id);
-                    }
+                    self.watch_node(id);
+                }
+            }
+            ObjectType::Device => {
+                let audio = global
+                    .props
+                    .as_ref()
+                    .and_then(|p| p.get("media.class"))
+                    .is_some_and(|c| c == "Audio/Device");
+                if audio {
+                    self.watch_device(global);
                 }
             }
             ObjectType::Port => {
@@ -567,7 +623,7 @@ impl Host {
         }
     }
 
-    fn watch_media_name(&self, id: ObjectId) {
+    fn watch_node(&self, id: ObjectId) {
         if self.node_proxies.borrow().contains_key(&id) {
             return;
         }
@@ -581,12 +637,12 @@ impl Host {
         let proxy = match self.registry.bind::<PwNode, _>(&global) {
             Ok(proxy) => proxy,
             Err(e) => {
-                log::debug!("Could not bind node {} for its media name: {}", id, e);
+                log::debug!("Could not bind node {}: {}", id, e);
                 return;
             }
         };
-        let graph = self.graph.clone();
-        let event_tx = self.event_tx.clone();
+        let on_info = self.mix.clone();
+        let on_param = self.mix.clone();
         let listener = proxy
             .add_listener_local()
             .info(move |info| {
@@ -594,47 +650,256 @@ impl Host {
                     return;
                 }
                 let Some(props) = info.props() else { return };
-                let title = match props.get("application.name") {
-                    Some(app) if !app.is_empty() => props.get("media.name").unwrap_or_default(),
-                    _ => "",
-                };
-                if graph.set_node_media_name(id, title)
-                    && let Some(node) = graph.get_node(id)
+                let device = props
+                    .get("device.id")
+                    .and_then(|d| d.parse::<ObjectId>().ok())
+                    .zip(
+                        props
+                            .get("card.profile.device")
+                            .and_then(|d| d.parse::<i32>().ok()),
+                    );
+                let title = props.get("media.name").unwrap_or_default().to_string();
+                let has_app = props.get("application.name").is_some_and(|a| !a.is_empty());
+                let class = props.get("media.class").unwrap_or_default();
+                let alsa = props
+                    .get("alsa.card")
+                    .and_then(|c| c.parse::<u32>().ok())
+                    .zip(props.get("alsa.device").and_then(|d| d.parse::<u32>().ok()))
+                    .filter(|_| class == "Audio/Sink")
+                    .map(|(card, dev)| (card, dev, false));
                 {
-                    let _ = event_tx.send(PwEvent::NodeChanged(node));
+                    let mut m = on_info.mixer.borrow_mut();
+                    let n = m.nodes.entry(id).or_default();
+                    n.device = device;
+                    n.alsa = alsa;
+                    n.title = title;
+                    n.has_app = has_app;
                 }
+                on_info.refresh(id);
+            })
+            .param(move |_seq, kind, _index, _next, pod| {
+                if kind != ParamType::Props {
+                    return;
+                }
+                let Some(volume) = pod.and_then(|p| mixer::parse_props(p.as_bytes())) else {
+                    return;
+                };
+                on_param.mixer.borrow_mut().nodes.entry(id).or_default().props = Some(volume);
+                on_param.refresh(id);
             })
             .register();
+        proxy.subscribe_params(&[ParamType::Props]);
         self.node_proxies.borrow_mut().insert(id, (proxy, listener));
     }
 
-    fn set_media_names(&self, enabled: bool) {
-        if enabled {
-            let streams: Vec<ObjectId> = self
-                .graph
-                .get_all_nodes()
-                .into_iter()
-                .filter(|n| n.is_stream())
-                .map(|n| n.id)
-                .collect();
-            for id in streams {
-                self.watch_media_name(id);
-            }
+    fn watch_device(&self, global: &GlobalObject<&DictRef>) {
+        let id = global.id;
+        if self.device_proxies.borrow().contains_key(&id) {
             return;
         }
-        let ids: Vec<ObjectId> = self.node_proxies.borrow_mut().drain().map(|(id, _)| id).collect();
-        for id in ids {
-            if self.graph.set_node_media_name(id, "")
-                && let Some(node) = self.graph.get_node(id)
-            {
-                let _ = self.event_tx.send(PwEvent::NodeChanged(node));
+        let proxy = match self.registry.bind::<PwDevice, _>(global) {
+            Ok(proxy) => proxy,
+            Err(e) => {
+                log::debug!("Could not bind device {}: {}", id, e);
+                return;
             }
+        };
+        let name = global
+            .props
+            .as_ref()
+            .and_then(|p| {
+                p.get("device.description")
+                    .or_else(|| p.get("device.nick"))
+                    .or_else(|| p.get("device.name"))
+            })
+            .unwrap_or("Audio device")
+            .to_string();
+        self.graph.insert_device(id, name);
+        let proxy = Rc::new(proxy);
+        let weak = Rc::downgrade(&proxy);
+        let ctx = self.mix.clone();
+        let listener = proxy
+            .add_listener_local()
+            .info(move |info| {
+                if !info.change_mask().contains(DeviceChangeMask::PARAMS) {
+                    return;
+                }
+                let Some(device) = weak.upgrade() else { return };
+                for kind in [ParamType::Profile, ParamType::EnumProfile, ParamType::Route] {
+                    let readable = info.params().iter().any(|p| {
+                        p.id() == kind && p.flags().contains(libspa::param::ParamInfoFlags::READ)
+                    });
+                    if readable {
+                        device.enum_params(0, Some(kind), 0, u32::MAX);
+                    }
+                }
+            })
+            .param(move |_seq, kind, index, _next, pod| {
+                let bytes = pod.map(|p| p.as_bytes());
+                match kind {
+                    ParamType::EnumProfile => {
+                        if let Some(profile) = bytes.and_then(mixer::parse_profile)
+                            && ctx.graph.set_device_profile(id, index, profile)
+                        {
+                            let _ = ctx.event_tx.send(PwEvent::DevicesChanged);
+                        }
+                        return;
+                    }
+                    ParamType::Profile => {
+                        let current = bytes.and_then(mixer::parse_profile).map(|p| p.index);
+                        if ctx.graph.set_device_current(id, current) {
+                            let nodes = {
+                                let mut m = ctx.mixer.borrow_mut();
+                                m.routes.remove(&id);
+                                m.nodes_on_device(id)
+                            };
+                            for node in nodes {
+                                ctx.refresh(node);
+                            }
+                            let _ = ctx.event_tx.send(PwEvent::DevicesChanged);
+                        }
+                        return;
+                    }
+                    ParamType::Route => {}
+                    _ => return,
+                }
+                let Some(route) = bytes.and_then(mixer::parse_route) else {
+                    return;
+                };
+                let nodes = {
+                    let mut m = ctx.mixer.borrow_mut();
+                    m.set_route(id, index, route);
+                    m.nodes_on_device(id)
+                };
+                for node in nodes {
+                    ctx.refresh(node);
+                }
+            })
+            .register();
+        proxy.subscribe_params(&[ParamType::Profile, ParamType::EnumProfile, ParamType::Route]);
+        self.device_proxies.borrow_mut().insert(id, (proxy, listener));
+    }
+
+    fn set_node_level(&self, id: ObjectId, volume: Option<f32>, mute: Option<bool>) {
+        let Some((target, mut level)) = self.mix.mixer.borrow().effective(id) else {
+            return;
+        };
+        if let Some(v) = volume {
+            level.channels = mixer::scaled(&level, v);
+        }
+        if let Some(m) = mute {
+            level.mute = m;
+        }
+        match target {
+            mixer::VolumeTarget::Node(node_id) => {
+                let Some(bytes) = mixer::props_pod(&level) else { return };
+                let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else { return };
+                if let Some((proxy, _)) = self.node_proxies.borrow().get(&node_id) {
+                    proxy.set_param(ParamType::Props, 0, pod);
+                }
+            }
+            mixer::VolumeTarget::Route {
+                device_id,
+                index,
+                device,
+            } => {
+                let Some(bytes) = mixer::route_pod(index, device, &level) else { return };
+                let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else { return };
+                if let Some((proxy, _)) = self.device_proxies.borrow().get(&device_id) {
+                    proxy.set_param(ParamType::Route, 0, pod);
+                }
+            }
+        }
+    }
+
+    fn hw_control(&self, id: ObjectId) -> Option<HwControl> {
+        if let Some(c) = self.hw_controls.borrow().get(&id) {
+            return c.clone();
+        }
+        let (card, device, capture) = self.mix.mixer.borrow().nodes.get(&id)?.alsa?;
+        let found = self.alsa_hw.borrow_mut().find(card, device, capture);
+        self.hw_controls.borrow_mut().insert(id, found.clone());
+        found
+    }
+
+    fn refresh_hw(&self, id: ObjectId) {
+        let hw = if self.mix.mixer.borrow().controls_hardware(id) {
+            self.hw_control(id)
+                .and_then(|c| self.alsa_hw.borrow_mut().read(&c))
+        } else {
+            None
+        };
+        if self.graph.set_node_hw_volume(id, hw)
+            && let Some(node) = self.graph.get_node(id)
+        {
+            let _ = self.event_tx.send(PwEvent::NodeChanged(node));
+        }
+    }
+
+    fn poll_hw(&self, now: Instant) {
+        if now.duration_since(self.last_hw_poll.get()) < Duration::from_millis(300) {
+            return;
+        }
+        self.last_hw_poll.set(now);
+        let (ids, cards): (Vec<ObjectId>, Vec<u32>) = {
+            let m = self.mix.mixer.borrow();
+            m.nodes
+                .iter()
+                .filter_map(|(id, n)| n.alsa.map(|(card, _, _)| (*id, card)))
+                .unzip()
+        };
+        self.alsa_hw.borrow_mut().retain_cards(&cards);
+        for id in ids {
+            self.refresh_hw(id);
+        }
+    }
+
+    fn set_hw_level(&self, id: ObjectId, volume: Option<f32>, mute: Option<bool>) {
+        if !self.mix.mixer.borrow().controls_hardware(id) {
+            return;
+        }
+        let Some(control) = self.hw_control(id) else { return };
+        {
+            let mut hw = self.alsa_hw.borrow_mut();
+            if let Some(v) = volume {
+                hw.set_level(&control, v);
+            }
+            if let Some(m) = mute {
+                hw.set_mute(&control, m);
+            }
+        }
+        self.refresh_hw(id);
+    }
+
+    fn set_device_profile(&self, device_id: ObjectId, index: i32) {
+        let Some(bytes) = mixer::profile_pod(index) else { return };
+        let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else { return };
+        if let Some((proxy, _)) = self.device_proxies.borrow().get(&device_id) {
+            log::info!("Switching device {} to profile {}", device_id, index);
+            proxy.set_param(ParamType::Profile, 0, pod);
+        }
+    }
+
+    fn set_media_names(&self, _enabled: bool) {
+        let ids: Vec<ObjectId> = self.mix.mixer.borrow().nodes.keys().copied().collect();
+        for id in ids {
+            self.mix.refresh(id);
         }
         self.changes_pending.set(true);
     }
 
     fn on_global_remove(&self, id: ObjectId) {
         self.node_proxies.borrow_mut().remove(&id);
+        self.device_proxies.borrow_mut().remove(&id);
+        self.hw_controls.borrow_mut().remove(&id);
+        if self.graph.remove_device(id) {
+            let _ = self.event_tx.send(PwEvent::DevicesChanged);
+        }
+        {
+            let mut m = self.mix.mixer.borrow_mut();
+            m.nodes.remove(&id);
+            m.routes.remove(&id);
+        }
         if self.graph.remove_node(id).is_some() {
             for link_id in self.graph.cleanup_node(id) {
                 let _ = self.event_tx.send(PwEvent::LinkRemoved(link_id));
@@ -815,6 +1080,17 @@ impl Host {
             PwCommand::RequestPluginStates => self.send_plugin_states(),
             PwCommand::SetOwnedNode { key, spec } => self.set_owned_node(key, spec),
             PwCommand::SetMediaNames { enabled } => self.set_media_names(enabled),
+            PwCommand::SetNodeVolume { node_id, volume } => {
+                self.set_node_level(node_id, Some(volume), None)
+            }
+            PwCommand::SetNodeMute { node_id, mute } => self.set_node_level(node_id, None, Some(mute)),
+            PwCommand::SetNodeHwVolume { node_id, volume } => {
+                self.set_hw_level(node_id, Some(volume), None)
+            }
+            PwCommand::SetNodeHwMute { node_id, mute } => self.set_hw_level(node_id, None, Some(mute)),
+            PwCommand::SetDeviceProfile { device_id, index } => {
+                self.set_device_profile(device_id, index)
+            }
             PwCommand::Connect {
                 output_port_id,
                 input_port_id,
@@ -1051,6 +1327,7 @@ impl Host {
 
     fn tick(&self) {
         let now = Instant::now();
+        self.poll_hw(now);
 
         self.drain_filter_events();
         self.report_param_changes(now);
@@ -2678,6 +2955,9 @@ fn parse_node(global: &GlobalObject<&DictRef>) -> Option<Node> {
         subgraph,
         vdev_id,
         media_name: String::new(),
+        volume: None,
+        hw_volume: None,
+        device_id: props.get("device.id").and_then(|d| d.parse().ok()),
     })
 }
 

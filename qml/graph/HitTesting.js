@@ -264,6 +264,77 @@ function presetRects(graph, n, nx, ny, nh) {
     };
 }
 
+function volumeRects(graph, n, nx, ny, nh, kind) {
+    var row = graph.theme.nodeVolumeRow;
+    var w = graph.getNodeWidth(n.id);
+    var below = graph.hasHwVolume(n) ? 1 : 0;
+    var fromBottom = kind === "hw" ? 1 : 1 + below + (graph.hasProfileRow(n) ? 1 : 0);
+    var y0 = ny + nh - row * fromBottom;
+    var cy = y0 + row / 2;
+    var pad = graph.theme.nodePadX;
+    var mute = {
+        x: nx + pad - 3,
+        y: cy - 10,
+        w: 20,
+        h: 20
+    };
+    var tagW = kind === "hw" ? 22 : 0;
+    var textW = kind === "hw" ? 52 : 34;
+    var trackX = mute.x + mute.w + 6 + tagW;
+    var trackR = nx + w - pad - textW;
+    return {
+        row: {
+            x: nx,
+            y: y0,
+            w: w,
+            h: row
+        },
+        mute: mute,
+        tag: {
+            x: mute.x + mute.w + 4,
+            y: cy
+        },
+        track: {
+            x: trackX,
+            y: cy - 2,
+            w: Math.max(10, trackR - trackX),
+            h: 4
+        },
+        hit: {
+            x: trackX - 6,
+            y: y0 + 2,
+            w: Math.max(10, trackR - trackX) + 12,
+            h: row - 4
+        },
+        text: {
+            x: nx + w - pad,
+            y: cy
+        }
+    };
+}
+
+function profileRect(graph, n, nx, ny, nh) {
+    var row = graph.theme.nodeVolumeRow;
+    var w = graph.getNodeWidth(n.id);
+    var y0 = ny + nh - row * (1 + (graph.hasHwVolume(n) ? 1 : 0));
+    var h = graph.theme.nodeFooterBtn;
+    var pad = graph.theme.nodePadX;
+    return {
+        row: {
+            x: nx,
+            y: y0,
+            w: w,
+            h: row
+        },
+        box: {
+            x: nx + pad - 3,
+            y: y0 + (row - h) / 2,
+            w: w - 2 * pad + 6,
+            h: h
+        }
+    };
+}
+
 function inRect(graph, c, r) {
     return c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h;
 }
@@ -443,6 +514,32 @@ function findButtonAt(graph, sx, sy) {
             button: "toggle",
             nodeId: n.id
         };
+    if (graph.hasProfileRow(n)) {
+        var prf = graph.profileRect(n, pos.x, pos.y, graph.calculateNodeHeight(n));
+        if (graph.inRect(c, prf.box))
+            return {
+                button: "profile",
+                nodeId: n.id
+            };
+    }
+    var kinds = graph.volumeKinds(n);
+    for (var ki = 0; ki < kinds.length; ki++) {
+        var kind = kinds[ki];
+        var prefix = kind === "hw" ? "hw" : "";
+        var vr = graph.volumeRects(n, pos.x, pos.y, graph.calculateNodeHeight(n), kind);
+        if (graph.inRect(c, vr.mute))
+            return {
+                button: prefix + "mute",
+                nodeId: n.id,
+                kind: kind
+            };
+        if (graph.inRect(c, vr.hit))
+            return {
+                button: prefix + "volume",
+                nodeId: n.id,
+                kind: kind
+            };
+    }
     if (n.type !== "Plugin" && n.type !== "Subgraph")
         return null;
     if (graph.isMeterNode(n))

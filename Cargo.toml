@@ -40,6 +40,7 @@ base64 = "0.22"
 rtrb = "0.3"
 
 rosc = "0.10"
+alsa = "0.12"
 
 [workspace]
 members = [".", "crates/ui-bridge"]

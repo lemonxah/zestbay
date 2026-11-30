@@ -1,4 +1,6 @@
+mod alsa_hw;
 mod manager;
+mod mixer;
 mod owned;
 pub mod state;
 mod types;

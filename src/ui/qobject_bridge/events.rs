@@ -67,7 +67,8 @@ impl qobject::AppController {
                         PwEvent::NodeRemoved(_)
                         | PwEvent::PortChanged(_)
                         | PwEvent::PortRemoved { .. }
-                        | PwEvent::BatchComplete => {
+                        | PwEvent::BatchComplete
+                        | PwEvent::DevicesChanged => {
                             changed = true;
                         }
                         PwEvent::LinkChanged(_) | PwEvent::LinkRemoved(_) => {

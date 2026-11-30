@@ -196,6 +196,7 @@ QtObject {
     readonly property int nodeFooterButton: 22
     readonly property int nodeFooterBtn: Math.round(22 * nodeScale)
     readonly property int nodePresetRow: Math.round(30 * nodeScale)
+    readonly property int nodeVolumeRow: Math.round(28 * nodeScale)
     readonly property int nodePin: Math.max(8, Math.round(10 * nodeScale))
     readonly property int nodePinHover: nodePin + 2
     readonly property int nodeChip: Math.max(14, Math.round(18 * nodeScale))

@@ -66,6 +66,36 @@ impl qobject::AppController {
         }
     }
 
+    pub fn set_node_volume(self: Pin<&mut Self>, node_id: u32, volume: f64) {
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetNodeVolume {
+                node_id,
+                volume: volume.clamp(0.0, 1.0) as f32,
+            });
+        }
+    }
+
+    pub fn set_node_mute(self: Pin<&mut Self>, node_id: u32, mute: bool) {
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetNodeMute { node_id, mute });
+        }
+    }
+
+    pub fn set_node_hw_volume(self: Pin<&mut Self>, node_id: u32, volume: f64) {
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetNodeHwVolume {
+                node_id,
+                volume: volume.clamp(0.0, 1.0) as f32,
+            });
+        }
+    }
+
+    pub fn set_node_hw_mute(self: Pin<&mut Self>, node_id: u32, mute: bool) {
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetNodeHwMute { node_id, mute });
+        }
+    }
+
     pub fn set_plugin_enabled(mut self: Pin<&mut Self>, node_id: u32, enabled: bool) {
         if let Some(instance_id) = self.find_instance_id_for_node(node_id) {
             self.as_mut().set_instance_enabled(instance_id, enabled);

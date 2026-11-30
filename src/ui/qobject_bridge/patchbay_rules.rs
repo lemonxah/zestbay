@@ -117,6 +117,39 @@ impl qobject::AppController {
         }
     }
 
+    pub fn get_devices_json(self: Pin<&mut Self>) -> QString {
+        let Some(ref graph) = self.rust().graph else {
+            return QString::from("[]");
+        };
+        let devices: Vec<serde_json::Value> = graph
+            .get_devices()
+            .into_iter()
+            .filter(|d| !d.profiles.is_empty())
+            .map(|d| {
+                let mut profiles = d.profiles.clone();
+                profiles.sort_by_key(|p| p.index);
+                serde_json::json!({
+                    "id": d.id,
+                    "name": d.name,
+                    "current": d.current,
+                    "profiles": profiles.iter().map(|p| serde_json::json!({
+                        "index": p.index,
+                        "name": p.name,
+                        "description": if p.description.is_empty() { p.name.clone() } else { p.description.clone() },
+                        "available": p.available != 1,
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        QString::from(&serde_json::Value::Array(devices).to_string())
+    }
+
+    pub fn set_device_profile(self: Pin<&mut Self>, device_id: u32, index: i32) {
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetDeviceProfile { device_id, index });
+        }
+    }
+
     pub fn get_node_names_json(self: Pin<&mut Self>) -> QString {
         if let Some(ref graph) = self.rust().graph {
             let nodes = graph.get_all_nodes();

@@ -5,6 +5,7 @@
   cmake,
   clang,
   pipewire,
+  alsa-lib,
   qt6,
   lilv,
   serd,
@@ -56,6 +57,7 @@ rustPlatform.buildRustPackage {
 
   buildInputs = [
     pipewire
+    alsa-lib
     qt6.qtbase
     qt6.qtdeclarative
     lilv
