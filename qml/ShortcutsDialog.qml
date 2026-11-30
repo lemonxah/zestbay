@@ -13,7 +13,9 @@ ZbDialog {
         {
             title: "Move around",
             rows: [
-                { keys: [["Wheel"]], text: "Zoom around the cursor" },
+                { keys: [["Wheel"]], text: "Zoom around the cursor, or pan when the top bar's Scroll switch is on Pan" },
+                { keys: [["Ctrl", "Wheel"]], text: "Do the other one: pan up and down in Zoom mode, zoom in Pan mode" },
+                { keys: [["Shift", "Wheel"]], text: "Pan sideways" },
                 { keys: [["Middle-drag"]], text: "Pan the canvas" },
                 { keys: [["Left-drag"]], text: "On empty canvas: pan in Grab mode, draw a selection box in Select mode" },
                 { keys: [["W"]], text: "Switch between Grab and Select mode" },
@@ -42,6 +44,8 @@ ZbDialog {
             rows: [
                 { keys: [["Drag"]], text: "From a pin to a pin: connect. Drag a node to move it" },
                 { keys: [["Right-drag"]], text: "From a pin to a pin: never connect these (a red line)" },
+                { keys: [["Shift"]], text: "Hold while dragging a wire: connect all of the node's ports, starting at the port you drop on" },
+                { keys: [["Wheel"]], text: "Over a volume slider: change it in 5 % steps. Double-click the slider for 100 %" },
                 { keys: [["Delete"], ["Backspace"]], text: "Disconnect the selected wires, remove the selected plugins, subgraphs and virtual devices (it asks first), hide the other selected nodes, and remove the selected do-not-connect rules" },
                 { keys: [["←", "↑", "→", "↓"]], text: "Nudge the selected nodes one grid step (1 px, or 10 px with Shift, when snap to grid is off)" },
                 { keys: [["Shift", "Drag"]], text: "Snap a node to nearby nodes (when snap to grid is off)" },

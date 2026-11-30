@@ -392,7 +392,7 @@ ZbWindow {
             return;
         controller.set_preference("wheel_mode", mode);
         graphView.wheelMode = mode;
-        graphView.showToast(mode === "pan" ? "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways." : "Scroll wheel zooms.");
+        graphView.showToast(mode === "pan" ? "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways." : "Scroll wheel zooms. Ctrl+scroll pans, Shift+scroll pans sideways.");
     }
 
     function setSnapToGrid(on) {
@@ -649,7 +649,7 @@ ZbWindow {
                         iconName: "search"
                         label: "Zoom"
                         active: graphView.wheelMode === "zoom"
-                        tip: "Scroll wheel zooms"
+                        tip: "Scroll wheel zooms. Ctrl+scroll pans, Shift+scroll pans sideways"
                         onClicked: mainWindow.setWheelMode("zoom")
                     }
                     Rectangle {

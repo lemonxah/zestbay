@@ -50,6 +50,10 @@ release new_version msg="":
 deb image="ubuntu:24.04":
     pkg/deb/build-deb.sh --container {{image}}
 
+[doc('Build an AppImage inside an Ubuntu 24.04 container (podman/docker): target/appimage/zestbay-<version>-x86_64.AppImage')]
+appimage:
+    pkg/appimage/build-appimage.sh
+
 [doc('Build zestins/build/zestins.lv2')]
 zestins:
     make -C zestins

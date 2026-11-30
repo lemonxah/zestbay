@@ -1,0 +1,64 @@
+name: AppImage
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach the AppImage to (e.g. v1.2.14); empty builds the selected branch without attaching"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  appimage:
+    name: AppImage (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG || github.ref }}
+
+      - name: Use this branch's packaging
+        if: env.TAG != ''
+        run: |
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- pkg/
+
+      - name: Build AppImage
+        run: pkg/appimage/build-appimage.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: |
+            target/appimage/*.AppImage
+            target/appimage/*.AppImage.zsync
+          if-no-files-found: error
+
+  publish:
+    name: Attach AppImage to release
+    needs: appimage
+    if: github.event_name == 'release' || inputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: appimage
+          path: dist
+
+      - name: Upload release assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -- *.AppImage > SHA256SUMS.appimage
+          gh release upload "$TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"

@@ -974,7 +974,7 @@ ZbWindow {
                             RowText {
                                 Layout.fillWidth: true
                                 title: "Scroll wheel"
-                                description: "What the scroll wheel does on the canvas. With Pan, Ctrl+scroll zooms and Shift+scroll pans sideways. The same switch is in the top bar."
+                                description: "What the scroll wheel does on the canvas. Hold Ctrl to do the other one, and Shift+scroll always pans sideways. The same switch is in the top bar."
                             }
                             ZbSegmented {
                                 id: wheelSegmented

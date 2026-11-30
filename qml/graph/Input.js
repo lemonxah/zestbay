@@ -857,7 +857,9 @@ function pointerWheel(graph, wheel) {
             }
             return;
         }
-        if (graph.wheelMode === "pan" && !ctrl) {
+        var shift = !!(wheel.modifiers & Qt.ShiftModifier);
+        var pan = shift || (graph.wheelMode === "pan" ? !ctrl : ctrl);
+        if (pan) {
             graph.panByWheel(wheel);
             return;
         }
@@ -871,8 +873,8 @@ function panByWheel(graph, wheel) {
         var step = Qt.styleHints.wheelScrollLines * 20;
         var dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 120 * step;
         var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 120 * step;
-        if ((wheel.modifiers & Qt.ShiftModifier) && dx === 0) {
-            dx = dy;
+        if (wheel.modifiers & Qt.ShiftModifier) {
+            dx = dx !== 0 ? dx : dy;
             dy = 0;
         }
         if (dx === 0 && dy === 0)

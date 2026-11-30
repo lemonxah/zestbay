@@ -594,6 +594,30 @@ The package is built per release, so use the one that matches your Debian
 version. It doesn't update through `apt upgrade`; download the new one for
 each release.
 
+### AppImage (any distro)
+
+Each release has `zestbay-<version>-x86_64.AppImage`, one file that runs
+without installing anything:
+
+```bash
+chmod +x zestbay-<version>-x86_64.AppImage
+./zestbay-<version>-x86_64.AppImage
+```
+
+It runs on distros with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, current
+Fedora and Arch Linux, and later). It brings its own Qt, lilv, suil and the
+Zestins, and uses your system's PipeWire, GTK3, X11 and OpenGL libraries, so
+plugin UIs load against the same GTK as the plugins themselves. On a minimal
+system without `libOpenGL.so.0`, install `libopengl0` (Debian/Ubuntu) or
+`libglvnd-opengl` (Fedora). Plugins are found in the usual folders (see
+[Plugin folders](#plugin-folders)); LV2 Qt5 UIs need the packaged ZestBay,
+because the AppImage carries only suil's X11 and GTK3 modules. Each release
+also has a `.zsync` file, so AppImage update tools can fetch only what
+changed.
+
+`pkg/appimage/build-appimage.sh` (`just appimage`) builds it in an Ubuntu
+24.04 container.
+
 ### Other distributions
 
 - **Arch Linux**: ZestBay is in the official Arch Linux `extra` repository:
