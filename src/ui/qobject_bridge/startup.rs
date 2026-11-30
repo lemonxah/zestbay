@@ -11,6 +11,8 @@ impl qobject::AppController {
             prefs.hide_unnamed_nodes,
             std::sync::atomic::Ordering::Relaxed,
         );
+        crate::pipewire::ENABLE_MEDIA_NAMES
+            .store(prefs.media_names, std::sync::atomic::Ordering::Relaxed);
         log::info!(
             "Preferences: rule_settle={}ms, params_persist={}ms, links_persist={}ms, poll={}ms, auto_learn={}, pw_tick={}ms, pw_cooldown={}ms",
             prefs.rule_settle_ms,

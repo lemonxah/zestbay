@@ -7,8 +7,15 @@ use std::time::{Duration, Instant};
 
 use libspa::utils::dict::DictRef;
 use pipewire::{
-    context::ContextRc, core::CoreRc, link::Link as PwLink, main_loop::MainLoopRc,
-    registry::GlobalObject, registry::RegistryRc, types::ObjectType,
+    context::ContextRc,
+    core::CoreRc,
+    link::Link as PwLink,
+    main_loop::MainLoopRc,
+    node::{Node as PwNode, NodeChangeMask, NodeListener},
+    permissions::PermissionFlags,
+    registry::GlobalObject,
+    registry::RegistryRc,
+    types::ObjectType,
 };
 
 use super::owned::OwnedNode;
@@ -190,7 +197,8 @@ pub fn start(
                     | PwCommand::OpenPluginUI { .. }
                     | PwCommand::ClosePluginUI { .. }
                     | PwCommand::StartMidiLearn { .. }
-                    | PwCommand::CancelMidiLearn => {
+                    | PwCommand::CancelMidiLearn
+                    | PwCommand::SetMediaNames { .. } => {
                         log::debug!("PipeWire disconnected; dropping {:?}", cmd);
                     }
                     other => r.deferred.push(other),
@@ -328,6 +336,7 @@ fn run_pipewire_thread(
         last_op_time: Cell::new(Instant::now() - Duration::from_secs(1)),
         changes_pending: Cell::new(false),
         owned: RefCell::new(HashMap::new()),
+        node_proxies: RefCell::new(HashMap::new()),
     });
 
     let lost: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -488,6 +497,7 @@ struct Host {
     last_op_time: Cell<Instant>,
     changes_pending: Cell<bool>,
     owned: RefCell<HashMap<String, (OwnedNodeSpec, OwnedNode)>>,
+    node_proxies: RefCell<HashMap<ObjectId, (PwNode, NodeListener)>>,
 }
 
 impl Host {
@@ -512,9 +522,18 @@ impl Host {
                         return;
                     }
 
+                    let id = node.id;
+                    let is_stream = node.is_stream();
                     self.graph.insert_node(node.clone());
                     let _ = self.event_tx.send(PwEvent::NodeChanged(node));
                     self.changes_pending.set(true);
+
+                    if is_stream
+                        && crate::pipewire::ENABLE_MEDIA_NAMES
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        self.watch_media_name(id);
+                    }
                 }
             }
             ObjectType::Port => {
@@ -548,7 +567,74 @@ impl Host {
         }
     }
 
+    fn watch_media_name(&self, id: ObjectId) {
+        if self.node_proxies.borrow().contains_key(&id) {
+            return;
+        }
+        let global = GlobalObject::<&DictRef> {
+            id,
+            permissions: PermissionFlags::empty(),
+            type_: ObjectType::Node,
+            version: 0,
+            props: None,
+        };
+        let proxy = match self.registry.bind::<PwNode, _>(&global) {
+            Ok(proxy) => proxy,
+            Err(e) => {
+                log::debug!("Could not bind node {} for its media name: {}", id, e);
+                return;
+            }
+        };
+        let graph = self.graph.clone();
+        let event_tx = self.event_tx.clone();
+        let listener = proxy
+            .add_listener_local()
+            .info(move |info| {
+                if !info.change_mask().contains(NodeChangeMask::PROPS) {
+                    return;
+                }
+                let Some(props) = info.props() else { return };
+                let title = match props.get("application.name") {
+                    Some(app) if !app.is_empty() => props.get("media.name").unwrap_or_default(),
+                    _ => "",
+                };
+                if graph.set_node_media_name(id, title)
+                    && let Some(node) = graph.get_node(id)
+                {
+                    let _ = event_tx.send(PwEvent::NodeChanged(node));
+                }
+            })
+            .register();
+        self.node_proxies.borrow_mut().insert(id, (proxy, listener));
+    }
+
+    fn set_media_names(&self, enabled: bool) {
+        if enabled {
+            let streams: Vec<ObjectId> = self
+                .graph
+                .get_all_nodes()
+                .into_iter()
+                .filter(|n| n.is_stream())
+                .map(|n| n.id)
+                .collect();
+            for id in streams {
+                self.watch_media_name(id);
+            }
+            return;
+        }
+        let ids: Vec<ObjectId> = self.node_proxies.borrow_mut().drain().map(|(id, _)| id).collect();
+        for id in ids {
+            if self.graph.set_node_media_name(id, "")
+                && let Some(node) = self.graph.get_node(id)
+            {
+                let _ = self.event_tx.send(PwEvent::NodeChanged(node));
+            }
+        }
+        self.changes_pending.set(true);
+    }
+
     fn on_global_remove(&self, id: ObjectId) {
+        self.node_proxies.borrow_mut().remove(&id);
         if self.graph.remove_node(id).is_some() {
             for link_id in self.graph.cleanup_node(id) {
                 let _ = self.event_tx.send(PwEvent::LinkRemoved(link_id));
@@ -728,6 +814,7 @@ impl Host {
             }
             PwCommand::RequestPluginStates => self.send_plugin_states(),
             PwCommand::SetOwnedNode { key, spec } => self.set_owned_node(key, spec),
+            PwCommand::SetMediaNames { enabled } => self.set_media_names(enabled),
             PwCommand::Connect {
                 output_port_id,
                 input_port_id,
@@ -2590,6 +2677,7 @@ fn parse_node(global: &GlobalObject<&DictRef>) -> Option<Node> {
         ready: true,
         subgraph,
         vdev_id,
+        media_name: String::new(),
     })
 }
 

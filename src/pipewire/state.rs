@@ -143,6 +143,17 @@ impl GraphState {
         }
     }
 
+    pub fn set_node_media_name(&self, id: ObjectId, media_name: &str) -> bool {
+        if let Some(node) = self.nodes.write().get_mut(&id)
+            && node.media_name != media_name
+        {
+            node.media_name = media_name.to_string();
+            self.mark_changed();
+            return true;
+        }
+        false
+    }
+
     pub fn insert_port(&self, port: Port) {
         self.ports.write().insert(port.id, port);
         self.mark_changed();
@@ -355,6 +366,7 @@ mod tests {
             ready: true,
             subgraph: None,
             vdev_id: None,
+            media_name: String::new(),
         }
     }
 

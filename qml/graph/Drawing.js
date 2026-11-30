@@ -235,8 +235,9 @@ function drawNode(graph, ctx, node, nx, ny) {
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     var titleX = chipX + chip + 8;
-    var shownTitle = graph.elide(ctx, node.name, tagRight - titleX - 2);
-    graph.nameTruncated[node.id] = shownTitle !== node.name;
+    var fullTitle = graph.nodeTitle(node);
+    var shownTitle = graph.elide(ctx, fullTitle, tagRight - titleX - 2);
+    graph.nameTruncated[node.id] = shownTitle !== fullTitle;
     ctx.fillText(shownTitle, titleX, ny + hdr / 2 + 0.5);
 
     ctx.fillStyle = "" + graph.theme.borderHairline;

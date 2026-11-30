@@ -11,3 +11,4 @@ pub use types::*;
 pub use manager::start;
 
 pub static HIDE_UNNAMED_NODES: AtomicBool = AtomicBool::new(true);
+pub static ENABLE_MEDIA_NAMES: AtomicBool = AtomicBool::new(false);

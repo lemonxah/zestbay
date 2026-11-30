@@ -38,6 +38,8 @@ ZbWindow {
                 graphView.snapToGrid = prefs.snap_to_grid;
             if (prefs.drag_mode)
                 graphView.dragMode = prefs.drag_mode;
+            if (prefs.wheel_mode)
+                graphView.wheelMode = prefs.wheel_mode;
             if (prefs.node_spacing_px !== undefined)
                 graphView.nodeSpacing = prefs.node_spacing_px;
             if (prefs.card_row_px !== undefined)
@@ -385,6 +387,11 @@ ZbWindow {
         onTriggered: controller.poll_events()
     }
 
+    function setWheelMode(mode) {
+        controller.set_preference("wheel_mode", mode);
+        graphView.wheelMode = mode;
+    }
+
     function setSnapToGrid(on) {
         controller.set_preference("snap_to_grid", String(on));
         graphView.snapToGrid = on;
@@ -625,6 +632,19 @@ ZbWindow {
                 Row {
                     id: zoomRow
                     anchors.centerIn: parent
+                    ZoomCell {
+                        width: 64
+                        iconName: graphView.wheelMode === "pan" ? "grab" : "search"
+                        label: graphView.wheelMode === "pan" ? "Pan" : "Zoom"
+                        active: graphView.wheelMode === "pan"
+                        tip: graphView.wheelMode === "pan" ? "Scroll wheel pans; Ctrl+scroll zooms, Shift+scroll pans sideways. Click to make the wheel zoom." : "Scroll wheel zooms. Click to make the wheel pan, with Ctrl+scroll to zoom."
+                        onClicked: mainWindow.setWheelMode(graphView.wheelMode === "pan" ? "zoom" : "pan")
+                    }
+                    Rectangle {
+                        width: 1
+                        height: Theme.controlHeight - 2
+                        color: Theme.borderHairline
+                    }
                     ZoomCell {
                         iconName: "minus"
                         tip: "Zoom out"
@@ -1229,6 +1249,7 @@ ZbWindow {
         onSnapToGridChanged: enabled => graphView.snapToGrid = enabled
         onGridSizeChanged: px => graphView.gridSize = px
         onDragModeChanged: mode => graphView.dragMode = mode
+        onWheelModeChanged: mode => graphView.wheelMode = mode
         onNodeSpacingChanged: px => graphView.nodeSpacing = px
         onCardRowChanged: px => graphView.cardRow = px
         onWireStyleChanged: style => graphView.wireStyle = style

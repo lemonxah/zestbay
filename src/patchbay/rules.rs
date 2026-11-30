@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::pipewire::{NodeType, ObjectId};
+use crate::pipewire::{Node, NodeType, ObjectId};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct PortMapping {
@@ -81,33 +81,28 @@ impl AutoConnectRule {
         }
     }
 
-    pub fn matches_source(&self, display_name: &str, node_type: Option<NodeType>) -> bool {
+    pub fn matches_source(&self, node: &Node) -> bool {
         if let Some(expected) = self.source_node_type
-            && node_type != Some(expected)
+            && node.node_type != Some(expected)
         {
             return false;
         }
-        pattern_matches(&self.source_pattern, display_name)
+        pattern_matches_node(&self.source_pattern, node)
     }
 
-    pub fn matches_target(
-        &self,
-        display_name: &str,
-        node_type: Option<NodeType>,
-        node_id: ObjectId,
-    ) -> bool {
+    pub fn matches_target(&self, node: &Node) -> bool {
         if let Some(expected_id) = self.target_node_id
-            && node_id == expected_id
+            && node.id == expected_id
         {
             return true;
         }
 
         if let Some(expected) = self.target_node_type
-            && node_type != Some(expected)
+            && node.node_type != Some(expected)
         {
             return false;
         }
-        pattern_matches(&self.target_pattern, display_name)
+        pattern_matches_node(&self.target_pattern, node)
     }
 
     pub fn target_label(&self) -> String {
@@ -141,6 +136,10 @@ pub fn node_type_label(nt: NodeType) -> &'static str {
         NodeType::Duplex => "Duplex",
         NodeType::Plugin => "Plugin",
     }
+}
+
+pub fn pattern_matches_node(pattern: &str, node: &Node) -> bool {
+    pattern_matches(pattern, &node.full_name())
 }
 
 pub fn pattern_matches(pattern: &str, text: &str) -> bool {
@@ -191,6 +190,37 @@ pub fn uuid_simple() -> String {
 mod tests {
     use super::*;
 
+    fn node(id: ObjectId, name: &str, node_type: NodeType) -> Node {
+        Node {
+            id,
+            name: name.into(),
+            description: name.into(),
+            media_type: None,
+            node_type: Some(node_type),
+            is_virtual: false,
+            is_jack: false,
+            is_bridge: false,
+            ready: true,
+            subgraph: None,
+            vdev_id: None,
+            media_name: String::new(),
+        }
+    }
+
+    #[test]
+    fn rules_match_full_node_name_once_it_has_a_media_name() {
+        let mut node = node(1, "Firefox", NodeType::StreamOutput);
+        assert!(pattern_matches_node("Firefox", &node));
+        assert!(!pattern_matches_node("Firefox \u{2014} *YouTube", &node));
+
+        node.media_name = "Lofi Radio - YouTube".into();
+        assert!(!pattern_matches_node("Firefox", &node));
+        assert!(pattern_matches_node("Firefox*", &node));
+        assert!(pattern_matches_node("Firefox \u{2014} *YouTube", &node));
+        assert!(pattern_matches_node("*Lofi*", &node));
+        assert!(!pattern_matches_node("Firefox \u{2014} *Twitch", &node));
+    }
+
     #[test]
     fn test_pattern_matching() {
         assert!(pattern_matches("Firefox", "Firefox"));
@@ -216,10 +246,10 @@ mod tests {
             Some(NodeType::Sink),
             Some(42),
         );
-        assert!(rule.matches_source("Firefox", Some(NodeType::StreamOutput)));
-        assert!(rule.matches_source("Firefox on YouTube", Some(NodeType::StreamOutput)));
-        assert!(!rule.matches_source("Firefox", Some(NodeType::StreamInput)));
-        assert!(!rule.matches_source("Chrome", Some(NodeType::StreamOutput)));
+        assert!(rule.matches_source(&node(1, "Firefox", NodeType::StreamOutput)));
+        assert!(rule.matches_source(&node(1, "Firefox on YouTube", NodeType::StreamOutput)));
+        assert!(!rule.matches_source(&node(1, "Firefox", NodeType::StreamInput)));
+        assert!(!rule.matches_source(&node(1, "Chrome", NodeType::StreamOutput)));
     }
 
     #[test]
@@ -231,9 +261,9 @@ mod tests {
             Some(NodeType::Sink),
             Some(42),
         );
-        assert!(rule.matches_target("Headphones", Some(NodeType::Sink), 42));
-        assert!(rule.matches_target("Speakers", Some(NodeType::Source), 42));
-        assert!(rule.matches_target("Headphones", Some(NodeType::Sink), 99));
-        assert!(!rule.matches_target("Headphones", Some(NodeType::Source), 99));
+        assert!(rule.matches_target(&node(42, "Headphones", NodeType::Sink)));
+        assert!(rule.matches_target(&node(42, "Speakers", NodeType::Source)));
+        assert!(rule.matches_target(&node(99, "Headphones", NodeType::Sink)));
+        assert!(!rule.matches_target(&node(99, "Headphones", NodeType::Source)));
     }
 }

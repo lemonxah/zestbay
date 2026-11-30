@@ -279,6 +279,10 @@ pub(super) fn node_to_json(
         val["vdevId"] = serde_json::json!(vdev);
     }
 
+    if !n.media_name.is_empty() && n.media_name != n.display_name() {
+        val["mediaName"] = serde_json::json!(n.media_name);
+    }
+
     if n.node_type == Some(NodeType::Plugin)
         && let Some(mgr) = plugin_manager
         && let Some(instance) = mgr

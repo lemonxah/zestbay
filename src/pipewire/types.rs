@@ -78,9 +78,26 @@ pub struct Node {
     pub ready: bool,
     pub subgraph: Option<SubgraphTag>,
     pub vdev_id: Option<String>,
+    pub media_name: String,
 }
 
 impl Node {
+    pub fn is_stream(&self) -> bool {
+        matches!(
+            self.node_type,
+            Some(NodeType::StreamOutput) | Some(NodeType::StreamInput)
+        )
+    }
+
+    pub fn full_name(&self) -> std::borrow::Cow<'_, str> {
+        let name = self.display_name();
+        if self.media_name.is_empty() || self.media_name == name {
+            std::borrow::Cow::Borrowed(name)
+        } else {
+            std::borrow::Cow::Owned(format!("{} \u{2014} {}", name, self.media_name))
+        }
+    }
+
     pub fn display_name(&self) -> &str {
         if !self.description.is_empty() {
             &self.description
@@ -216,6 +233,9 @@ pub enum PwCommand {
     SetOwnedNode {
         key: String,
         spec: Option<OwnedNodeSpec>,
+    },
+    SetMediaNames {
+        enabled: bool,
     },
 }
 

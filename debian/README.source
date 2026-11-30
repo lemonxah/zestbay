@@ -1,0 +1,31 @@
+Building the source package
+===========================
+
+ZestBay builds offline against vendored Rust crates. The vendored crates are
+not in git; they are in the orig tarball attached to every GitHub release:
+
+    https://github.com/lemonxah/zestbay/releases/download/v<version>/zestbay_<version>.orig.tar.xz
+
+With git-buildpackage, put that tarball in ../tarballs and build. debian/gbp.conf
+exports into ../build-area with the tarball unpacked underneath (overlay), so
+vendor/ is present for the build:
+
+    mkdir -p ../tarballs
+    wget -P ../tarballs https://github.com/lemonxah/zestbay/releases/download/v1.2.12/zestbay_1.2.12.orig.tar.xz
+    gbp buildpackage --git-builder='debuild -us -uc'
+
+Without git-buildpackage, unpack the tarball, copy debian/ into it and run
+dpkg-buildpackage -us -uc.
+
+ZestBay needs Rust 1.88 or newer. Debian 13 ships 1.85, so on trixie install
+the build dependencies from trixie-backports (rustc and cargo 1.97 there):
+
+    echo "deb http://deb.debian.org/debian trixie-backports main" | sudo tee /etc/apt/sources.list.d/backports.list
+    sudo apt update
+    sudo mk-build-deps -i -r -t 'apt-get -y --no-install-recommends -t trixie-backports' debian/control
+
+Debian unstable has a new enough Rust in the main archive.
+
+To make the tarball yourself instead of downloading it, run
+pkg/deb/make-orig.sh --out ../tarballs (needs cargo and network access).
+The version in debian/changelog must match the release.

@@ -1,5 +1,5 @@
-zestbay (1.2.0-1) unstable; urgency=medium
+zestbay (1.2.12-1) unstable; urgency=medium
 
-  * Initial PPA packaging.
+  * Release 1.2.12.
 
- -- Ryno Kotze <lemon.xah@gmail.com>  Sun, 08 Nov 2026 12:00:00 +0000
+ -- Ryno Kotze <lemon.xah@gmail.com>  Mon, 30 Nov 2026 10:09:41 +0200

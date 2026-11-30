@@ -170,6 +170,55 @@ function connectPorts(graph, outPort, inPort) {
     });
 }
 
+function connectAll(graph, pairs, fromDir) {
+    var recs = [];
+    var blocked = 0;
+    var existing = 0;
+    for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i].blocked) {
+            blocked++;
+            continue;
+        }
+        var from = graph.snapTargetPort(pairs[i].from);
+        var to = graph.snapTargetPort(pairs[i].to);
+        var outP = fromDir === "Output" ? from : to;
+        var inP = fromDir === "Output" ? to : from;
+        var on = graph.getPortNodeId(outP);
+        var inn = graph.getPortNodeId(inP);
+        if (on < 0 || inn < 0 || on === inn)
+            continue;
+        if (graph.findLinkByPorts(outP, inP)) {
+            existing++;
+            continue;
+        }
+        graph.markHandPlaced(on);
+        graph.markHandPlaced(inn);
+        graph.controller.connect_ports(outP, inP);
+        recs.push({
+            o: outP,
+            i: inP,
+            onKey: graph.uniqueKeyById[on] || "",
+            innKey: graph.uniqueKeyById[inn] || ""
+        });
+    }
+    if (recs.length > 0)
+        graph.pushUndo({
+            kind: "connect",
+            label: "connect " + graph.plural(recs.length, "wire", "wires"),
+            links: recs
+        });
+    var notes = [];
+    if (blocked > 0)
+        notes.push(blocked + " blocked by rules");
+    if (existing > 0)
+        notes.push(existing + " already connected");
+    if (recs.length > 0 && pairs.length > 1)
+        graph.showToast("Connected " + graph.counted(recs.length, "wire", "wires") + (notes.length > 0 ? " (" + notes.join(", ") + ")" : ""));
+    else if (recs.length === 0 && notes.length > 0)
+        graph.showToast("Nothing connected: " + notes.join(", "));
+    return recs.length;
+}
+
 function disconnectLinks(graph, ids) {
     var recs = [];
     for (var i = 0; i < ids.length; i++) {

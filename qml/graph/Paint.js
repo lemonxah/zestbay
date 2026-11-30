@@ -293,7 +293,43 @@ function paint(graph) {
         ctx.restore();
     }
 
-    if (graph.connectFromPortId >= 0) {
+    var fanOut = graph.connectFromPortId >= 0 && !graph.connectBlocking && graph.shiftHeld && graph.connectAllCount > 1;
+    if (fanOut) {
+        var fanDir = graph.connectFromDir;
+        var fanMouse = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);
+        var fanWires = [];
+        if (graph.connectAllPairs.length > 0) {
+            for (var fp = 0; fp < graph.connectAllPairs.length; fp++) {
+                var pair = graph.connectAllPairs[fp];
+                var pa = newPortPositions[pair.from] || graph.portPositions[pair.from];
+                var pb = newPortPositions[pair.to] || graph.portPositions[pair.to];
+                if (pa && pb)
+                    fanWires.push({ a: pa, b: { cx: pb.cx, cy: pb.cy }, port: pair.from, blocked: pair.blocked });
+            }
+        } else {
+            var fanSources = graph.connectAllSources(graph.connectFromPortId, fanDir);
+            for (var fs = 0; fs < fanSources.length; fs++) {
+                var sp = newPortPositions[fanSources[fs].id] || graph.portPositions[fanSources[fs].id];
+                if (sp)
+                    fanWires.push({ a: sp, b: { cx: fanMouse.x, cy: fanMouse.y }, port: fanSources[fs].id, blocked: false });
+            }
+        }
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        for (var fw = 0; fw < fanWires.length; fw++) {
+            var w = fanWires[fw];
+            var wid = fw === 0 ? "drag" : "drag|" + fw;
+            var wcol = w.blocked ? graph.theme.textDestructive : graph.signalColor(graph.portMediaTypes[w.port]);
+            if (fanDir === "Input") {
+                graph.routeExtraWire(wid, w.b.cx, w.b.cy, w.a.cx, w.a.cy);
+                graph.drawWire(ctx, w.b.cx, w.b.cy, w.a.cx, w.a.cy, wcol, graph.theme.wireWidthActive, wid);
+            } else {
+                graph.routeExtraWire(wid, w.a.cx, w.a.cy, w.b.cx, w.b.cy);
+                graph.drawWire(ctx, w.a.cx, w.a.cy, w.b.cx, w.b.cy, wcol, graph.theme.wireWidthActive, wid);
+            }
+        }
+        ctx.restore();
+    } else if (graph.connectFromPortId >= 0) {
         var dragFrom = newPortPositions[graph.connectFromPortId] || graph.portPositions[graph.connectFromPortId];
         if (dragFrom) {
             var dragToC = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);

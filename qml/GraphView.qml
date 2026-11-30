@@ -121,6 +121,8 @@ Item {
     property real connectPressY: 0
     property real connectMouseX: 0
     property real connectMouseY: 0
+    property int connectAllCount: 0
+    property var connectAllPairs: []
 
     property var nodes: []
     property var links: []
@@ -157,6 +159,7 @@ Item {
     property bool groupDragging: false
 
     property string dragMode: "grab"
+    property string wheelMode: "zoom"
     property bool grabPanning: false
     property bool grabMoved: false
     property bool hoverEmpty: false
@@ -168,6 +171,10 @@ Item {
     property bool middlePanning: false
     readonly property string overrideState: spaceHeld ? "pan" : (shiftHeld && dragMode === "grab" && dragNodeId < 0 && !groupDragging && connectFromPortId < 0 && !grabPanning) ? "select" : ""
     onOverrideStateChanged: updateCursor()
+    onShiftHeldChanged: if (connectFromPortId >= 0) {
+        refreshConnectAll();
+        elements.canvas.requestPaint();
+    }
     onActiveFocusChanged: if (!activeFocus) {
         spaceHeld = false;
         shiftHeld = false;
@@ -506,6 +513,10 @@ Item {
 
     function nodeColor(node) {
         return Nodes.nodeColor(graphView, node);
+    }
+
+    function nodeTitle(node) {
+        return Nodes.nodeTitle(graphView, node);
     }
 
     function isConnectedOnly(node) {
@@ -998,6 +1009,14 @@ Item {
         return Nodes.isValidDropTarget(graphView, port, nodeId);
     }
 
+    function connectAllSources(fromPortId, fromDir) {
+        return Nodes.connectAllSources(graphView, fromPortId, fromDir);
+    }
+
+    function refreshConnectAll() {
+        return Nodes.refreshConnectAll(graphView);
+    }
+
     Canvas {
         id: canvas
         anchors.fill: parent
@@ -1096,6 +1115,10 @@ Item {
         return Input.updateCursor(graphView);
     }
 
+    function panByWheel(wheel) {
+        return Input.panByWheel(graphView, wheel);
+    }
+
     function portName(portId) {
         return Input.portName(graphView, portId);
     }
@@ -1108,6 +1131,16 @@ Item {
     ZbTooltip {
         id: nameTip
         delay: 0
+    }
+
+    ZbTooltip {
+        id: connectAllTip
+        delay: 0
+        timeout: -1
+        visible: graphView.connectFromPortId >= 0 && !graphView.connectBlocking && graphView.connectAllCount > 1
+        text: visible ? Nodes.connectAllText(graphView) : ""
+        x: Math.max(8, Math.min(graphView.width - width - 8, graphView.connectMouseX + 16))
+        y: Math.max(8, Math.min(graphView.height - height - 8, graphView.connectMouseY + 20))
     }
     TextMetrics {
         id: nameMetrics
@@ -1373,6 +1406,10 @@ Item {
 
     function connectPorts(outPort, inPort) {
         return History.connectPorts(graphView, outPort, inPort);
+    }
+
+    function connectAll(pairs, fromDir) {
+        return History.connectAll(graphView, pairs, fromDir);
     }
 
     function disconnectLinks(ids) {

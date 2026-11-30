@@ -108,6 +108,12 @@ impl qobject::AppController {
                     self.as_mut().toggle_patchbay_hide_unnamed(v);
                 }
             }
+            "media_names" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.media_names = v;
+                    self.as_mut().apply_media_names(v);
+                }
+            }
             "osc_enabled" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.osc_enabled = v;
@@ -192,6 +198,14 @@ impl qobject::AppController {
                     return;
                 }
             }
+            "wheel_mode" => {
+                if matches!(val_str.as_str(), "zoom" | "pan") {
+                    self.as_mut().rust_mut().prefs.wheel_mode = val_str.clone();
+                } else {
+                    log::warn!("Unknown wheel mode '{}'", val_str);
+                    return;
+                }
+            }
             "theme" => {
                 if matches!(val_str.as_str(), "system" | "dark" | "light") {
                     self.as_mut().rust_mut().prefs.theme = val_str.clone();
@@ -231,7 +245,19 @@ impl qobject::AppController {
         crate::pipewire::HIDE_UNNAMED_NODES
             .store(hide_unnamed, std::sync::atomic::Ordering::Relaxed);
         self.as_mut().set_patchbay_hide_unnamed(hide_unnamed);
+        let media_names = self.rust().prefs.media_names;
+        self.as_mut().apply_media_names(media_names);
         log::info!("Preferences reset to defaults");
+    }
+
+    fn apply_media_names(self: Pin<&mut Self>, enabled: bool) {
+        let was = crate::pipewire::ENABLE_MEDIA_NAMES
+            .swap(enabled, std::sync::atomic::Ordering::Relaxed);
+        if was != enabled
+            && let Some(ref tx) = self.rust().cmd_tx
+        {
+            let _ = tx.send(PwCommand::SetMediaNames { enabled });
+        }
     }
 
     pub fn get_poll_interval_ms(self: Pin<&mut Self>) -> i32 {
@@ -294,6 +320,9 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_drag_mode")]
     pub drag_mode: String,
 
+    #[serde(default = "Preferences::default_wheel_mode")]
+    pub wheel_mode: String,
+
     #[serde(default = "Preferences::default_wire_style")]
     pub wire_style: String,
 
@@ -311,6 +340,9 @@ pub(super) struct Preferences {
 
     #[serde(default = "Preferences::default_hide_unnamed_nodes")]
     pub hide_unnamed_nodes: bool,
+
+    #[serde(default)]
+    pub media_names: bool,
 
     #[serde(default)]
     pub osc_enabled: bool,
@@ -374,6 +406,9 @@ impl Preferences {
     pub(super) fn default_drag_mode() -> String {
         "grab".to_string()
     }
+    pub(super) fn default_wheel_mode() -> String {
+        "zoom".to_string()
+    }
     pub(super) fn default_wire_style() -> String {
         "bezier".to_string()
     }
@@ -408,12 +443,14 @@ impl Default for Preferences {
             node_spacing_px: Self::default_node_spacing_px(),
             card_row_px: Self::default_card_row_px(),
             drag_mode: Self::default_drag_mode(),
+            wheel_mode: Self::default_wheel_mode(),
             wire_style: Self::default_wire_style(),
             gradient_wires: false,
             column_wrap: 0,
             palette: Self::default_palette(),
             passive_plugins: false,
             hide_unnamed_nodes: Self::default_hide_unnamed_nodes(),
+            media_names: false,
             osc_enabled: false,
             osc_port: Self::default_osc_port(),
             osc_listen_all: false,

@@ -1,0 +1,15 @@
+ARG BASE=debian:13
+FROM ${BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+COPY control /tmp/control
+RUN . /etc/os-release \
+    && TARGET="" \
+    && if [ "$VERSION_CODENAME" = "trixie" ]; then \
+         echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list; \
+         TARGET="-t trixie-backports"; \
+       fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends devscripts equivs git git-buildpackage ca-certificates \
+    && mk-build-deps -i -r -t "apt-get -y --no-install-recommends $TARGET" /tmp/control \
+    && rm -rf /var/lib/apt/lists/* /tmp/control

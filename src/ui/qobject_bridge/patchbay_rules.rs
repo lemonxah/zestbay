@@ -155,7 +155,7 @@ impl qobject::AppController {
                         None => "Unknown",
                     };
                     entries.push(serde_json::json!({
-                        "name": n.display_name(),
+                        "name": n.full_name(),
                         "type": type_str,
                         "mediaType": media_str,
                     }));

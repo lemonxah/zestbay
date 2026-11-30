@@ -13,6 +13,7 @@ endif
 	dh $@
 
 override_dh_auto_configure:
+	@test -d vendor || { echo "vendor/ is missing. Build from zestbay_<version>.orig.tar.xz from the GitHub release, which includes the vendored crates (see debian/README.source)." >&2; exit 1; }
 	mkdir -p $(CARGO_HOME)
 	printf '%s\n' \
 	  '[source.crates-io]' 'replace-with = "vendored-sources"' \
@@ -44,3 +45,6 @@ override_dh_dwz:
 
 override_dh_auto_clean:
 	rm -rf $(CARGO_HOME) target
+
+override_dh_clean:
+	dh_clean -Xvendor/

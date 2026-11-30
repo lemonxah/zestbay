@@ -397,7 +397,7 @@ function updateWireRoutes(graph, positions) {
     var prev = graph.wireRoutes;
     var next = {};
     for (var key in prev) {
-        if (typeof key === "string" && (key.indexOf("b|") === 0 || key === "drag"))
+        if (typeof key === "string" && (key.indexOf("b|") === 0 || key.indexOf("drag") === 0))
             next[key] = prev[key];
     }
     var routed = [];

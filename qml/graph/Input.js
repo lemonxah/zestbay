@@ -130,7 +130,7 @@ function showNameTip(graph) {
     var pos = n ? graph.nodePositions[n.id] : null;
     if (!n || !pos || !graph.nameTruncated[n.id] || graph.hoveredPortId >= 0 || graph.hoveredButton !== "" || graph.dragNodeId >= 0 || graph.groupDragging || graph.grabPanning || graph.spacePanning || graph.middlePanning)
         return;
-    graph.elements.nameTip.text = n.name;
+    graph.elements.nameTip.text = graph.nodeTitle(n);
     graph.elements.nameTip.width = Math.min(graph.elements.nameMetrics.advanceWidth + graph.elements.nameTip.leftPadding + graph.elements.nameTip.rightPadding + 2, Math.min(420, graph.width - 16));
     graph.placeNameTip(n, pos);
     graph.elements.nameTip.open();
@@ -215,6 +215,8 @@ function keyPressed(graph, event) {
         } else if (graph.connectFromPortId >= 0) {
             graph.connectFromPortId = -1;
             graph.connectFromDir = "";
+            graph.connectAllCount = 0;
+            graph.connectAllPairs = [];
             graph.connectBlocking = false;
             graph.connectHoverPortId = -1;
             graph.connectTargetBlocked = false;
@@ -379,6 +381,8 @@ function pointerPressed(graph, mouse) {
                 graph.connectFromDir = graph.getPortDirection(portId);
                 graph.connectMouseX = mouse.x;
                 graph.connectMouseY = mouse.y;
+                graph.connectAllCount = graph.connectAllSources(portId, graph.connectFromDir).length;
+                graph.connectAllPairs = [];
                 return;
             }
 
@@ -619,6 +623,7 @@ function pointerPositionChanged(graph, mouse) {
                 if (hoverPort !== graph.connectHoverPortId) {
                     graph.connectHoverPortId = hoverPort;
                     graph.connectTargetBlocked = hoverPort >= 0 && graph.getPortDirection(hoverPort) !== graph.connectFromDir && graph.blockedReasonFor(graph.connectFromPortId, graph.connectFromDir, hoverPort) !== "";
+                    graph.refreshConnectAll();
                 }
             }
             graph.elements.canvas.requestPaint();
@@ -675,7 +680,20 @@ function pointerReleased(graph, mouse) {
                 graph.updateCursor();
             }
 
-            if (graph.connectFromPortId >= 0) {
+            if (graph.connectFromPortId >= 0 && (mouse.modifiers & Qt.ShiftModifier) && graph.connectAllCount > 1) {
+                var allTarget = graph.findPortAt(mouse.x, mouse.y);
+                graph.connectHoverPortId = allTarget;
+                graph.shiftHeld = true;
+                graph.refreshConnectAll();
+                graph.connectAll(graph.connectAllPairs, graph.connectFromDir);
+                graph.connectFromPortId = -1;
+                graph.connectFromDir = "";
+                graph.connectHoverPortId = -1;
+                graph.connectTargetBlocked = false;
+                graph.connectAllCount = 0;
+                graph.connectAllPairs = [];
+                graph.elements.canvas.requestPaint();
+            } else if (graph.connectFromPortId >= 0) {
                 var targetId = graph.findPortAt(mouse.x, mouse.y);
                 if (targetId >= 0 && targetId !== graph.connectFromPortId) {
                     var targetDir = graph.getPortDirection(targetId);
@@ -703,6 +721,8 @@ function pointerReleased(graph, mouse) {
                 graph.connectFromDir = "";
                 graph.connectHoverPortId = -1;
                 graph.connectTargetBlocked = false;
+                graph.connectAllCount = 0;
+                graph.connectAllPairs = [];
                 graph.elements.canvas.requestPaint();
             }
 
@@ -792,8 +812,30 @@ function pointerReleased(graph, mouse) {
     }
 
 function pointerWheel(graph, wheel) {
+        var ctrl = !!(wheel.modifiers & Qt.ControlModifier);
+        if (graph.wheelMode === "pan" && !ctrl) {
+            graph.panByWheel(wheel);
+            return;
+        }
         if (wheel.angleDelta.y === 0)
             return;
         var factor = wheel.angleDelta.y > 0 ? 1.1 : 0.9;
         graph.zoomAt(wheel.x, wheel.y, graph.zoom * factor);
+    }
+
+function panByWheel(graph, wheel) {
+        var step = Qt.styleHints.wheelScrollLines * 20;
+        var dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 120 * step;
+        var dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 120 * step;
+        if ((wheel.modifiers & Qt.ShiftModifier) && dx === 0) {
+            dx = dy;
+            dy = 0;
+        }
+        if (dx === 0 && dy === 0)
+            return;
+        graph.hideNameTip();
+        graph.panX += dx;
+        graph.panY += dy;
+        graph.clampPan();
+        graph.elements.canvas.requestPaint();
     }

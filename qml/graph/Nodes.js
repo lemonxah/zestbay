@@ -87,6 +87,10 @@ function isNodeEnabled(graph, node) {
     return node.pluginEnabled !== false;
 }
 
+function nodeTitle(graph, node) {
+    return node.mediaName ? node.name + " \u2014 " + node.mediaName : node.name;
+}
+
 function findNodeData(graph, nodeId) {
     for (var i = 0; i < graph.nodes.length; i++) {
         if (graph.nodes[i].id === nodeId)
@@ -266,6 +270,8 @@ function nodeMatchesSearch(graph, node) {
     var q = graph.searchText.toLowerCase();
     if ((node.name || "").toLowerCase().indexOf(q) >= 0)
         return true;
+    if ((node.mediaName || "").toLowerCase().indexOf(q) >= 0)
+        return true;
     var ports = graph.portsByNode[node.id] || [];
     for (var i = 0; i < ports.length; i++) {
         if ((ports[i].name || "").toLowerCase().indexOf(q) >= 0)
@@ -284,6 +290,90 @@ function connectFromNodeId(graph) {
         graph.dragSourcePortId = graph.connectFromPortId;
     }
     return graph.dragSourceNodeId;
+}
+
+function portById(graph, portId) {
+    for (var nid in graph.portsByNode) {
+        var ports = graph.portsByNode[nid];
+        for (var i = 0; i < ports.length; i++) {
+            if (ports[i].id === portId)
+                return ports[i];
+        }
+    }
+    return null;
+}
+
+function mediaCompatible(a, b) {
+    return !a || a === "Unknown" || !b || b === "Unknown" || a === b;
+}
+
+function connectAllSources(graph, fromPortId, fromDir) {
+    var nodeId = graph.getPortNodeId(fromPortId);
+    if (nodeId < 0)
+        return [];
+    var sorted = graph.getSortedPorts(nodeId);
+    var mt = graph.portMediaTypes[fromPortId];
+    return (fromDir === "Output" ? sorted.outputs : sorted.inputs).filter(function (p) {
+        return mediaCompatible(mt, p.mediaType);
+    });
+}
+
+function connectAllPlan(graph, fromPortId, fromDir, dropPortId) {
+    var drop = portById(graph, dropPortId);
+    if (!drop)
+        return [];
+    var dropNode = graph.getPortNodeId(dropPortId);
+    if (!graph.isValidDropTarget(drop, dropNode))
+        return [];
+    var mt = graph.portMediaTypes[fromPortId];
+    var sorted = graph.getSortedPorts(dropNode);
+    var targets = (fromDir === "Output" ? sorted.inputs : sorted.outputs).filter(function (p) {
+        return mediaCompatible(mt, p.mediaType);
+    });
+    var start = -1;
+    for (var i = 0; i < targets.length; i++) {
+        if (targets[i].id === dropPortId) {
+            start = i;
+            break;
+        }
+    }
+    if (start < 0)
+        return [];
+    var sources = connectAllSources(graph, fromPortId, fromDir);
+    var pairs = [];
+    for (var k = 0; k < sources.length && start + k < targets.length; k++) {
+        var from = sources[k].id;
+        var to = targets[start + k].id;
+        pairs.push({
+            from: from,
+            to: to,
+            blocked: graph.blockedReasonFor(from, fromDir, to) !== ""
+        });
+    }
+    return pairs;
+}
+
+function refreshConnectAll(graph) {
+    var active = graph.connectFromPortId >= 0 && !graph.connectBlocking && graph.shiftHeld && graph.connectAllCount > 1;
+    graph.connectAllPairs = active && graph.connectHoverPortId >= 0 ? connectAllPlan(graph, graph.connectFromPortId, graph.connectFromDir, graph.connectHoverPortId) : [];
+}
+
+function connectAllText(graph) {
+    var n = graph.connectAllCount;
+    if (!graph.shiftHeld)
+        return "Hold Shift to connect all " + n + " ports";
+    var pairs = graph.connectAllPairs;
+    if (pairs.length === 0)
+        return "Drop on the first port to connect all " + n;
+    var blocked = 0;
+    for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i].blocked)
+            blocked++;
+    }
+    var text = pairs.length === n ? "Connect all " + n + " ports" : "Connect " + pairs.length + " of " + n + " ports";
+    if (blocked > 0)
+        text += " (" + blocked + " blocked by rules)";
+    return text;
 }
 
 function isValidDropTarget(graph, port, nodeId) {

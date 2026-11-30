@@ -17,6 +17,7 @@ ZbWindow {
     signal snapGapChanged(int px)
     signal snapToGridChanged(bool enabled)
     signal dragModeChanged(string mode)
+    signal wheelModeChanged(string mode)
     signal gridSizeChanged(int px)
     signal nodeSpacingChanged(int px)
     signal cardRowChanged(int px)
@@ -180,6 +181,7 @@ ZbWindow {
         Theme.palette = "zest";
         wireSegmented.currentIndex = Qt.binding(() => prefsWindow.wireStyleIndex());
         dragModeChanged(pref("drag_mode", "grab"));
+        wheelModeChanged(pref("wheel_mode", "zoom"));
         Theme.mode = "system";
         themeSegmented.currentIndex = Qt.binding(() => prefsWindow.themeIndex());
     }
@@ -835,6 +837,13 @@ ZbWindow {
                             title: "Gradient wires"
                             description: "Audio wires fade from the source node's colour to the destination's (set a node's colour from its right-click menu). MIDI and video wires keep their signal colours."
                             key: "gradient_wires"
+                            fallback: false
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        ToggleRow {
+                            title: "Show media names"
+                            description: "Show what a playing stream is, such as the Firefox tab title, next to the app name on stream nodes."
+                            key: "media_names"
                             fallback: false
                         }
                         ZbDivider { Layout.fillWidth: true }

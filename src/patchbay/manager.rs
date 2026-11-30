@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::rules::{AutoConnectRule, PortMapping, RuleAction, pattern_matches};
+use super::rules::{AutoConnectRule, PortMapping, RuleAction, pattern_matches_node};
 use crate::pipewire::{GraphState, Link, MediaType, Node, NodeType, ObjectId, Port, PwCommand};
 
 const MAX_DESTROYS_PER_WINDOW: usize = 3;
@@ -239,16 +239,12 @@ impl PatchbayManager {
             return false;
         }
 
-        let source_name = source_node.display_name().to_string();
+        let source_name = source_node.full_name().into_owned();
 
         let existing = self.rules.iter_mut().find(|r| {
             !r.is_block()
                 && r.source_pattern == source_name
-                && r.matches_target(
-                    target_node.display_name(),
-                    target_node.node_type,
-                    target_node.id,
-                )
+                && r.matches_target(target_node)
         });
 
         if let Some(rule) = existing {
@@ -262,7 +258,7 @@ impl PatchbayManager {
         let mut rule = AutoConnectRule::new(
             source_name,
             source_node.node_type,
-            target_node.display_name(),
+            target_node.full_name(),
             target_node.node_type,
             Some(target_node.id),
         );
@@ -283,19 +279,14 @@ impl PatchbayManager {
             return false;
         }
 
-        let source_name = source_node.display_name();
         let mut changed = false;
         let mut emptied: Vec<String> = Vec::new();
 
         for rule in &mut self.rules {
-            if rule.is_block() || !rule.matches_source(source_name, source_node.node_type) {
+            if rule.is_block() || !rule.matches_source(source_node) {
                 continue;
             }
-            if !rule.matches_target(
-                target_node.display_name(),
-                target_node.node_type,
-                target_node.id,
-            ) {
+            if !rule.matches_target(target_node) {
                 continue;
             }
 
@@ -325,8 +316,8 @@ impl PatchbayManager {
         if source.id == target.id {
             return false;
         }
-        let source_name = source.display_name().to_string();
-        let target_name = target.display_name().to_string();
+        let source_name = source.full_name().into_owned();
+        let target_name = target.full_name().into_owned();
         let mut changed = false;
 
         let before = self.rules.len();
@@ -338,8 +329,8 @@ impl PatchbayManager {
         let existing = self.rules.iter_mut().find(|r| {
             r.is_block()
                 && r.port_mappings.is_empty()
-                && r.matches_source(&source_name, source.node_type)
-                && r.matches_target(&target_name, target.node_type, target.id)
+                && r.matches_source(source)
+                && r.matches_target(target)
         });
         match existing {
             Some(rule) if rule.enabled => {}
@@ -378,8 +369,8 @@ impl PatchbayManager {
         self.rules.iter().find(|r| {
             r.enabled
                 && r.is_block()
-                && r.matches_source(source.display_name(), source.node_type)
-                && r.matches_target(target.display_name(), target.node_type, target.id)
+                && r.matches_source(source)
+                && r.matches_target(target)
                 && r.covers_ports(&out.name, &inp.name)
         })
     }
@@ -402,7 +393,7 @@ impl PatchbayManager {
         for rule in blocks {
             for source in nodes
                 .iter()
-                .filter(|n| n.ready && rule.matches_source(n.display_name(), n.node_type))
+                .filter(|n| n.ready && rule.matches_source(n))
             {
                 if self.graph.get_output_ports(source.id).is_empty() {
                     continue;
@@ -410,7 +401,7 @@ impl PatchbayManager {
                 for target in nodes.iter().filter(|n| {
                     n.ready
                         && n.id != source.id
-                        && rule.matches_target(n.display_name(), n.node_type, n.id)
+                        && rule.matches_target(n)
                 }) {
                     if self.graph.get_input_ports(target.id).is_empty() {
                         continue;
@@ -484,17 +475,17 @@ impl PatchbayManager {
                     continue;
                 }
                 let key = (
-                    source.display_name().to_string(),
-                    target.display_name().to_string(),
+                    source.full_name().into_owned(),
+                    target.full_name().into_owned(),
                     target.node_type,
                     target.id,
                 );
 
                 let rule = rule_map.entry(key).or_insert_with(|| {
                     AutoConnectRule::new(
-                        source.display_name(),
+                        source.full_name(),
                         source.node_type,
-                        target.display_name(),
+                        target.full_name(),
                         target.node_type,
                         Some(target.id),
                     )
@@ -631,14 +622,14 @@ impl PatchbayManager {
                 let id_still_valid = nodes.iter().any(|n| {
                     n.id == old_id
                         && n.ready
-                        && pattern_matches(&rule.target_pattern, n.display_name())
+                        && pattern_matches_node(&rule.target_pattern, n)
                 });
 
                 if !id_still_valid {
                     let new_match = nodes.iter().find(|n| {
                         n.ready
                             && n.node_type.map(|t| t.has_inputs()).unwrap_or(false)
-                            && pattern_matches(&rule.target_pattern, n.display_name())
+                            && pattern_matches_node(&rule.target_pattern, n)
                             && (rule.target_node_type.is_none()
                                 || n.node_type == rule.target_node_type)
                     });
@@ -696,7 +687,7 @@ impl PatchbayManager {
                 .filter(|r| {
                     r.enabled
                         && !r.is_block()
-                        && r.matches_source(node.display_name(), node.node_type)
+                        && r.matches_source(node)
                 })
                 .collect();
 
@@ -914,7 +905,7 @@ impl PatchbayManager {
             n.id != exclude_node_id
                 && n.ready
                 && n.node_type.map(|t| t.has_inputs()).unwrap_or(false)
-                && rule.matches_target(n.display_name(), n.node_type, n.id)
+                && rule.matches_target(n)
         })
     }
 
@@ -930,12 +921,12 @@ impl PatchbayManager {
 
             let target = nodes
                 .iter()
-                .find(|n| n.ready && rule.matches_target(n.display_name(), n.node_type, n.id));
+                .find(|n| n.ready && rule.matches_target(n));
             let Some(target) = target else { continue };
 
             let source = nodes
                 .iter()
-                .find(|n| n.ready && rule.matches_source(n.display_name(), n.node_type));
+                .find(|n| n.ready && rule.matches_source(n));
             let Some(source) = source else { continue };
 
             let source_ports = self.graph.get_output_ports(source.id);
@@ -1059,7 +1050,7 @@ impl PatchbayManager {
             .filter(|r| {
                 r.enabled
                     && !r.is_block()
-                    && r.matches_source(source_node.display_name(), source_node.node_type)
+                    && r.matches_source(&source_node)
             })
             .collect();
 
@@ -1079,11 +1070,7 @@ impl PatchbayManager {
         }
 
         let authorized = source_rules.iter().any(|rule| {
-            rule.matches_target(
-                target_node.display_name(),
-                target_node.node_type,
-                target_node.id,
-            ) && rule.covers_ports(&out_p.name, &in_p.name)
+            rule.matches_target(&target_node) && rule.covers_ports(&out_p.name, &in_p.name)
         });
 
         if authorized {
@@ -1146,6 +1133,7 @@ mod tests {
             ready: true,
             subgraph: None,
             vdev_id: None,
+            media_name: String::new(),
         }
     }
 
@@ -1213,6 +1201,30 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn plain_rule_does_not_match_node_with_media_name() {
+        let (graph, out, hp_in, sp_in) = setup();
+        graph.set_node_media_name(1, "Song - YouTube");
+        let mut pb = PatchbayManager::new(graph.clone());
+        pb.add_rule(AutoConnectRule::new("App", None, "Speakers", None, None));
+        pb.add_rule(AutoConnectRule::new("App \u{2014} *YouTube", None, "Headphones", None, None));
+        let cmds = connects(&pb.scan());
+        assert!(cmds.contains(&(out.id, hp_in.id)));
+        assert!(!cmds.contains(&(out.id, sp_in.id)));
+    }
+
+    #[test]
+    fn learned_rule_uses_full_name_with_media_name() {
+        let (graph, out, hp_in, _) = setup();
+        graph.set_node_media_name(1, "Song - YouTube");
+        let mut pb = PatchbayManager::new(graph.clone());
+        let app = graph.get_node(1).unwrap();
+        let hp = graph.get_node(2).unwrap();
+        assert!(pb.learn_from_link(&app, &hp, &out, &hp_in));
+        assert_eq!(pb.rules()[0].source_pattern, "App \u{2014} Song - YouTube");
+        assert!(pb.rules()[0].matches_source(&app));
     }
 
     #[test]
