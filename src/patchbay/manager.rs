@@ -1239,6 +1239,7 @@ mod tests {
             ready: true,
             subgraph: None,
             vdev_id: None,
+            link_group: None,
             media_name: String::new(),
             volume: None,
             hw_volume: None,

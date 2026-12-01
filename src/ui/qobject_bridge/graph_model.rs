@@ -98,7 +98,11 @@ impl qobject::AppController {
                     }
                 } else {
                     let mgr = self.rust().plugin_manager.as_ref();
-                    json_nodes.push(node_to_json(n, mgr));
+                    let mut val = node_to_json(n, mgr);
+                    if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
+                        val["outNodeId"] = serde_json::json!(out_id);
+                    }
+                    json_nodes.push(val);
                 }
             }
             json_nodes.extend(self.view_nodes_json());

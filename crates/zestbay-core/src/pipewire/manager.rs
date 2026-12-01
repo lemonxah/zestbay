@@ -38,7 +38,7 @@ struct MixCtx {
 
 impl MixCtx {
     fn refresh(&self, id: ObjectId) {
-        let (title, volume) = {
+        let (title, volume, link_group) = {
             let m = self.mixer.borrow();
             let Some(n) = m.nodes.get(&id) else { return };
             let show = n.has_app
@@ -47,11 +47,13 @@ impl MixCtx {
             (
                 if show { n.title.clone() } else { String::new() },
                 m.effective(id).map(|(_, v)| v),
+                n.link_group.clone(),
             )
         };
         let named = self.graph.set_node_media_name(id, &title);
         let leveled = self.graph.set_node_volume(id, volume);
-        if (named || leveled)
+        let grouped = self.graph.set_node_link_group(id, link_group);
+        if (named || leveled || grouped)
             && let Some(node) = self.graph.get_node(id)
         {
             let _ = self.event_tx.send(PwEvent::NodeChanged(node));
@@ -742,6 +744,10 @@ impl Host {
                     );
                 let title = props.get("media.name").unwrap_or_default().to_string();
                 let has_app = props.get("application.name").is_some_and(|a| !a.is_empty());
+                let link_group = props
+                    .get("node.link-group")
+                    .filter(|g| !g.is_empty())
+                    .map(str::to_string);
                 let class = props.get("media.class").unwrap_or_default();
                 let alsa = props
                     .get("alsa.card")
@@ -756,6 +762,7 @@ impl Host {
                     n.alsa = alsa;
                     n.title = title;
                     n.has_app = has_app;
+                    n.link_group = link_group;
                 }
                 on_info.refresh(id);
             })
@@ -3433,6 +3440,10 @@ fn parse_node(global: &GlobalObject<&DictRef>) -> Option<Node> {
         ready: true,
         subgraph,
         vdev_id,
+        link_group: props
+            .get("node.link-group")
+            .filter(|g| !g.is_empty())
+            .map(str::to_string),
         media_name: String::new(),
         volume: None,
         hw_volume: None,

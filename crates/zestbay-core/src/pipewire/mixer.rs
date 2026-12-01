@@ -22,6 +22,7 @@ pub struct NodeMix {
     pub props: Option<NodeVolume>,
     pub title: String,
     pub has_app: bool,
+    pub link_group: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

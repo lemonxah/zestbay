@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use crate::pipewire::{GraphState, MediaType, Node, Port, PortDirection, SubgraphRole, SubgraphSide};
+use crate::pipewire::{
+    GraphState, MediaType, Node, NodeType, Port, PortDirection, SubgraphRole, SubgraphSide,
+};
 use crate::subgraph::{NamedLink, PlanEnd, PlanLink, PlanMedia, SubgraphDef, VirtualDevice};
 
 const VIEW_ID_BASE: u32 = 2_000_000;
@@ -26,6 +28,39 @@ pub struct ViewModel {
     pub port_owner: HashMap<u32, u32>,
     pub real_owner: HashMap<u32, u32>,
     pub visible_real: HashSet<u32>,
+    pub loopbacks: HashMap<u32, u32>,
+}
+
+impl ViewModel {
+    fn pair_loopbacks(&mut self, nodes: &[Node]) {
+        let mut groups: HashMap<String, Vec<&Node>> = HashMap::new();
+        for n in nodes.iter().filter(|n| n.ready && self.visible_real.contains(&n.id)) {
+            let key = match (&n.vdev_id, &n.link_group) {
+                (Some(v), _) => format!("vdev:{v}"),
+                (None, Some(g)) => format!("group:{g}"),
+                _ => continue,
+            };
+            groups.entry(key).or_default().push(n);
+        }
+        for members in groups.values() {
+            let [a, b] = members.as_slice() else {
+                continue;
+            };
+            match (loopback_side(a), loopback_side(b)) {
+                (Some(true), Some(false)) => self.loopbacks.insert(a.id, b.id),
+                (Some(false), Some(true)) => self.loopbacks.insert(b.id, a.id),
+                _ => continue,
+            };
+        }
+    }
+}
+
+fn loopback_side(n: &Node) -> Option<bool> {
+    match n.node_type? {
+        NodeType::Sink | NodeType::Source => Some(true),
+        NodeType::StreamOutput | NodeType::StreamInput => Some(false),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -168,6 +203,7 @@ impl Subgraphs {
                         vm.visible_real.insert(n.id);
                     }
                 }
+                vm.pair_loopbacks(nodes);
                 for def in &defs {
                     let vid = self.view_id(format!("card:{}", def.id));
                     let e = Self::edges(nodes, &def.id);

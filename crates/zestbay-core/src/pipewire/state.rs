@@ -216,6 +216,18 @@ impl GraphState {
         false
     }
 
+    pub fn set_node_link_group(&self, id: ObjectId, link_group: Option<String>) -> bool {
+        if let Some(node) = self.nodes.write().get_mut(&id)
+            && link_group.is_some()
+            && node.link_group != link_group
+        {
+            node.link_group = link_group;
+            self.mark_changed();
+            return true;
+        }
+        false
+    }
+
     pub fn set_node_media_name(&self, id: ObjectId, media_name: &str) -> bool {
         if let Some(node) = self.nodes.write().get_mut(&id)
             && node.media_name != media_name
@@ -439,6 +451,7 @@ mod tests {
             ready: true,
             subgraph: None,
             vdev_id: None,
+            link_group: None,
             media_name: String::new(),
             volume: None,
             hw_volume: None,

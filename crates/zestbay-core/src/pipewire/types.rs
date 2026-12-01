@@ -78,6 +78,7 @@ pub struct Node {
     pub ready: bool,
     pub subgraph: Option<SubgraphTag>,
     pub vdev_id: Option<String>,
+    pub link_group: Option<String>,
     pub media_name: String,
     pub volume: Option<NodeVolume>,
     pub hw_volume: Option<HwVolume>,

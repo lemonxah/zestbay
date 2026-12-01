@@ -40,6 +40,14 @@ Rectangle {
                 continue;
             list.push(n);
         }
+        var paired = {};
+        for (var j = 0; j < list.length; j++) {
+            if (typeof list[j].outNodeId === "number")
+                paired[list[j].outNodeId] = true;
+        }
+        list = list.filter(function (n) {
+            return !paired[n.id];
+        });
         list.sort(function (a, b) {
             var g = groupIndex(a) - groupIndex(b);
             if (g !== 0)
@@ -51,6 +59,22 @@ Rectangle {
         });
         if (ids.join(",") !== stripIds.join(","))
             stripIds = ids;
+    }
+
+    function fadersFor(n) {
+        var out = [];
+        if (!n)
+            return out;
+        var partner = typeof n.outNodeId === "number" ? mixer.graph.findNodeData(n.outNodeId) : null;
+        if (partner && !mixer.graph.hasVolume(partner))
+            partner = null;
+        if (mixer.graph.hasVolume(n))
+            out.push({ id: n.id, kind: "pw", tag: partner ? "IN" : "" });
+        if (partner)
+            out.push({ id: partner.id, kind: "pw", tag: "OUT" });
+        if (mixer.graph.hasHwVolume(n))
+            out.push({ id: n.id, kind: "hw", tag: "HW" });
+        return out;
     }
 
     function categoryColor(n) {
@@ -196,7 +220,10 @@ Rectangle {
                         mixer.graph.nodes;
                         return mixer.graph.findNodeData(modelData);
                     }
-                    readonly property var kinds: node ? mixer.graph.volumeKinds(node) : []
+                    readonly property var faders: {
+                        mixer.graph.nodes;
+                        return mixer.fadersFor(node);
+                    }
                     readonly property bool groupStart: {
                         if (index === 0 || !node)
                             return false;
@@ -279,22 +306,28 @@ Rectangle {
                         }
 
                         Repeater {
-                            model: strip.kinds
+                            model: strip.faders
 
                             Item {
                                 id: fader
-                                required property string modelData
-                                readonly property string kind: modelData
+                                required property var modelData
+                                readonly property string kind: modelData.kind
+                                readonly property int nodeId: modelData.id
+                                readonly property string tag: modelData.tag
+                                readonly property var node: {
+                                    mixer.graph.nodes;
+                                    return mixer.graph.findNodeData(nodeId);
+                                }
                                 property int muteBump: 0
                                 readonly property real level: {
                                     muteBump;
-                                    return strip.node ? mixer.graph.nodeVolume(strip.node, kind) : 0;
+                                    return fader.node ? mixer.graph.nodeVolume(fader.node, kind) : 0;
                                 }
                                 readonly property bool muted: {
                                     muteBump;
-                                    return strip.node ? mixer.graph.nodeMuted(strip.node, kind) : false;
+                                    return fader.node ? mixer.graph.nodeMuted(fader.node, kind) : false;
                                 }
-                                readonly property bool canMute: strip.node ? mixer.graph.hasMuteSwitch(strip.node, kind) : false
+                                readonly property bool canMute: fader.node ? mixer.graph.hasMuteSwitch(fader.node, kind) : false
                                 readonly property color tint: muted ? Theme.textDisabled : kind === "hw" ? Theme.accentAlt : Theme.accent
 
                                 width: mixer.faderWidth
@@ -304,7 +337,7 @@ Rectangle {
                                     id: kindTag
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 6
-                                    text: fader.kind === "hw" ? "HW" : ""
+                                    text: fader.tag
                                     height: 12
                                     font.family: Theme.fontMono
                                     font.pixelSize: Theme.sizeBadge
@@ -342,11 +375,11 @@ Rectangle {
                                     padding: 0
                                     topPadding: 7
                                     bottomPadding: 7
-                                    Accessible.name: strip.title + (fader.kind === "hw" ? " hardware volume" : " volume")
+                                    Accessible.name: strip.title + (fader.tag === "" ? "" : " " + fader.tag) + " volume"
 
-                                    onMoved: mixer.graph.setVolume(strip.modelData, value, false, fader.kind)
+                                    onMoved: mixer.graph.setVolume(fader.nodeId, value, false, fader.kind)
                                     onPressedChanged: if (!pressed)
-                                        mixer.graph.setVolume(strip.modelData, value, true, fader.kind)
+                                        mixer.graph.setVolume(fader.nodeId, value, true, fader.kind)
 
                                     Binding {
                                         target: slider
@@ -387,7 +420,7 @@ Rectangle {
 
                                     ZbTooltip {
                                         visible: slider.hovered && !slider.pressed
-                                        text: strip.title + (fader.kind === "hw" ? " (hardware)" : "") + ": " + Math.round(slider.value * 100) + "%" + (fader.kind === "hw" && strip.node && typeof strip.node.hwDb === "number" ? ", " + strip.node.hwDb.toFixed(1) + " dB" : "")
+                                        text: strip.title + (fader.kind === "hw" ? " (hardware)" : fader.tag === "" ? "" : " (" + fader.tag.toLowerCase() + ")") + ": " + Math.round(slider.value * 100) + "%" + (fader.kind === "hw" && fader.node && typeof fader.node.hwDb === "number" ? ", " + fader.node.hwDb.toFixed(1) + " dB" : "")
                                     }
                                 }
 
@@ -403,7 +436,7 @@ Rectangle {
                                     focusPolicy: Qt.NoFocus
                                     Accessible.name: fader.muted ? "Unmute" : "Mute"
                                     onClicked: {
-                                        mixer.graph.toggleMute(strip.node, fader.kind);
+                                        mixer.graph.toggleMute(fader.node, fader.kind);
                                         fader.muteBump++;
                                     }
                                     background: Rectangle {
