@@ -33,6 +33,7 @@ impl qobject::AppController {
         match crate::plugin::scan::start() {
             Ok(rx) => self.as_mut().rust_mut().plugin_scan_rx = Some(rx),
             Err(e) => {
+                self.as_mut().set_plugin_scan_progress(1.0);
                 self.as_mut().set_plugins_scanning(false);
                 self.as_mut().error_occurred(QString::from(
                     format!("Could not start plugin discovery: {e}").as_str(),
@@ -72,6 +73,7 @@ impl qobject::AppController {
         self.as_mut().sync_tray_flags();
 
         self.as_mut().notify_crash_recovery(crashed_uris_str);
+        self.as_mut().finish_plugin_startup();
 
         log::info!("AppController initialized successfully");
     }
@@ -115,6 +117,7 @@ impl qobject::AppController {
         let mut stable_to_instance: HashMap<String, u64> = HashMap::new();
         let mut restore_order: Vec<u64> = Vec::new();
 
+        hold_unloaded_plugins(Vec::new());
         if skip_restore {
             log::warn!(
                 "Safe mode active: skipping restoration of {} saved plugins. \
@@ -122,6 +125,7 @@ impl qobject::AppController {
                  Restart without --safe-mode to try again.",
                 saved.len()
             );
+            hold_unloaded_plugins(saved);
             self.as_mut().rust_mut().plugins_frozen = true;
             crate::PLUGINS_FROZEN.store(true, std::sync::atomic::Ordering::SeqCst);
         } else if !saved.is_empty() {
@@ -304,33 +308,9 @@ impl qobject::AppController {
                     }
                     self.as_mut().rust_mut().plugin_scan_rx = None;
                     self.as_mut().rust_mut().last_plugin_scan = Some(Instant::now());
-                    self.as_mut().set_plugin_scan_progress(1.0);
-                    self.as_mut().set_plugins_scanning(false);
                     self.as_mut().set_plugin_rescan_progress(1.0);
                     self.as_mut().set_plugins_rescanning(false);
-                    let pending = std::mem::take(&mut self.as_mut().rust_mut().pending_plugin_adds);
-                    for mut command in pending {
-                        if let PwCommand::AddPlugin {
-                            instance_id,
-                            scan_info,
-                            ..
-                        } = &mut command
-                        {
-                            *scan_info = self
-                                .rust()
-                                .plugin_manager
-                                .as_ref()
-                                .and_then(|mgr| mgr.get_instance(*instance_id))
-                                .and_then(|info| info.scan_info.clone());
-                        }
-                        self.as_mut().send_or_defer_plugin(command);
-                    }
-                    if !self.rust().restore_instance_ids.is_empty() {
-                        self.as_mut().rust_mut().restore_started_at = Some(Instant::now());
-                    }
-                    self.as_mut().finish_plugin_startup();
-                    self.as_mut().sync_tray_plugins();
-                    self.as_mut().graph_changed();
+                    self.as_mut().end_plugin_discovery();
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
@@ -343,12 +323,40 @@ impl qobject::AppController {
                         ));
                         return;
                     }
-                    self.as_mut().set_plugins_scanning(false);
+                    self.as_mut().end_plugin_discovery();
                     self.as_mut().error_occurred(QString::from("Plugin discovery stopped unexpectedly. Restart to try again; the saved setup has been preserved."));
                     return;
                 }
             }
         }
+    }
+
+    pub(super) fn end_plugin_discovery(mut self: Pin<&mut Self>) {
+        self.as_mut().set_plugin_scan_progress(1.0);
+        self.as_mut().set_plugins_scanning(false);
+        let pending = std::mem::take(&mut self.as_mut().rust_mut().pending_plugin_adds);
+        for mut command in pending {
+            if let PwCommand::AddPlugin {
+                instance_id,
+                scan_info,
+                ..
+            } = &mut command
+            {
+                *scan_info = self
+                    .rust()
+                    .plugin_manager
+                    .as_ref()
+                    .and_then(|mgr| mgr.get_instance(*instance_id))
+                    .and_then(|info| info.scan_info.clone());
+            }
+            self.as_mut().send_or_defer_plugin(command);
+        }
+        if !self.rust().restore_instance_ids.is_empty() {
+            self.as_mut().rust_mut().restore_started_at = Some(Instant::now());
+        }
+        self.as_mut().finish_plugin_startup();
+        self.as_mut().sync_tray_plugins();
+        self.as_mut().graph_changed();
     }
 
     pub(super) fn finish_plugin_startup(mut self: Pin<&mut Self>) {

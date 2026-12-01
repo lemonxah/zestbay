@@ -74,8 +74,27 @@ impl qobject::AppController {
             }
             _ => Default::default(),
         };
+        let pass_through = meter_node_names(
+            self.rust().plugin_manager.as_ref(),
+            &self.rust().docked_meters,
+        );
+        let awaited: std::collections::HashSet<String> = self
+            .rust()
+            .plugin_manager
+            .iter()
+            .flat_map(|mgr| {
+                self.rust()
+                    .restore_instance_ids
+                    .iter()
+                    .filter_map(|id| mgr.get_instance(*id))
+                    .filter(|info| info.active && info.pw_node_id.is_none())
+                    .map(|info| info.display_name.clone())
+            })
+            .collect();
         if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
             patchbay.set_port_redirects(redirects, standby);
+            patchbay.set_pass_through_nodes(pass_through);
+            patchbay.set_awaited_nodes(awaited);
         }
     }
 }
@@ -151,6 +170,24 @@ pub(super) fn parse_docked_meters(json: &str) -> std::collections::HashMap<Strin
 
 pub(super) fn load_docked_meters() -> std::collections::HashMap<String, String> {
     parse_docked_meters(&read_config_json_text("docked-meters.json", "{}"))
+}
+
+pub(super) fn meter_node_names(
+    plugin_manager: Option<&PluginManager>,
+    docked: &std::collections::HashMap<String, String>,
+) -> std::collections::HashSet<String> {
+    let mut names: std::collections::HashSet<String> = docked
+        .keys()
+        .filter_map(|key| key.split_once(':').map(|(_, name)| name.to_string()))
+        .collect();
+    names.extend(
+        plugin_manager
+            .iter()
+            .flat_map(|mgr| mgr.active_instances().values())
+            .filter(|info| crate::ladspa::builtin::meter_channels(&info.plugin_uri).is_some())
+            .map(|info| info.display_name.clone()),
+    );
+    names
 }
 
 pub(super) fn is_default_meter_name(name: &str) -> bool {

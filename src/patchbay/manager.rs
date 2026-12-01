@@ -20,9 +20,23 @@ pub struct PatchbayManager {
     redirects: HashMap<ObjectId, ObjectId>,
     redirect_origins: HashMap<ObjectId, ObjectId>,
     standby_ports: HashSet<ObjectId>,
+    pass_through_nodes: HashSet<String>,
+    awaited_nodes: HashSet<String>,
 }
 
 const MAX_REDIRECT_HOPS: usize = 8;
+const MAX_PASS_THROUGH_HOPS: usize = 4;
+
+struct Route<'a> {
+    target: &'a Node,
+    port_mappings: Vec<PortMapping>,
+}
+
+#[derive(Default)]
+struct Routing<'a> {
+    awaiting: bool,
+    routes: Vec<Route<'a>>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Verdict {
@@ -45,7 +59,17 @@ impl PatchbayManager {
             redirects: HashMap::new(),
             redirect_origins: HashMap::new(),
             standby_ports: HashSet::new(),
+            pass_through_nodes: HashSet::new(),
+            awaited_nodes: HashSet::new(),
         }
+    }
+
+    pub fn set_pass_through_nodes(&mut self, names: HashSet<String>) {
+        self.pass_through_nodes = names;
+    }
+
+    pub fn set_awaited_nodes(&mut self, names: HashSet<String>) {
+        self.awaited_nodes = names;
     }
 
     pub fn set_port_redirects(
@@ -681,25 +705,12 @@ impl PatchbayManager {
                 continue;
             }
 
-            let matching_rules: Vec<&AutoConnectRule> = self
-                .rules
-                .iter()
-                .filter(|r| {
-                    r.enabled
-                        && !r.is_block()
-                        && r.matches_source(node)
-                })
-                .collect();
+            let routing = self.routing_for(node, &nodes);
 
-            let rule_targets: Vec<(&AutoConnectRule, &Node)> = matching_rules
-                .iter()
-                .filter_map(|rule| {
-                    self.find_matching_target(rule, &nodes, node.id)
-                        .map(|target| (*rule, target))
-                })
-                .collect();
-
-            if rule_targets.is_empty() {
+            if routing.routes.is_empty() {
+                if routing.awaiting {
+                    continue;
+                }
                 if node.node_type == Some(NodeType::StreamOutput)
                     && let Some(target) = self.default_target_node(&nodes, node.id)
                 {
@@ -713,8 +724,12 @@ impl PatchbayManager {
                     }
                 }
             } else {
-                for (rule, target) in rule_targets {
-                    wanted.extend(self.generate_connections(rule, target, &output_ports));
+                for route in &routing.routes {
+                    wanted.extend(self.generate_connections(
+                        &route.port_mappings,
+                        route.target,
+                        &output_ports,
+                    ));
                 }
             }
         }
@@ -806,23 +821,81 @@ impl PatchbayManager {
         commands
     }
 
-    fn generate_connections(
+    fn routing_for<'a>(&self, source: &Node, nodes: &'a [Node]) -> Routing<'a> {
+        let mut routing = Routing::default();
+        for rule in self
+            .rules
+            .iter()
+            .filter(|r| r.enabled && !r.is_block() && r.matches_source(source))
+        {
+            let mut visited = HashSet::new();
+            self.follow_rule(
+                rule,
+                rule.port_mappings.clone(),
+                source.id,
+                nodes,
+                &mut visited,
+                &mut routing,
+            );
+        }
+        routing
+    }
+
+    fn follow_rule<'a>(
         &self,
         rule: &AutoConnectRule,
+        port_mappings: Vec<PortMapping>,
+        source_id: ObjectId,
+        nodes: &'a [Node],
+        visited: &mut HashSet<String>,
+        routing: &mut Routing<'a>,
+    ) {
+        if let Some(target) = self.find_matching_target(rule, nodes, source_id) {
+            routing.routes.push(Route {
+                target,
+                port_mappings,
+            });
+            return;
+        }
+        let missing = rule.target_pattern.as_str();
+        if self.awaited_nodes.contains(missing) {
+            routing.awaiting = true;
+        }
+        if !self.pass_through_nodes.contains(missing)
+            || visited.len() >= MAX_PASS_THROUGH_HOPS
+            || !visited.insert(missing.to_string())
+        {
+            return;
+        }
+        for onward in self.rules.iter().filter(|r| {
+            r.enabled
+                && !r.is_block()
+                && r.source_pattern == missing
+                && r.source_node_type.is_none_or(|t| t == NodeType::Plugin)
+        }) {
+            if let Some(mappings) = compose_through(&port_mappings, &onward.port_mappings) {
+                self.follow_rule(onward, mappings, source_id, nodes, visited, routing);
+            }
+        }
+    }
+
+    fn generate_connections(
+        &self,
+        port_mappings: &[PortMapping],
         target: &Node,
         source_ports: &[Port],
     ) -> Vec<(ObjectId, ObjectId)> {
         let mut commands = Vec::new();
         let target_ports = self.graph.get_input_ports(target.id);
 
-        if rule.port_mappings.is_empty() {
+        if port_mappings.is_empty() {
             for source_port in source_ports {
                 if let Some(target_port) = self.find_matching_port(source_port, &target_ports) {
                     commands.push((source_port.id, target_port.id));
                 }
             }
         } else {
-            for mapping in &rule.port_mappings {
+            for mapping in port_mappings {
                 let out_port = source_ports
                     .iter()
                     .find(|p| p.name == mapping.output_port_name);
@@ -1044,21 +1117,12 @@ impl PatchbayManager {
             return Verdict::Ungoverned;
         }
 
-        let source_rules: Vec<&AutoConnectRule> = self
-            .rules
-            .iter()
-            .filter(|r| {
-                r.enabled
-                    && !r.is_block()
-                    && r.matches_source(&source_node)
-            })
-            .collect();
+        let routing = self.routing_for(&source_node, nodes);
 
-        let any_target_present = source_rules.iter().any(|r| {
-            self.find_matching_target(r, nodes, source_node.id)
-                .is_some()
-        });
-        if !any_target_present {
+        if routing.routes.is_empty() && routing.awaiting {
+            return Verdict::Unauthorized;
+        }
+        if routing.routes.is_empty() {
             if source_node.node_type != Some(NodeType::StreamOutput) {
                 return Verdict::Ungoverned;
             }
@@ -1069,8 +1133,15 @@ impl PatchbayManager {
             };
         }
 
-        let authorized = source_rules.iter().any(|rule| {
-            rule.matches_target(&target_node) && rule.covers_ports(&out_p.name, &in_p.name)
+        let authorized = routing.routes.iter().any(|route| {
+            route.target.id == target_node.id
+                && covers_ports(&route.port_mappings, &out_p.name, &in_p.name)
+        }) || self.rules.iter().any(|rule| {
+            rule.enabled
+                && !rule.is_block()
+                && rule.matches_source(&source_node)
+                && rule.matches_target(&target_node)
+                && rule.covers_ports(&out_p.name, &in_p.name)
         });
 
         if authorized {
@@ -1106,6 +1177,41 @@ impl EndpointMap {
             nodes.push(to.0.to_string());
         }
     }
+}
+
+fn covers_ports(port_mappings: &[PortMapping], output_port_name: &str, input_port_name: &str) -> bool {
+    port_mappings.is_empty()
+        || port_mappings
+            .iter()
+            .any(|m| m.output_port_name == output_port_name && m.input_port_name == input_port_name)
+}
+
+fn pass_through_output(input_port_name: &str) -> Option<String> {
+    input_port_name
+        .strip_prefix("input_")
+        .map(|index| format!("output_{index}"))
+}
+
+fn compose_through(into: &[PortMapping], onward: &[PortMapping]) -> Option<Vec<PortMapping>> {
+    if into.is_empty() || onward.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut composed = Vec::new();
+    for first in into {
+        let Some(through) = pass_through_output(&first.input_port_name) else {
+            continue;
+        };
+        for second in onward.iter().filter(|m| m.output_port_name == through) {
+            let mapping = PortMapping {
+                output_port_name: first.output_port_name.clone(),
+                input_port_name: second.input_port_name.clone(),
+            };
+            if !composed.contains(&mapping) {
+                composed.push(mapping);
+            }
+        }
+    }
+    (!composed.is_empty()).then_some(composed)
 }
 
 fn same_rule(a: &AutoConnectRule, b: &AutoConnectRule) -> bool {
@@ -1815,5 +1921,150 @@ mod tests {
         assert!(pb.forget_absent_plugin_nodes(|n| n == "Meter (2 ch)", &HashSet::new()));
         assert_eq!(pb.rules().len(), 1);
         assert_eq!(pb.rules()[0].target_pattern, "Headphones");
+    }
+
+    fn mapped_rule(
+        source: &str,
+        source_type: NodeType,
+        target: &str,
+        target_type: NodeType,
+        out: &str,
+        inp: &str,
+    ) -> AutoConnectRule {
+        let mut rule = AutoConnectRule::new(source, Some(source_type), target, Some(target_type), None);
+        rule.add_port_mapping(out.into(), inp.into());
+        rule
+    }
+
+    fn rules_through_meter(pb: &mut PatchbayManager) {
+        pb.add_rule(mapped_rule(
+            "App",
+            NodeType::StreamOutput,
+            "Headphones in meter",
+            NodeType::Plugin,
+            "output_FL",
+            "input_0",
+        ));
+        pb.add_rule(mapped_rule(
+            "Headphones in meter",
+            NodeType::Plugin,
+            "Headphones",
+            NodeType::Sink,
+            "output_0",
+            "playback_FL",
+        ));
+    }
+
+    #[test]
+    fn missing_meter_is_routed_around() {
+        let (graph, out, hp_in, sp_in) = setup();
+        graph.insert_link(link(100, &out, &sp_in));
+        let mut pb = PatchbayManager::new(graph.clone());
+        rules_through_meter(&mut pb);
+        pb.set_default_target(Some("Speakers".into()));
+        pb.set_pass_through_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        let cmds = pb.scan();
+        assert_eq!(connects(&cmds), vec![(out.id, hp_in.id)]);
+        assert_eq!(disconnects(&cmds), vec![100]);
+    }
+
+    #[test]
+    fn route_around_missing_meter_is_kept() {
+        let (graph, out, hp_in, _) = setup();
+        graph.insert_link(link(100, &out, &hp_in));
+        let mut pb = PatchbayManager::new(graph.clone());
+        rules_through_meter(&mut pb);
+        pb.set_default_target(Some("Speakers".into()));
+        pb.set_pass_through_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        assert!(pb.scan().is_empty());
+    }
+
+    #[test]
+    fn present_meter_is_used_instead_of_route_around() {
+        let (graph, out, hp_in, _) = setup();
+        let (m_in, m_out) = meter(&graph);
+        graph.insert_link(link(100, &out, &hp_in));
+        let mut pb = PatchbayManager::new(graph.clone());
+        rules_through_meter(&mut pb);
+        pb.set_pass_through_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        let cmds = pb.scan();
+        let made = connects(&cmds);
+        assert!(made.contains(&(out.id, m_in.id)));
+        assert!(made.contains(&(m_out.id, hp_in.id)));
+        assert!(!made.contains(&(out.id, hp_in.id)));
+        assert_eq!(disconnects(&cmds), vec![100]);
+    }
+
+    #[test]
+    fn missing_effect_plugin_is_not_routed_around() {
+        let (graph, out, _, sp_in) = setup();
+        let mut pb = PatchbayManager::new(graph.clone());
+        rules_through_meter(&mut pb);
+        pb.set_default_target(Some("Speakers".into()));
+        assert_eq!(connects(&pb.scan()), vec![(out.id, sp_in.id)]);
+    }
+
+    #[test]
+    fn route_around_follows_channel_through_meter() {
+        let (graph, out, hp_in, _) = setup();
+        let out_fr = port(11, 1, "output_FR", PortDirection::Output, MediaType::Audio);
+        let hp_fr = port(21, 2, "playback_FR", PortDirection::Input, MediaType::Audio);
+        graph.insert_port(out_fr.clone());
+        graph.insert_port(hp_fr.clone());
+        let mut pb = PatchbayManager::new(graph.clone());
+        let mut into = mapped_rule(
+            "App",
+            NodeType::StreamOutput,
+            "Headphones in meter",
+            NodeType::Plugin,
+            "output_FL",
+            "input_1",
+        );
+        into.add_port_mapping("output_FR".into(), "input_0".into());
+        pb.add_rule(into);
+        let mut onward = mapped_rule(
+            "Headphones in meter",
+            NodeType::Plugin,
+            "Headphones",
+            NodeType::Sink,
+            "output_0",
+            "playback_FL",
+        );
+        onward.add_port_mapping("output_1".into(), "playback_FR".into());
+        pb.add_rule(onward);
+        pb.set_pass_through_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        let mut made = connects(&pb.scan());
+        made.sort();
+        assert_eq!(made, vec![(out.id, hp_fr.id), (out_fr.id, hp_in.id)]);
+    }
+
+    #[test]
+    fn source_waiting_for_its_plugin_does_not_fall_back_to_default() {
+        let (graph, out, hp_in, _) = setup();
+        graph.insert_link(link(100, &out, &hp_in));
+        let mut pb = PatchbayManager::new(graph.clone());
+        pb.add_rule(AutoConnectRule::new(
+            "App",
+            None,
+            "Equalizer",
+            Some(NodeType::Plugin),
+            None,
+        ));
+        pb.set_default_target(Some("Speakers".into()));
+        pb.set_awaited_nodes(HashSet::from(["Equalizer".to_string()]));
+        let cmds = pb.scan();
+        assert!(connects(&cmds).is_empty());
+        assert_eq!(disconnects(&cmds), vec![100]);
+    }
+
+    #[test]
+    fn waiting_for_meter_still_routes_around_it() {
+        let (graph, out, hp_in, _) = setup();
+        let mut pb = PatchbayManager::new(graph.clone());
+        rules_through_meter(&mut pb);
+        pb.set_default_target(Some("Speakers".into()));
+        pb.set_pass_through_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        pb.set_awaited_nodes(HashSet::from(["Headphones in meter".to_string()]));
+        assert_eq!(connects(&pb.scan()), vec![(out.id, hp_in.id)]);
     }
 }

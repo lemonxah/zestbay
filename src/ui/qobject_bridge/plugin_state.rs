@@ -143,6 +143,18 @@ impl qobject::AppController {
     }
 }
 
+static HELD_PLUGINS: std::sync::Mutex<Vec<SavedPlugin>> = std::sync::Mutex::new(Vec::new());
+
+pub(super) fn hold_unloaded_plugins(plugins: Vec<SavedPlugin>) {
+    if let Ok(mut held) = HELD_PLUGINS.lock() {
+        *held = plugins;
+    }
+}
+
+fn held_plugins() -> Vec<SavedPlugin> {
+    HELD_PLUGINS.lock().map(|held| held.clone()).unwrap_or_default()
+}
+
 pub(super) fn load_saved_plugins() -> Result<Vec<SavedPlugin>, ()> {
     load_config::<Vec<SavedPlugin>>("plugins.json").map(Option::unwrap_or_default)
 }
@@ -155,15 +167,16 @@ pub(super) fn persist_active_plugins(plugin_manager: Option<&PluginManager>) {
     if !plugin_manager.is_some_and(|mgr| mgr.startup_complete()) {
         return;
     }
-    if crate::PLUGINS_FROZEN.load(std::sync::atomic::Ordering::SeqCst) {
-        log::info!("persist_active_plugins: skipped (plugins frozen in safe mode)");
-        return;
-    }
     let mut plugins: Vec<SavedPlugin> = plugin_manager
         .into_iter()
         .flat_map(|mgr| mgr.active_instances().values())
         .map(SavedPlugin::from)
         .collect();
+    for held in held_plugins() {
+        if !plugins.iter().any(|p| p.stable_id == held.stable_id) {
+            plugins.push(held);
+        }
+    }
     plugins.sort_by(|a, b| a.stable_id.cmp(&b.stable_id));
     let json = serde_json::to_string_pretty(&plugins).unwrap_or_default();
     if write_config("plugins.json", json.as_bytes(), plugins.is_empty()) {
