@@ -131,6 +131,18 @@ Rectangle {
         }
     }
 
+    ZbScrollBar {
+        id: stripScroll
+        orientation: Qt.Horizontal
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        anchors.bottomMargin: 4
+        z: 2
+    }
+
     Text {
         visible: mixer.stripIds.length === 0
         anchors.centerIn: stripView
@@ -157,17 +169,7 @@ Rectangle {
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
         interactive: false
-        ScrollBar.horizontal: ZbScrollBar {
-            id: stripScroll
-            orientation: Qt.Horizontal
-            parent: mixer
-            anchors.left: mixer.left
-            anchors.right: mixer.right
-            anchors.bottom: mixer.bottom
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            anchors.bottomMargin: 4
-        }
+        ScrollBar.horizontal: stripScroll
 
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
