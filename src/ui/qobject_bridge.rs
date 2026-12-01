@@ -343,6 +343,9 @@ pub mod qobject {
         fn set_preference(self: Pin<&mut Self>, key: QString, value: QString);
 
         #[qinvokable]
+        fn set_hw_volume_hidden(self: Pin<&mut Self>, layout_key: QString, hidden: bool);
+
+        #[qinvokable]
         fn reset_preferences(self: Pin<&mut Self>);
 
         #[qinvokable]

@@ -68,10 +68,21 @@ Rectangle {
         var partner = typeof n.outNodeId === "number" ? mixer.graph.findNodeData(n.outNodeId) : null;
         if (partner && !mixer.graph.hasVolume(partner))
             partner = null;
-        if (mixer.graph.hasVolume(n))
-            out.push({ id: n.id, kind: "pw", tag: partner ? "IN" : "" });
-        if (partner)
-            out.push({ id: partner.id, kind: "pw", tag: "OUT" });
+        var own = mixer.graph.hasVolume(n) ? { id: n.id, kind: "pw", tag: "" } : null;
+        if (partner) {
+            var ownIn = n.type === "Sink" || n.type === "StreamInput";
+            var other = { id: partner.id, kind: "pw", tag: ownIn ? "OUT" : "IN" };
+            if (own)
+                own.tag = ownIn ? "IN" : "OUT";
+            if (!ownIn)
+                out.push(other);
+            if (own)
+                out.push(own);
+            if (ownIn)
+                out.push(other);
+        } else if (own) {
+            out.push(own);
+        }
         if (mixer.graph.hasHwVolume(n))
             out.push({ id: n.id, kind: "hw", tag: "HW" });
         return out;

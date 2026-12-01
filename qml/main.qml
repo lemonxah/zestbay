@@ -488,7 +488,10 @@ ZbWindow {
     }
 
     header: Rectangle {
-        implicitHeight: Theme.toolbarHeight
+        id: toolbar
+        readonly property int oneRowWidth: Theme.toolbarPadding * 2 + 11 * 8 + toolbarLogo.implicitWidth + sessionTitle.implicitWidth + 5 + sessionButton.implicitWidth + 12 + searchField.Layout.minimumWidth + addPluginButton.implicitWidth + rulesButton.implicitWidth + viewDivider.implicitWidth + 8 + viewTools.implicitWidth + settingsDivider.implicitWidth + 8 + settingsButton.implicitWidth + menuButton.implicitWidth
+        readonly property bool twoRows: width < oneRowWidth
+        implicitHeight: Theme.toolbarHeight + (twoRows ? Theme.controlHeight + 8 : 0)
         color: Theme.bgPanel
 
         Rectangle {
@@ -500,15 +503,21 @@ ZbWindow {
         }
 
         RowLayout {
-            anchors.fill: parent
+            id: primaryRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: Theme.toolbarHeight
             anchors.leftMargin: Theme.toolbarPadding
             anchors.rightMargin: Theme.toolbarPadding
             spacing: 8
 
             ZbLogo {
+                id: toolbarLogo
                 size: 26
             }
             Text {
+                id: sessionTitle
                 text: "Current Session"
                 font.family: Theme.fontSans
                 font.pixelSize: 14
@@ -599,6 +608,7 @@ ZbWindow {
             }
 
             ZbButton {
+                id: addPluginButton
                 kind: "primary"
                 text: "Add plugin"
                 iconName: "plus"
@@ -640,11 +650,121 @@ ZbWindow {
             }
 
             ZbDivider {
+                id: viewDivider
+                visible: !toolbar.twoRows
                 vertical: true
                 strong: true
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
             }
+
+            Item {
+                id: viewSlot
+                visible: !toolbar.twoRows
+                Layout.preferredWidth: viewTools.implicitWidth
+                Layout.preferredHeight: Theme.controlHeight
+            }
+
+
+            ZbDivider {
+                id: settingsDivider
+                vertical: true
+                strong: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+            }
+
+            ZbButton {
+                id: settingsButton
+                iconName: "settings"
+                iconSize: 16
+                textColor: Theme.textIcon
+                onClicked: preferencesDialog.open()
+                ZbTooltip {
+                    visible: parent.hovered
+                    text: "Preferences"
+                }
+            }
+
+            ZbButton {
+                id: menuButton
+                iconName: "menu"
+                iconSize: 16
+                textColor: Theme.textIcon
+                onClicked: appMenu.popup(menuButton, menuButton.width - appMenu.width, menuButton.height + 6)
+
+                ZbMenu {
+                    id: appMenu
+                    ZbMenuItem {
+                        text: "Enable rules"
+                        checkable: true
+                        checked: controller.patchbay_enabled
+                        onToggled: controller.toggle_patchbay(!controller.patchbay_enabled)
+                    }
+                    ZbMenuItem {
+                        text: "Exclusive mode"
+                        checkable: true
+                        enabled: controller.patchbay_enabled
+                        checked: controller.patchbay_exclusive
+                        onToggled: controller.toggle_patchbay_exclusive(!controller.patchbay_exclusive)
+                    }
+                    ZbMenuItem {
+                        text: "Apply rules now"
+                        onTriggered: controller.apply_rules()
+                    }
+                    ZbMenuItem {
+                        text: "Snapshot connections"
+                        onTriggered: controller.snapshot_rules()
+                    }
+                    ZbMenuSeparator {}
+                    ZbMenuItem {
+                        text: "Snap to grid"
+                        checkable: true
+                        checked: graphView.snapToGrid
+                        onToggled: mainWindow.setSnapToGrid(!graphView.snapToGrid)
+                    }
+                    ZbMenuSeparator {}
+                    ZbMenuItem {
+                        text: "Manage plugins…"
+                        onTriggered: pluginManagerDialog.open()
+                    }
+                    ZbMenuItem {
+                        text: "MIDI mappings…"
+                        onTriggered: midiMappingsDialog.open()
+                    }
+                    ZbMenuItem {
+                        text: "CPU usage…"
+                        onTriggered: cpuOverlayDialog.open()
+                    }
+                    ZbMenuSeparator {}
+                    ZbMenuItem {
+                        text: "Restart PipeWire\u2026"
+                        onTriggered: restartPipewireDialog.open()
+                    }
+                    ZbMenuSeparator {}
+                    ZbMenuItem {
+                        text: "Keyboard shortcuts\u2026"
+                        shortcutHint: "F1"
+                        onTriggered: shortcutsDialog.open()
+                    }
+                    ZbMenuItem {
+                        text: "About ZestBay"
+                        onTriggered: aboutDialog.open()
+                    }
+                    ZbMenuItem {
+                        text: "Quit"
+                        shortcutHint: "Ctrl+Q"
+                        onTriggered: controller.request_quit()
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            id: viewTools
+            spacing: 8
+            x: toolbar.twoRows ? Theme.toolbarPadding : primaryRow.x + viewSlot.x
+            y: toolbar.twoRows ? Theme.toolbarHeight - 2 : (Theme.toolbarHeight - height) / 2
 
             Rectangle {
                 implicitHeight: Theme.controlHeight
@@ -895,97 +1015,6 @@ ZbWindow {
                                 onTriggered: graphView.requestAutoLayout(false)
                             }
                         }
-                    }
-                }
-            }
-
-            ZbDivider {
-                vertical: true
-                strong: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-            }
-
-            ZbButton {
-                iconName: "settings"
-                iconSize: 16
-                textColor: Theme.textIcon
-                onClicked: preferencesDialog.open()
-                ZbTooltip {
-                    visible: parent.hovered
-                    text: "Preferences"
-                }
-            }
-
-            ZbButton {
-                id: menuButton
-                iconName: "menu"
-                iconSize: 16
-                textColor: Theme.textIcon
-                onClicked: appMenu.popup(menuButton, menuButton.width - appMenu.width, menuButton.height + 6)
-
-                ZbMenu {
-                    id: appMenu
-                    ZbMenuItem {
-                        text: "Enable rules"
-                        checkable: true
-                        checked: controller.patchbay_enabled
-                        onToggled: controller.toggle_patchbay(!controller.patchbay_enabled)
-                    }
-                    ZbMenuItem {
-                        text: "Exclusive mode"
-                        checkable: true
-                        enabled: controller.patchbay_enabled
-                        checked: controller.patchbay_exclusive
-                        onToggled: controller.toggle_patchbay_exclusive(!controller.patchbay_exclusive)
-                    }
-                    ZbMenuItem {
-                        text: "Apply rules now"
-                        onTriggered: controller.apply_rules()
-                    }
-                    ZbMenuItem {
-                        text: "Snapshot connections"
-                        onTriggered: controller.snapshot_rules()
-                    }
-                    ZbMenuSeparator {}
-                    ZbMenuItem {
-                        text: "Snap to grid"
-                        checkable: true
-                        checked: graphView.snapToGrid
-                        onToggled: mainWindow.setSnapToGrid(!graphView.snapToGrid)
-                    }
-                    ZbMenuSeparator {}
-                    ZbMenuItem {
-                        text: "Manage plugins…"
-                        onTriggered: pluginManagerDialog.open()
-                    }
-                    ZbMenuItem {
-                        text: "MIDI mappings…"
-                        onTriggered: midiMappingsDialog.open()
-                    }
-                    ZbMenuItem {
-                        text: "CPU usage…"
-                        onTriggered: cpuOverlayDialog.open()
-                    }
-                    ZbMenuSeparator {}
-                    ZbMenuItem {
-                        text: "Restart PipeWire\u2026"
-                        onTriggered: restartPipewireDialog.open()
-                    }
-                    ZbMenuSeparator {}
-                    ZbMenuItem {
-                        text: "Keyboard shortcuts\u2026"
-                        shortcutHint: "F1"
-                        onTriggered: shortcutsDialog.open()
-                    }
-                    ZbMenuItem {
-                        text: "About ZestBay"
-                        onTriggered: aboutDialog.open()
-                    }
-                    ZbMenuItem {
-                        text: "Quit"
-                        shortcutHint: "Ctrl+Q"
-                        onTriggered: controller.request_quit()
                     }
                 }
             }

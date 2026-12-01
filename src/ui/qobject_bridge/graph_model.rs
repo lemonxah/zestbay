@@ -99,6 +99,16 @@ impl qobject::AppController {
                 } else {
                     let mgr = self.rust().plugin_manager.as_ref();
                     let mut val = node_to_json(n, mgr);
+                    if val.get("hwVolume").is_some()
+                        && let Some(key) = val["layoutKey"].as_str()
+                        && self.rust().prefs.hidden_hw_volume.iter().any(|k| k == key)
+                        && let Some(obj) = val.as_object_mut()
+                    {
+                        obj.remove("hwVolume");
+                        obj.remove("hwDb");
+                        obj.remove("hwMuted");
+                        obj.insert("hwHidden".into(), serde_json::json!(true));
+                    }
                     if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
                         val["outNodeId"] = serde_json::json!(out_id);
                     }

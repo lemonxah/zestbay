@@ -646,6 +646,17 @@ function pointerPositionChanged(graph, mouse) {
         }
 
         if (graph.connectFromPortId >= 0) {
+            if (graph.spaceHeld) {
+                graph.panX += mouse.x - graph.elements.mouseArea.lastX;
+                graph.panY += mouse.y - graph.elements.mouseArea.lastY;
+                graph.clampPan();
+                if (!graph.spacePanning) {
+                    graph.spacePanning = true;
+                    graph.updateCursor();
+                }
+            }
+            graph.elements.mouseArea.lastX = mouse.x;
+            graph.elements.mouseArea.lastY = mouse.y;
             graph.connectMouseX = mouse.x;
             graph.connectMouseY = mouse.y;
             if (!graph.connectBlocking) {

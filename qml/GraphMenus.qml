@@ -89,6 +89,15 @@ Item {
         }
 
         ZbMenuItem {
+            readonly property bool hwShown: graph.contextNode !== null && typeof graph.contextNode.hwVolume === "number"
+            readonly property bool hwHidden: graph.contextNode !== null && graph.contextNode.hwHidden === true
+            text: hwHidden ? "Show hardware volume" : "Hide hardware volume"
+            visible: hwShown || hwHidden
+            height: visible ? implicitHeight : 0
+            onTriggered: graph.controller.set_hw_volume_hidden(graph.contextNode.layoutKey, !hwHidden)
+        }
+
+        ZbMenuItem {
             text: "Hide"
             onTriggered: {
                 if (graph.contextNode && graph.contextNode.layoutKey) {

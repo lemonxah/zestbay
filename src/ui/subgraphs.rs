@@ -46,19 +46,28 @@ impl ViewModel {
             let [a, b] = members.as_slice() else {
                 continue;
             };
-            match (loopback_side(a), loopback_side(b)) {
-                (Some(true), Some(false)) => self.loopbacks.insert(a.id, b.id),
-                (Some(false), Some(true)) => self.loopbacks.insert(b.id, a.id),
-                _ => continue,
+            let (Some((a_in, a_rank)), Some((b_in, b_rank))) = (loopback_side(a), loopback_side(b))
+            else {
+                continue;
             };
+            if a_in == b_in {
+                continue;
+            }
+            if a_rank <= b_rank {
+                self.loopbacks.insert(a.id, b.id);
+            } else {
+                self.loopbacks.insert(b.id, a.id);
+            }
         }
     }
 }
 
-fn loopback_side(n: &Node) -> Option<bool> {
+fn loopback_side(n: &Node) -> Option<(bool, u8)> {
     match n.node_type? {
-        NodeType::Sink | NodeType::Source => Some(true),
-        NodeType::StreamOutput | NodeType::StreamInput => Some(false),
+        NodeType::Sink => Some((true, 0)),
+        NodeType::Source => Some((false, 1)),
+        NodeType::StreamInput => Some((true, 2)),
+        NodeType::StreamOutput => Some((false, 2)),
         _ => None,
     }
 }

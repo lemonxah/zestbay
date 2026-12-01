@@ -221,6 +221,17 @@ impl qobject::AppController {
         save_preferences(&self.rust().prefs);
     }
 
+    pub fn set_hw_volume_hidden(mut self: Pin<&mut Self>, layout_key: QString, hidden: bool) {
+        let key = layout_key.to_string();
+        let list = &mut self.as_mut().rust_mut().prefs.hidden_hw_volume;
+        list.retain(|k| *k != key);
+        if hidden {
+            list.push(key);
+        }
+        save_preferences(&self.rust().prefs);
+        self.as_mut().graph_changed();
+    }
+
     pub fn reset_preferences(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().prefs = Preferences::default();
         save_preferences(&self.rust().prefs);
@@ -341,6 +352,9 @@ pub(super) struct Preferences {
 
     #[serde(default)]
     pub osc_listen_all: bool,
+
+    #[serde(default)]
+    pub hidden_hw_volume: Vec<String>,
 }
 
 impl Preferences {
@@ -439,6 +453,7 @@ impl Default for Preferences {
             osc_enabled: false,
             osc_port: Self::default_osc_port(),
             osc_listen_all: false,
+            hidden_hw_volume: Vec::new(),
         }
     }
 }
