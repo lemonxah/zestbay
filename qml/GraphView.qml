@@ -150,6 +150,7 @@ Item {
     property bool layoutLoaded: false
 
     property var hiddenNodes: ({})
+    property bool mixerOpen: false
     property bool hiddenLoaded: false
 
     property var pinnedNodes: ({})
@@ -166,18 +167,16 @@ Item {
     property var selectedNodes: ({})
     property bool groupDragging: false
 
-    property string dragMode: "grab"
     property string wheelMode: "zoom"
     property bool grabPanning: false
     property bool grabMoved: false
     property bool hoverEmpty: false
-    onDragModeChanged: updateCursor()
 
     property bool spaceHeld: false
     property bool shiftHeld: false
     property bool spacePanning: false
     property bool middlePanning: false
-    readonly property string overrideState: spaceHeld ? "pan" : (shiftHeld && dragMode === "grab" && dragNodeId < 0 && !groupDragging && connectFromPortId < 0 && !grabPanning) ? "select" : ""
+    readonly property string overrideState: spaceHeld ? "pan" : (shiftHeld && dragNodeId < 0 && !groupDragging && connectFromPortId < 0 && !grabPanning) ? "select" : ""
     onOverrideStateChanged: updateCursor()
     onShiftHeldChanged: if (connectFromPortId >= 0) {
         refreshConnectAll();
@@ -185,20 +184,14 @@ Item {
     }
     onActiveFocusChanged: if (!activeFocus) {
         spaceHeld = false;
+        spacePanning = false;
         shiftHeld = false;
+        updateCursor();
     }
     property bool selectAdditive: false
     property var selectBaseNodes: ({})
     property var selectBaseLinks: ({})
     property var dragStartPos: null
-
-    function setDragMode(mode) {
-        return Input.setDragMode(graphView, mode);
-    }
-
-    function toggleDragMode() {
-        return Input.toggleDragMode(graphView);
-    }
 
     property int contextNodeId: -1
     property int contextPortId: -1

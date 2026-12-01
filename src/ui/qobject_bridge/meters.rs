@@ -83,12 +83,20 @@ impl qobject::AppController {
             .plugin_manager
             .iter()
             .flat_map(|mgr| {
-                self.rust()
+                let restoring = self
+                    .rust()
                     .restore_instance_ids
                     .iter()
                     .filter_map(|id| mgr.get_instance(*id))
-                    .filter(|info| info.active && info.pw_node_id.is_none())
+                    .filter(|info| info.active && info.pw_node_id.is_none());
+                let down = mgr
+                    .active_instances()
+                    .values()
+                    .filter(|info| info.run_state != crate::plugin::PluginRunState::Running);
+                restoring
+                    .chain(down)
                     .map(|info| info.display_name.clone())
+                    .collect::<Vec<_>>()
             })
             .collect();
         if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {

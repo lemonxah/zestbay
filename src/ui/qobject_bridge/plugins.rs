@@ -185,6 +185,7 @@ impl qobject::AppController {
                 lv2_state: default_state.clone(),
                 plugin_state: None,
                 port_names: Default::default(),
+                run_state: Default::default(),
             };
             mgr.register_instance(info);
         }
@@ -395,6 +396,7 @@ impl qobject::AppController {
                         "bypassed": info.bypassed,
                         "enabled": info.enabled,
                         "active": info.pw_node_id.is_some(),
+                        "runState": info.run_state.as_str(),
                         "parameters": params,
                     })
                 })
@@ -570,5 +572,61 @@ impl qobject::AppController {
             }
         }
         unreachable!()
+    }
+}
+
+impl qobject::AppController {
+    pub fn start_plugin(mut self: Pin<&mut Self>, stable_id: QString) {
+        let sid = stable_id.to_string();
+        let Some(info) = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|mgr| mgr.find_by_stable_id(&sid))
+            .cloned()
+        else {
+            return;
+        };
+        if info.run_state == crate::plugin::PluginRunState::Running {
+            return;
+        }
+        log::info!("Starting plugin '{}' again", info.display_name);
+        if let Some(mgr) = self.as_mut().rust_mut().plugin_manager.as_mut()
+            && let Some(inst) = mgr.get_instance_mut(info.id)
+        {
+            inst.run_state = crate::plugin::PluginRunState::Restarting;
+        }
+        self.as_mut().send_or_defer_plugin(PwCommand::AddPlugin {
+            plugin_uri: info.plugin_uri.clone(),
+            instance_id: info.id,
+            display_name: info.display_name.clone(),
+            format: info.format.as_str().to_string(),
+            scan_info: info.scan_info.clone(),
+            lv2_state: info.lv2_state.clone(),
+            plugin_state: info.plugin_state.clone(),
+            stable_id: info.stable_id.clone(),
+            enabled: info.enabled,
+        });
+        persist_active_plugins(self.rust().plugin_manager.as_ref());
+        self.as_mut().rust_mut().rules_apply_pending = true;
+        self.as_mut().graph_changed();
+    }
+
+    pub fn keep_plugin_off(mut self: Pin<&mut Self>, stable_id: QString) {
+        let sid = stable_id.to_string();
+        let kept = self.as_mut().rust_mut().plugin_manager.as_mut().and_then(|mgr| {
+            let id = mgr.instance_id_for_stable_id(&sid)?;
+            let inst = mgr.get_instance_mut(id)?;
+            if inst.pw_node_id.is_some() {
+                return None;
+            }
+            inst.run_state = crate::plugin::PluginRunState::KeptOff;
+            Some(inst.display_name.clone())
+        });
+        if let Some(name) = kept {
+            log::info!("Keeping plugin '{}' off", name);
+            persist_active_plugins(self.rust().plugin_manager.as_ref());
+            self.as_mut().graph_changed();
+        }
     }
 }

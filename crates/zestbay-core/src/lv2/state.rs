@@ -65,7 +65,6 @@ pub struct StateEntry {
 }
 
 impl StateEntry {
-    #[cfg(test)]
     pub fn new_string(key_uri: &str, value: &str) -> Self {
         let atom_string_uri = "http://lv2plug.in/ns/ext/atom#String";
         let mut bytes = value.as_bytes().to_vec();
@@ -304,7 +303,7 @@ pub fn copy_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> std::i
     Ok(())
 }
 
-pub(crate) fn sanitize_uri(uri: &str) -> String {
+pub fn sanitize_uri(uri: &str) -> String {
     uri.chars()
         .map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect()

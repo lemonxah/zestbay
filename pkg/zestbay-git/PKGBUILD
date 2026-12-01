@@ -59,6 +59,7 @@ package() {
   cd "$pkgname"
   install -Dm755 "target/release/zestbay" "$pkgdir/usr/bin/zestbay"
   install -Dm755 "target/release/zestbay-ui-bridge" "$pkgdir/usr/lib/zestbay/zestbay-ui-bridge"
+  install -Dm755 "target/release/zestbay-plugin-host" "$pkgdir/usr/lib/zestbay/zestbay-plugin-host"
   install -Dm644 "zestbay.desktop" "$pkgdir/usr/share/applications/zestbay.desktop"
   install -Dm644 "images/logo/zestbay-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/zestbay.svg"
   install -Dm644 "images/zesticon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/zestbay.png"

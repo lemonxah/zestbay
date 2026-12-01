@@ -49,6 +49,7 @@ cargo build --workspace --release
 %install
 install -Dm755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 install -Dm755 target/release/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge
+install -Dm755 target/release/zestbay-plugin-host %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
 install -Dm644 zestbay.desktop %{buildroot}%{_datadir}/applications/zestbay.desktop
 install -Dm644 images/logo/zestbay-launcher.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 install -Dm644 images/zesticon.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay.png
@@ -59,6 +60,7 @@ install -Dm644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %license LICENSE
 %{_bindir}/%{name}
 %{_prefix}/lib/%{name}/zestbay-ui-bridge
+%{_prefix}/lib/%{name}/zestbay-plugin-host
 %{_datadir}/applications/zestbay.desktop
 %{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 %{_datadir}/icons/hicolor/256x256/apps/zestbay.png

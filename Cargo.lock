@@ -2185,6 +2185,30 @@ dependencies = [
  "uuid",
  "vst3",
  "zbus",
+ "zestbay-core",
+]
+
+[[package]]
+name = "zestbay-core"
+version = "1.2.13"
+dependencies = [
+ "alsa",
+ "base64",
+ "clap-sys",
+ "dirs",
+ "env_logger",
+ "libc",
+ "libspa",
+ "lilv",
+ "log",
+ "lv2_raw 0.3.0",
+ "parking_lot 0.12.5",
+ "pipewire",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vst3",
 ]
 
 [[package]]

@@ -14,7 +14,7 @@ const BLOCK: usize = 256;
 fn bundle_dir() -> &'static PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let build = root.join("target/zestins-test");
         let output = Command::new("make")
             .arg("-C")

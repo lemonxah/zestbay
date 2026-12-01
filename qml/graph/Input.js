@@ -1,16 +1,3 @@
-function setDragMode(graph, mode) {
-    if ((mode !== "grab" && mode !== "select") || mode === graph.dragMode)
-        return;
-    graph.dragMode = mode;
-    graph.controller.set_preference("drag_mode", mode);
-}
-
-function toggleDragMode(graph) {
-    if (graph.grabPanning || graph.spacePanning || graph.selectDragging)
-        return;
-    graph.setDragMode(graph.dragMode === "grab" ? "select" : "grab");
-}
-
 function updateHover(graph, sx, sy) {
     var port = -1;
     var link = -1;
@@ -103,7 +90,7 @@ function updateCursor(graph) {
         shape = Qt.PointingHandCursor;
     else if (graph.overrideState === "select" && graph.hoverEmpty)
         shape = Qt.CrossCursor;
-    else if (graph.dragMode === "grab" && graph.hoverEmpty && graph.placingNodeId < 0)
+    else if (graph.hoverEmpty && graph.placingNodeId < 0)
         shape = Qt.OpenHandCursor;
     if (graph.elements.mouseArea.cursorShape !== shape)
         graph.elements.mouseArea.cursorShape = shape;
@@ -159,8 +146,12 @@ function keyPressed(graph, event) {
         return;
     }
     if (event.key === Qt.Key_Space && plain) {
-        if (!event.isAutoRepeat)
+        if (!event.isAutoRepeat && !graph.spaceHeld) {
             graph.spaceHeld = true;
+            graph.spacePanning = false;
+            graph.hideNameTip();
+            graph.updateCursor();
+        }
         event.accepted = true;
         return;
     }
@@ -170,9 +161,6 @@ function keyPressed(graph, event) {
         event.accepted = true;
     } else if (event.key === Qt.Key_Home) {
         graph.fitToView();
-        event.accepted = true;
-    } else if (event.key === Qt.Key_W && plain && !event.isAutoRepeat) {
-        graph.toggleDragMode();
         event.accepted = true;
     } else if (event.key === Qt.Key_F && plain && !event.isAutoRepeat) {
         graph.frameSelection();
@@ -235,6 +223,8 @@ function keyReleased(graph, event) {
         graph.shiftHeld = false;
     } else if (event.key === Qt.Key_Space && !event.isAutoRepeat) {
         graph.spaceHeld = false;
+        graph.spacePanning = false;
+        graph.updateCursor();
         event.accepted = true;
     }
 }
@@ -514,7 +504,7 @@ function pointerPressed(graph, mouse) {
             }
 
             var boxShift = !!(mouse.modifiers & Qt.ShiftModifier);
-            if (graph.dragMode === "grab" && !boxShift) {
+            if (!boxShift) {
                 graph.grabPanning = true;
                 graph.grabMoved = false;
                 graph.updateCursor();
@@ -556,7 +546,22 @@ function pointerPositionChanged(graph, mouse) {
             return;
         }
 
-        if ((mouse.buttons & Qt.MiddleButton) || ((graph.grabPanning || graph.spacePanning) && (mouse.buttons & Qt.LeftButton))) {
+        if (graph.spaceHeld && graph.dragNodeId < 0 && !graph.groupDragging && graph.connectFromPortId < 0 && !graph.selectDragging) {
+            if (graph.spacePanning) {
+                graph.panX += mouse.x - graph.elements.mouseArea.lastX;
+                graph.panY += mouse.y - graph.elements.mouseArea.lastY;
+                graph.clampPan();
+                graph.elements.canvas.requestPaint();
+            } else {
+                graph.spacePanning = true;
+                graph.updateCursor();
+            }
+            graph.elements.mouseArea.lastX = mouse.x;
+            graph.elements.mouseArea.lastY = mouse.y;
+            return;
+        }
+
+        if ((mouse.buttons & Qt.MiddleButton) || (graph.grabPanning && (mouse.buttons & Qt.LeftButton))) {
             if (graph.grabPanning && !graph.grabMoved && (Math.abs(mouse.x - graph.elements.mouseArea.pressX) > 4 || Math.abs(mouse.y - graph.elements.mouseArea.pressY) > 4))
                 graph.grabMoved = true;
             graph.panX += mouse.x - graph.elements.mouseArea.lastX;

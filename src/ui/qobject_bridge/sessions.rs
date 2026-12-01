@@ -197,8 +197,7 @@ impl qobject::AppController {
 
         self.as_mut().load_rules_and_default_node();
         self.as_mut().rust_mut().rules_loaded = true;
-        let crashed = self.as_mut().begin_session_restore();
-        self.as_mut().notify_crash_recovery(crashed);
+        self.as_mut().begin_session_restore();
         self.as_mut().rust_mut().links_retry_due = true;
         self.as_mut().finish_plugin_startup();
         self.as_mut().refresh_cache();
@@ -209,44 +208,17 @@ impl qobject::AppController {
         log::info!("Session \"{target}\" is open");
     }
 
-    pub(super) fn notify_crash_recovery(mut self: Pin<&mut Self>, crashed: Option<String>) {
-        let Some(uris) = crashed else { return };
-        if has_known_good_plugins() {
-            self.as_mut()
-                .crash_recovery_available(QString::from(uris.as_str()));
-        } else {
-            let msg = format!(
-                "Crash detected during plugin restore. No known-good snapshot available.\n\
-                 Crashed plugins: {}\n\
-                 Restart without --safe-mode to try again, or manually edit plugins.json.",
-                uris
-            );
-            self.as_mut().error_occurred(QString::from(msg.as_str()));
-        }
-    }
-
     pub(super) fn save_session_now(mut self: Pin<&mut Self>) {
-        let frozen = crate::PLUGINS_FROZEN.load(std::sync::atomic::Ordering::SeqCst);
         if self.plugins_persistable() {
             self.as_mut()
                 .collect_plugin_states_blocking(Duration::from_secs(3));
         }
-        let restore_complete = self.rust().restore_instance_ids.is_empty()
-            && self
-                .rust()
-                .plugin_manager
-                .as_ref()
-                .is_some_and(|mgr| mgr.startup_complete());
-        remove_crash_marker();
         if !self.links_persist_suppressed() {
             self.as_mut().persist_links_now();
         }
         persist_active_plugins(self.rust().plugin_manager.as_ref());
         self.as_mut().persist_midi();
         self.persist_subgraphs();
-        if !frozen && !self.rust().plugins_load_failed && restore_complete {
-            save_known_good_plugins();
-        }
     }
 
     pub fn request_quit(mut self: Pin<&mut Self>) {
@@ -254,14 +226,5 @@ impl qobject::AppController {
         self.as_mut().save_session_now();
         crate::lv2::ui::shutdown_gtk_thread();
         crate::exit_now(0);
-    }
-
-    pub fn restore_known_good(self: Pin<&mut Self>) -> bool {
-        if restore_known_good_plugins() {
-            log::info!("Known-good plugins restored. Restart to load them.");
-            true
-        } else {
-            false
-        }
     }
 }

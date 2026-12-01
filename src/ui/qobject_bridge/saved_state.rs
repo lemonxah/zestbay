@@ -22,6 +22,8 @@ pub(super) struct SavedPlugin {
     pub(super) scan_info: Option<crate::plugin::PluginInfo>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(super) port_names: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) kept_off: bool,
 }
 
 impl From<&crate::plugin::PluginInstanceInfo> for SavedPlugin {
@@ -45,6 +47,7 @@ impl From<&crate::plugin::PluginInstanceInfo> for SavedPlugin {
             format: info.format.as_str().to_string(),
             scan_info: info.scan_info.clone(),
             port_names: info.port_names.clone(),
+            kept_off: info.run_state == crate::plugin::PluginRunState::KeptOff,
             lv2_state: info.lv2_state.clone(),
             plugin_state: info
                 .plugin_state

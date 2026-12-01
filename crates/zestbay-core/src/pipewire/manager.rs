@@ -21,6 +21,7 @@ use pipewire::{
 };
 
 use super::alsa_hw::{AlsaHw, HwControl};
+use crate::plugin::host_process::{ChildExit, PluginProcess, RemoteMsg};
 use super::mixer;
 use super::owned::OwnedNode;
 use super::state::GraphState;
@@ -63,13 +64,18 @@ const RECONNECT_MIN: Duration = Duration::from_secs(1);
 const RECONNECT_MAX: Duration = Duration::from_secs(8);
 const RELINK_TIMEOUT_RELOAD: Duration = Duration::from_secs(10);
 const RELINK_TIMEOUT_RECONNECT: Duration = Duration::from_secs(30);
-const MAX_PARALLEL_PROBES: usize = 4;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_RELOAD_INTERVAL: Duration = Duration::from_secs(5);
 const RESTART_LOOP_WINDOW: Duration = Duration::from_secs(10);
 const MAX_RAPID_RESTART_RELOADS: u32 = 2;
 const PARAM_REPORT_INTERVAL: Duration = Duration::from_millis(100);
 const LINK_REQUEST_GRACE: Duration = Duration::from_secs(1);
+const REMOTE_DEATH_WINDOW: Duration = Duration::from_secs(30);
+const MAX_REMOTE_DEATHS: usize = 2;
+const REMOTE_STATES_TIMEOUT: Duration = Duration::from_secs(2);
+const REMOTE_LINK_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
+const REMOTE_RECONNECT_DELAY: Duration = Duration::from_secs(2);
+const REMOTE_LOST_WINDOW: Duration = Duration::from_secs(60);
+const MAX_REMOTE_LOST: usize = 3;
 
 enum InternalOp {
     Connect {
@@ -93,12 +99,6 @@ enum InternalOp {
     },
 }
 
-enum ProbeStatus {
-    Pending,
-    Running(Receiver<crate::plugin::sandbox::ProbeOutcome>),
-    Done(crate::plugin::sandbox::ProbeOutcome),
-}
-
 struct AddRequest {
     plugin_uri: String,
     instance_id: u64,
@@ -112,27 +112,6 @@ struct AddRequest {
     bypassed: bool,
     enabled: bool,
     sample_rate: Option<u32>,
-    probe: ProbeStatus,
-}
-
-impl AddRequest {
-    fn probe_finished(&mut self) -> bool {
-        match &self.probe {
-            ProbeStatus::Done(_) => true,
-            ProbeStatus::Pending => false,
-            ProbeStatus::Running(rx) => match rx.try_recv() {
-                Ok(outcome) => {
-                    self.probe = ProbeStatus::Done(outcome);
-                    true
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => false,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.probe = ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok);
-                    true
-                }
-            },
-        }
-    }
 }
 
 #[derive(Default)]
@@ -184,6 +163,46 @@ struct PendingRelink {
     deadline: Instant,
 }
 
+struct RemotePlugin {
+    process: Option<PluginProcess>,
+    generation: u32,
+    req: AddRequest,
+    node_id: Option<ObjectId>,
+    links: Vec<PendingRelink>,
+    deaths: Vec<Instant>,
+    lost: Vec<Instant>,
+    respawn_at: Option<Instant>,
+}
+
+fn copy_request(req: &AddRequest) -> AddRequest {
+    AddRequest {
+        plugin_uri: req.plugin_uri.clone(),
+        instance_id: req.instance_id,
+        display_name: req.display_name.clone(),
+        format: req.format.clone(),
+        scan_info: req.scan_info.clone(),
+        stable_id: req.stable_id.clone(),
+        lv2_state: req.lv2_state.clone(),
+        plugin_state: req.plugin_state.clone(),
+        params: req.params.clone(),
+        bypassed: req.bypassed,
+        enabled: req.enabled,
+        sample_rate: None,
+    }
+}
+
+fn remote_death_allows_restart(deaths: &mut Vec<Instant>, now: Instant) -> bool {
+    deaths.retain(|t| now.duration_since(*t) < REMOTE_DEATH_WINDOW);
+    deaths.push(now);
+    deaths.len() < MAX_REMOTE_DEATHS
+}
+
+fn remote_lost_is_transient(lost: &mut Vec<Instant>, now: Instant) -> bool {
+    lost.retain(|t| now.duration_since(*t) < REMOTE_LOST_WINDOW);
+    lost.push(now);
+    lost.len() <= MAX_REMOTE_LOST
+}
+
 #[derive(Default)]
 struct Carryover {
     midi_mappings: crate::midi::MidiMappingTable,
@@ -203,6 +222,23 @@ pub fn start(
     graph: Arc<GraphState>,
     tick_interval_ms: u64,
     operation_cooldown_ms: u64,
+) -> (Receiver<PwEvent>, Sender<PwCommand>) {
+    start_with(graph, tick_interval_ms, operation_cooldown_ms, false)
+}
+
+pub fn start_isolated(
+    graph: Arc<GraphState>,
+    tick_interval_ms: u64,
+    operation_cooldown_ms: u64,
+) -> (Receiver<PwEvent>, Sender<PwCommand>) {
+    start_with(graph, tick_interval_ms, operation_cooldown_ms, true)
+}
+
+fn start_with(
+    graph: Arc<GraphState>,
+    tick_interval_ms: u64,
+    operation_cooldown_ms: u64,
+    isolated: bool,
 ) -> (Receiver<PwEvent>, Sender<PwCommand>) {
     let (event_tx, event_rx) = std::sync::mpsc::channel();
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<PwCommand>();
@@ -268,9 +304,16 @@ pub fn start(
                 &mut carry,
                 tick,
                 cooldown,
+                isolated,
                 &mut connected,
             );
             router.lock().unwrap_or_else(|e| e.into_inner()).tx = None;
+            if isolated {
+                if let Err(e) = &result {
+                    log::error!("Plugin host: {}", e);
+                }
+                crate::exit_now(crate::plugin::host_process::EXIT_PIPEWIRE_LOST);
+            }
 
             let msg = match result {
                 Ok(()) => "PipeWire main loop exited".to_string(),
@@ -327,6 +370,7 @@ fn run_pipewire_thread(
     carry: &mut Carryover,
     tick_interval_ms: u64,
     operation_cooldown_ms: u64,
+    isolated: bool,
     connected: &mut bool,
 ) -> Result<(), String> {
     let mainloop = MainLoopRc::new(None).map_err(|e| e.to_string())?;
@@ -337,6 +381,8 @@ fn run_pipewire_thread(
     let registry = core.get_registry_rc().map_err(|e| e.to_string())?;
     *connected = true;
 
+    let (remote_tx, remote_rx) = pipewire::channel::channel::<RemoteMsg>();
+
     let host = Rc::new(Host {
         graph: graph.clone(),
         context: context.clone(),
@@ -345,6 +391,15 @@ fn run_pipewire_thread(
         event_tx: event_tx.clone(),
         cmd_tx: cmd_tx.clone(),
         urid_mapper: urid_mapper.clone(),
+        isolated,
+        tick_ms: tick_interval_ms,
+        cooldown_ms: operation_cooldown_ms,
+        remote: RefCell::new(HashMap::new()),
+        remote_tx,
+        next_generation: Cell::new(0),
+        states_waiting: RefCell::new(HashSet::new()),
+        states_deadline: Cell::new(None),
+        last_remote_links: Cell::new(Instant::now()),
         default_rate: Cell::new(48000),
         live_rate: Cell::new(0),
         quantum: Cell::new(1024),
@@ -442,6 +497,11 @@ fn run_pipewire_thread(
             .register()
     };
 
+    let _remote_receiver = remote_rx.attach(mainloop.loop_(), {
+        let host = host.clone();
+        move |msg| host.on_remote_msg(msg)
+    });
+
     let (pw_cmd_tx, pw_cmd_rx) = pipewire::channel::channel::<PwCommand>();
     let _cmd_receiver = pw_cmd_rx.attach(mainloop.loop_(), {
         let host = host.clone();
@@ -512,6 +572,15 @@ struct Host {
     event_tx: Sender<PwEvent>,
     cmd_tx: Sender<PwCommand>,
     urid_mapper: Arc<crate::lv2::urid::UridMapper>,
+    isolated: bool,
+    tick_ms: u64,
+    cooldown_ms: u64,
+    remote: RefCell<HashMap<u64, RemotePlugin>>,
+    remote_tx: pipewire::channel::Sender<RemoteMsg>,
+    next_generation: Cell<u32>,
+    states_waiting: RefCell<HashSet<u64>>,
+    states_deadline: Cell<Option<Instant>>,
+    last_remote_links: Cell<Instant>,
     default_rate: Cell<u32>,
     live_rate: Cell<u32>,
     quantum: Cell<u32>,
@@ -579,7 +648,9 @@ impl Host {
                     self.graph.insert_node(node.clone());
                     let _ = self.event_tx.send(PwEvent::NodeChanged(node));
                     self.changes_pending.set(true);
-                    self.watch_node(id);
+                    if !self.isolated {
+                        self.watch_node(id);
+                    }
                 }
             }
             ObjectType::Device => {
@@ -588,7 +659,7 @@ impl Host {
                     .as_ref()
                     .and_then(|p| p.get("media.class"))
                     .is_some_and(|c| c == "Audio/Device");
-                if audio {
+                if audio && !self.isolated {
                     self.watch_device(global);
                 }
             }
@@ -944,6 +1015,9 @@ impl Host {
     }
 
     fn handle_command(&self, cmd: PwCommand) {
+        let Some(cmd) = self.route_remote(cmd) else {
+            return;
+        };
         match cmd {
             PwCommand::SetPluginParameter {
                 instance_id,
@@ -1099,6 +1173,19 @@ impl Host {
                 let n = self.remove_midi_mappings_where(|m| m.source.device_name == device_name);
                 log::info!("Removed {} MIDI mapping(s) for device '{}'", n, device_name);
             }
+            PwCommand::ReplaceMidiMappings(mappings) => {
+                let mut table = crate::midi::MidiMappingTable::default();
+                for mapping in mappings {
+                    table.insert(mapping);
+                }
+                *self.midi_mapping_table.borrow_mut() = table;
+                self.rebuild_resolved_mappings();
+            }
+            PwCommand::UseLv2Bundle { bundle_uri } => {
+                if self.isolated {
+                    crate::lv2::use_bundle_world(&bundle_uri);
+                }
+            }
             PwCommand::RequestPluginStates => self.send_plugin_states(),
             PwCommand::SetOwnedNode { key, spec } => self.set_owned_node(key, spec),
             PwCommand::SetMediaNames { enabled } => self.set_media_names(enabled),
@@ -1138,25 +1225,22 @@ impl Host {
                 plugin_state,
                 stable_id,
                 enabled,
-            } => self.queue_op(InternalOp::AddPlugin(Box::new(AddRequest {
-                plugin_uri,
-                instance_id,
-                display_name,
-                format,
-                scan_info,
-                stable_id,
-                lv2_state,
-                plugin_state,
-                params: Vec::new(),
-                bypassed: false,
-                enabled,
-                sample_rate: None,
-                probe: if crate::NO_PROBE.load(std::sync::atomic::Ordering::SeqCst) {
-                    ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok)
-                } else {
-                    ProbeStatus::Pending
-                },
-            }))),
+            } => {
+                self.queue_op(InternalOp::AddPlugin(Box::new(AddRequest {
+                    plugin_uri,
+                    instance_id,
+                    display_name,
+                    format,
+                    scan_info,
+                    stable_id,
+                    lv2_state,
+                    plugin_state,
+                    params: Vec::new(),
+                    bypassed: false,
+                    enabled,
+                    sample_rate: None,
+                })))
+            }
             PwCommand::RemovePlugin { instance_id } => {
                 self.queue_op(InternalOp::RemovePlugin { instance_id })
             }
@@ -1165,6 +1249,418 @@ impl Host {
             }
             PwCommand::ClosePluginUI { instance_id } => {
                 self.queue_op(InternalOp::ClosePluginUI { instance_id })
+            }
+        }
+    }
+
+    fn runs_remotely(&self, plugin_uri: &str) -> bool {
+        !self.isolated && !crate::ladspa::builtin::is_builtin_uri(plugin_uri)
+    }
+
+    fn send_remote(&self, instance_id: u64, cmd: &PwCommand) {
+        if let Some(process) = self
+            .remote
+            .borrow()
+            .get(&instance_id)
+            .and_then(|r| r.process.as_ref())
+        {
+            process.send(cmd);
+        }
+    }
+
+    fn broadcast_remote(&self, cmd: &PwCommand) {
+        for r in self.remote.borrow().values() {
+            if let Some(process) = &r.process {
+                process.send(cmd);
+            }
+        }
+    }
+
+    fn route_remote(&self, cmd: PwCommand) -> Option<PwCommand> {
+        let target = match &cmd {
+            PwCommand::SetPluginParameter { instance_id, .. }
+            | PwCommand::SetPluginBypass { instance_id, .. }
+            | PwCommand::SetPluginEnabled { instance_id, .. }
+            | PwCommand::RenamePlugin { instance_id, .. }
+            | PwCommand::ReloadPluginWithState { instance_id, .. }
+            | PwCommand::OpenPluginUI { instance_id }
+            | PwCommand::ClosePluginUI { instance_id } => Some(*instance_id),
+            PwCommand::StartMidiLearn { instance_id, .. } => {
+                self.broadcast_remote(&PwCommand::CancelMidiLearn);
+                self.send_remote(*instance_id, &cmd);
+                return Some(cmd);
+            }
+            PwCommand::CancelMidiLearn => {
+                self.broadcast_remote(&PwCommand::CancelMidiLearn);
+                return Some(cmd);
+            }
+            _ => None,
+        };
+        let Some(instance_id) = target else {
+            return Some(cmd);
+        };
+        {
+            let mut remote = self.remote.borrow_mut();
+            let Some(r) = remote.get_mut(&instance_id) else {
+                return Some(cmd);
+            };
+            match &cmd {
+                PwCommand::SetPluginParameter {
+                    port_index, value, ..
+                } => upsert_param(&mut r.req.params, *port_index, *value),
+                PwCommand::SetPluginBypass { bypassed, .. } => r.req.bypassed = *bypassed,
+                PwCommand::SetPluginEnabled { enabled, .. } => r.req.enabled = *enabled,
+                PwCommand::RenamePlugin { display_name, .. } => {
+                    r.req.display_name = display_name.clone()
+                }
+                PwCommand::ReloadPluginWithState {
+                    lv2_state, params, ..
+                } => {
+                    r.req.lv2_state = lv2_state.clone();
+                    for (port_index, value) in params {
+                        upsert_param(&mut r.req.params, *port_index, *value);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.send_remote(instance_id, &cmd);
+        None
+    }
+
+    fn remote_mappings(&self, instance_id: u64) -> Vec<crate::midi::MidiCcMapping> {
+        self.midi_mapping_table
+            .borrow()
+            .all_mappings()
+            .into_iter()
+            .filter(|m| m.target.instance_id == instance_id)
+            .cloned()
+            .collect()
+    }
+
+    fn spawn_remote(
+        &self,
+        mut req: AddRequest,
+        relinks: Vec<PendingRelink>,
+        deaths: Vec<Instant>,
+        lost: Vec<Instant>,
+    ) {
+        let instance_id = req.instance_id;
+        if req.scan_info.is_none() {
+            req.scan_info = match req.format.as_str() {
+                "CLAP" => crate::clap::scanner::cached_plugin(&req.plugin_uri),
+                "VST3" => crate::vst3::scanner::cached_plugin(&req.plugin_uri),
+                "VST2" => crate::vst2::scanner::cached_plugin(&req.plugin_uri),
+                "LADSPA" => crate::ladspa::scanner::cached_plugin(&req.plugin_uri),
+                _ => None,
+            };
+        }
+        if let Some(old) = self.remote.borrow_mut().remove(&instance_id)
+            && let Some(process) = old.process
+        {
+            process.quit();
+        }
+        let generation = self.next_generation.get().wrapping_add(1);
+        self.next_generation.set(generation);
+        let process = match PluginProcess::spawn(
+            instance_id,
+            generation,
+            self.tick_ms,
+            self.cooldown_ms,
+            self.remote_tx.clone(),
+        ) {
+            Ok(process) => Some(process),
+            Err(e) => {
+                log::error!(
+                    "Could not start a host process for '{}': {}",
+                    req.display_name,
+                    e
+                );
+                self.skip_plugin(
+                    instance_id,
+                    &format!("Its host process could not be started ({e})"),
+                );
+                None
+            }
+        };
+        if let Some(process) = &process {
+            log::info!(
+                "{} plugin '{}' (instance {}) runs in its own process",
+                req.format,
+                req.display_name,
+                instance_id
+            );
+            if req.format == "LV2"
+                && let Some(bundle_uri) = crate::lv2::plugin_bundle_uri(&req.plugin_uri)
+            {
+                process.send(&PwCommand::UseLv2Bundle { bundle_uri });
+            }
+            process.send(&PwCommand::AddPlugin {
+                plugin_uri: req.plugin_uri.clone(),
+                instance_id,
+                display_name: req.display_name.clone(),
+                format: req.format.clone(),
+                scan_info: req.scan_info.clone(),
+                lv2_state: req.lv2_state.clone(),
+                plugin_state: req.plugin_state.clone(),
+                stable_id: req.stable_id.clone(),
+                enabled: req.enabled,
+            });
+            for &(port_index, value) in &req.params {
+                process.send(&PwCommand::SetPluginParameter {
+                    instance_id,
+                    port_index,
+                    value,
+                });
+            }
+            if req.bypassed {
+                process.send(&PwCommand::SetPluginBypass {
+                    instance_id,
+                    bypassed: true,
+                });
+            }
+            process.send(&PwCommand::ReplaceMidiMappings(
+                self.remote_mappings(instance_id),
+            ));
+        }
+        self.relinks.borrow_mut().extend(relinks);
+        self.remote.borrow_mut().insert(
+            instance_id,
+            RemotePlugin {
+                process,
+                generation,
+                req,
+                node_id: None,
+                links: Vec::new(),
+                deaths,
+                lost,
+                respawn_at: None,
+            },
+        );
+    }
+
+    fn on_remote_msg(&self, msg: RemoteMsg) {
+        match msg {
+            RemoteMsg::Event {
+                instance_id,
+                generation,
+                event,
+            } => self.on_remote_event(instance_id, generation, event),
+            RemoteMsg::Exited {
+                instance_id,
+                generation,
+                exit,
+            } => self.on_remote_exit(instance_id, generation, exit),
+        }
+    }
+
+    fn on_remote_event(&self, instance_id: u64, generation: u32, event: PluginEvent) {
+        let forward = {
+            let mut remote = self.remote.borrow_mut();
+            let Some(r) = remote.get_mut(&instance_id) else {
+                return;
+            };
+            if r.generation != generation {
+                return;
+            }
+            match event {
+                PluginEvent::PluginAdded { pw_node_id, .. } => {
+                    r.node_id = Some(pw_node_id);
+                    Some(event)
+                }
+                PluginEvent::ParameterChanged {
+                    port_index, value, ..
+                } => {
+                    upsert_param(&mut r.req.params, port_index, value);
+                    Some(event)
+                }
+                PluginEvent::PluginStateSaved {
+                    ref lv2_state,
+                    ref blob,
+                    ..
+                } => {
+                    if !lv2_state.is_empty() {
+                        r.req.lv2_state = lv2_state.clone();
+                    }
+                    if blob.is_some() {
+                        r.req.plugin_state = blob.clone();
+                    }
+                    Some(event)
+                }
+                PluginEvent::CpuSnapshot { snapshot, .. } => {
+                    crate::plugin::cpu_stats::global_cpu_tracker().set_remote(
+                        instance_id,
+                        r.req.display_name.clone(),
+                        snapshot,
+                    );
+                    None
+                }
+                PluginEvent::PluginSkipped { .. } => {
+                    if let Some(process) = r.process.take() {
+                        process.quit();
+                    }
+                    Some(event)
+                }
+                PluginEvent::PluginStatesDone
+                | PluginEvent::PluginRemoved { .. }
+                | PluginEvent::MidiLearnStarted { .. }
+                | PluginEvent::MidiLearnCancelled
+                | PluginEvent::MidiMappingAdded(_)
+                | PluginEvent::MidiMappingRemoved(_)
+                | PluginEvent::MidiMappingConflict { .. }
+                | PluginEvent::PluginDied { .. } => {
+                    if matches!(event, PluginEvent::PluginStatesDone) {
+                        drop(remote);
+                        self.remote_states_done(instance_id);
+                    }
+                    None
+                }
+                other => Some(other),
+            }
+        };
+        if let Some(event) = forward {
+            let _ = self.event_tx.send(PwEvent::Plugin(event));
+        }
+    }
+
+    fn on_remote_exit(&self, instance_id: u64, generation: u32, exit: ChildExit) {
+        let now = Instant::now();
+        let (name, restart, req, links, deaths, lost) = {
+            let mut remote = self.remote.borrow_mut();
+            let Some(r) = remote.get_mut(&instance_id) else {
+                return;
+            };
+            if r.generation != generation || r.process.is_none() {
+                return;
+            }
+            r.process = None;
+            r.node_id = None;
+            if exit == ChildExit::PipeWireLost && remote_lost_is_transient(&mut r.lost, now) {
+                log::warn!(
+                    "Plugin '{}' lost its PipeWire connection; starting it again shortly",
+                    r.req.display_name
+                );
+                r.respawn_at = Some(now + REMOTE_RECONNECT_DELAY);
+                drop(remote);
+                crate::plugin::cpu_stats::global_cpu_tracker().unregister(instance_id);
+                self.remote_states_done(instance_id);
+                return;
+            }
+            let restart = remote_death_allows_restart(&mut r.deaths, now);
+            let deadline = now + RELINK_TIMEOUT_RECONNECT;
+            let links: Vec<PendingRelink> = r
+                .links
+                .iter()
+                .cloned()
+                .map(|mut l| {
+                    l.deadline = deadline;
+                    l
+                })
+                .collect();
+            (
+                r.req.display_name.clone(),
+                restart,
+                copy_request(&r.req),
+                links,
+                r.deaths.clone(),
+                r.lost.clone(),
+            )
+        };
+        crate::plugin::cpu_stats::global_cpu_tracker().unregister(instance_id);
+        self.remote_states_done(instance_id);
+        let reason = exit.describe();
+        if restart {
+            log::warn!("Plugin '{}' {}; restarting it", name, reason);
+        } else {
+            log::error!(
+                "Plugin '{}' {} again within {}s; leaving it stopped",
+                name,
+                reason,
+                REMOTE_DEATH_WINDOW.as_secs()
+            );
+        }
+        let _ = self
+            .event_tx
+            .send(PwEvent::Plugin(PluginEvent::PluginDied {
+                instance_id,
+                reason,
+                will_restart: restart,
+            }));
+        if restart {
+            self.spawn_remote(req, links, deaths, lost);
+        }
+    }
+
+    fn remote_states_done(&self, instance_id: u64) {
+        let finished = {
+            let mut waiting = self.states_waiting.borrow_mut();
+            waiting.remove(&instance_id) && waiting.is_empty()
+        };
+        if finished && self.states_deadline.take().is_some() {
+            let _ = self
+                .event_tx
+                .send(PwEvent::Plugin(PluginEvent::PluginStatesDone));
+        }
+    }
+
+    fn tick_remote(&self, now: Instant) {
+        if let Some(deadline) = self.states_deadline.get()
+            && now >= deadline
+        {
+            self.states_deadline.set(None);
+            self.states_waiting.borrow_mut().clear();
+            log::warn!("Some plugin processes did not report their state in time");
+            let _ = self
+                .event_tx
+                .send(PwEvent::Plugin(PluginEvent::PluginStatesDone));
+        }
+        let due: Vec<u64> = self
+            .remote
+            .borrow()
+            .iter()
+            .filter(|(_, r)| r.process.is_none() && r.respawn_at.is_some_and(|t| now >= t))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            let parts = self.remote.borrow_mut().get_mut(&id).map(|r| {
+                r.respawn_at = None;
+                let deadline = now + RELINK_TIMEOUT_RECONNECT;
+                let links: Vec<PendingRelink> = r
+                    .links
+                    .iter()
+                    .cloned()
+                    .map(|mut l| {
+                        l.deadline = deadline;
+                        l
+                    })
+                    .collect();
+                (copy_request(&r.req), links, r.deaths.clone(), r.lost.clone())
+            });
+            if let Some((req, links, deaths, lost)) = parts {
+                self.spawn_remote(req, links, deaths, lost);
+            }
+        }
+        if self.remote.borrow().is_empty()
+            || now.duration_since(self.last_remote_links.get()) < REMOTE_LINK_SNAPSHOT_INTERVAL
+        {
+            return;
+        }
+        self.last_remote_links.set(now);
+        let live: Vec<u64> = self
+            .remote
+            .borrow()
+            .iter()
+            .filter(|(_, r)| r.node_id.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in live {
+            let links: Vec<PendingRelink> = self
+                .plugin_links(id, false, now)
+                .into_iter()
+                .map(|(_, r)| r)
+                .collect();
+            if let Some(r) = self.remote.borrow_mut().get_mut(&id) {
+                r.links = links;
             }
         }
     }
@@ -1291,39 +1787,20 @@ impl Host {
                 }
             }
             InternalOp::AddPlugin(req) => {
-                if let ProbeStatus::Done(outcome) = &req.probe
-                    && !outcome.is_safe()
-                {
-                    log::error!(
-                        "{} plugin '{}' ({}) {} — skipping",
-                        req.format,
-                        req.display_name,
-                        req.plugin_uri,
-                        outcome.describe()
-                    );
-                    if matches!(
-                        outcome,
-                        crate::plugin::sandbox::ProbeOutcome::Crashed { .. }
-                    ) {
-                        let _ = self
-                            .event_tx
-                            .send(PwEvent::Plugin(PluginEvent::PluginError {
-                                instance_id: Some(req.instance_id),
-                                message: format!(
-                                    "Plugin '{}' {}. It has been blocked to protect ZestBay.",
-                                    req.display_name,
-                                    outcome.describe()
-                                ),
-                                fatal: true,
-                            }));
-                    } else {
-                        self.skip_plugin(req.instance_id, &format!("It {}", outcome.describe()));
-                    }
+                if self.runs_remotely(&req.plugin_uri) {
+                    self.spawn_remote(*req, Vec::new(), Vec::new(), Vec::new());
                     return;
                 }
                 self.add_plugin(&req);
             }
             InternalOp::RemovePlugin { instance_id } => {
+                if let Some(r) = self.remote.borrow_mut().remove(&instance_id)
+                    && let Some(process) = r.process
+                {
+                    process.quit();
+                }
+                crate::plugin::cpu_stats::global_cpu_tracker().unregister(instance_id);
+                self.remote_states_done(instance_id);
                 self.remove_plugin(instance_id);
                 self.restart_guards.borrow_mut().remove(&instance_id);
                 self.silenced.borrow_mut().remove(&instance_id);
@@ -1349,7 +1826,10 @@ impl Host {
 
     fn tick(&self) {
         let now = Instant::now();
-        self.poll_hw(now);
+        if !self.isolated {
+            self.poll_hw(now);
+        }
+        self.tick_remote(now);
 
         self.drain_filter_events();
         self.report_param_changes(now);
@@ -1405,15 +1885,10 @@ impl Host {
             self.handle_op(op);
         }
 
-        self.start_probes();
         self.resolve_relinks(now);
 
         if now.duration_since(self.last_op_time.get()) >= self.operation_cooldown {
-            let ready = match self.pending_ops.borrow_mut().front_mut() {
-                None => false,
-                Some(InternalOp::AddPlugin(req)) => req.probe_finished(),
-                Some(_) => true,
-            };
+            let ready = !self.pending_ops.borrow().is_empty();
             if ready {
                 let op = self.pending_ops.borrow_mut().pop_front();
                 if let Some(op) = op {
@@ -1604,78 +2079,6 @@ impl Host {
         }
         for filter in self.ladspa_filters.borrow().values() {
             filter.drain_events(&self.event_tx);
-        }
-    }
-
-    fn start_probes(&self) {
-        let mut ops = self.pending_ops.borrow_mut();
-        let mut running = ops
-            .iter()
-            .filter(|op| matches!(op, InternalOp::AddPlugin(r) if matches!(r.probe, ProbeStatus::Running(_))))
-            .count();
-        let rate = self.current_rate() as f64;
-        let quantum = self.quantum.get();
-        for op in ops.iter_mut() {
-            if running >= MAX_PARALLEL_PROBES {
-                break;
-            }
-            let InternalOp::AddPlugin(req) = op else {
-                continue;
-            };
-            if !matches!(req.probe, ProbeStatus::Pending) {
-                continue;
-            }
-            let (fmt, block) = match req.format.as_str() {
-                "CLAP" => ("clap", 0),
-                "VST3" => ("vst3", 0),
-                "VST2" => ("vst2", 0),
-                "LADSPA" => ("ladspa", 0),
-                _ => ("lv2", quantum),
-            };
-            let uri = req.plugin_uri.clone();
-            if crate::ladspa::builtin::is_builtin_uri(&uri) {
-                req.probe = ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok);
-                continue;
-            }
-            let lib = req
-                .scan_info
-                .as_ref()
-                .map(|i| i.library_path.clone())
-                .or_else(|| match fmt {
-                    "clap" => crate::clap::scanner::cached_plugin(&uri).map(|i| i.library_path),
-                    "vst3" => crate::vst3::scanner::cached_plugin(&uri).map(|i| i.library_path),
-                    "vst2" => crate::vst2::scanner::cached_plugin(&uri).map(|i| i.library_path),
-                    "ladspa" => crate::ladspa::scanner::cached_plugin(&uri).map(|i| i.library_path),
-                    _ => None,
-                });
-            if fmt != "lv2" && lib.is_none() {
-                req.probe = ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok);
-                continue;
-            }
-            let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new()
-                .name("zestbay-probe".into())
-                .spawn(move || {
-                    let outcome = crate::plugin::sandbox::exec_probe_outcome(
-                        fmt,
-                        &uri,
-                        lib.as_deref(),
-                        rate,
-                        block,
-                        Some(PROBE_TIMEOUT),
-                    );
-                    let _ = tx.send(outcome);
-                });
-            req.probe = match spawned {
-                Ok(_) => {
-                    running += 1;
-                    ProbeStatus::Running(rx)
-                }
-                Err(e) => {
-                    log::error!("Failed to spawn probe thread: {}", e);
-                    ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok)
-                }
-            };
         }
     }
 
@@ -2210,7 +2613,6 @@ impl Host {
             bypassed,
             enabled,
             sample_rate: None,
-            probe: ProbeStatus::Done(crate::plugin::sandbox::ProbeOutcome::Ok),
         })
     }
 
@@ -2231,6 +2633,9 @@ impl Host {
     }
 
     fn plugin_node_id(&self, instance_id: u64) -> Option<ObjectId> {
+        if let Some(r) = self.remote.borrow().get(&instance_id) {
+            return r.node_id;
+        }
         let id = if let Some(f) = self.lv2_filters.borrow().get(&instance_id) {
             f.node_id()
         } else if let Some(f) = self.clap_filters.borrow().get(&instance_id) {
@@ -2246,6 +2651,15 @@ impl Host {
     }
 
     fn instance_for_node(&self, node_id: ObjectId) -> Option<u64> {
+        if let Some(id) = self
+            .remote
+            .borrow()
+            .iter()
+            .find(|(_, r)| r.node_id == Some(node_id))
+            .map(|(id, _)| *id)
+        {
+            return Some(id);
+        }
         let ids: Vec<u64> = self.meta.borrow().keys().copied().collect();
         ids.into_iter()
             .find(|&id| self.plugin_node_id(id) == Some(node_id))
@@ -2458,10 +2872,7 @@ impl Host {
                     removed.insert(instance_id);
                     queued_adds.retain(|r| r.instance_id != instance_id);
                 }
-                InternalOp::AddPlugin(mut req) => {
-                    if !matches!(req.probe, ProbeStatus::Done(_)) {
-                        req.probe = ProbeStatus::Pending;
-                    }
+                InternalOp::AddPlugin(req) => {
                     queued_adds.push(*req);
                 }
                 _ => {}
@@ -2492,6 +2903,24 @@ impl Host {
             .filter(|id| !removed.contains(id))
             .filter_map(|&id| self.snapshot_plugin(id))
             .collect();
+        for (id, r) in std::mem::take(&mut *self.remote.borrow_mut()) {
+            if let Some(process) = r.process {
+                process.quit();
+            }
+            crate::plugin::cpu_stats::global_cpu_tracker().unregister(id);
+            if removed.contains(&id) {
+                continue;
+            }
+            for mut link in r.links {
+                link.output.node_id = u32::MAX;
+                link.input.node_id = u32::MAX;
+                link.deadline = far;
+                relinks.push(link);
+            }
+            plugins.push(copy_request(&r.req));
+        }
+        self.states_waiting.borrow_mut().clear();
+        self.states_deadline.set(None);
         plugins.extend(queued_adds);
 
         for id in ids {
@@ -2564,9 +2993,31 @@ impl Host {
                     blob,
                 }));
         }
-        let _ = self
-            .event_tx
-            .send(PwEvent::Plugin(PluginEvent::PluginStatesDone));
+        let running: Vec<u64> = self
+            .remote
+            .borrow()
+            .iter()
+            .filter(|(_, r)| r.process.is_some() && r.node_id.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        if running.is_empty() && self.states_waiting.borrow().is_empty() {
+            let _ = self
+                .event_tx
+                .send(PwEvent::Plugin(PluginEvent::PluginStatesDone));
+            return;
+        }
+        for &id in &running {
+            self.send_remote(id, &PwCommand::RequestPluginStates);
+        }
+        self.states_waiting.borrow_mut().extend(running);
+        if self.states_waiting.borrow().is_empty() {
+            let _ = self
+                .event_tx
+                .send(PwEvent::Plugin(PluginEvent::PluginStatesDone));
+        } else {
+            self.states_deadline
+                .set(Some(Instant::now() + REMOTE_STATES_TIMEOUT));
+        }
     }
 
     fn open_plugin_ui(&self, instance_id: u64) {
@@ -2739,6 +3190,12 @@ impl Host {
         }
         for (id, filter) in self.ladspa_filters.borrow().iter() {
             filter.update_mappings(resolved_for(id));
+        }
+        drop(table);
+        let ids: Vec<u64> = self.remote.borrow().keys().copied().collect();
+        for id in ids {
+            let mappings = self.remote_mappings(id);
+            self.send_remote(id, &PwCommand::ReplaceMidiMappings(mappings));
         }
     }
 
@@ -3322,6 +3779,27 @@ mod tests {
             port_group: group.map(String::from),
             port_alias: None,
         }
+    }
+
+    #[test]
+    fn remote_plugin_stops_after_second_death_in_window() {
+        let t0 = Instant::now();
+        let mut deaths = Vec::new();
+        assert!(remote_death_allows_restart(&mut deaths, t0));
+        assert!(!remote_death_allows_restart(&mut deaths, t0 + Duration::from_secs(10)));
+        let mut spaced = Vec::new();
+        assert!(remote_death_allows_restart(&mut spaced, t0));
+        assert!(remote_death_allows_restart(&mut spaced, t0 + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn repeated_pipewire_loss_stops_being_transient() {
+        let t0 = Instant::now();
+        let mut lost = Vec::new();
+        for i in 0..MAX_REMOTE_LOST as u64 {
+            assert!(remote_lost_is_transient(&mut lost, t0 + Duration::from_secs(i)));
+        }
+        assert!(!remote_lost_is_transient(&mut lost, t0 + Duration::from_secs(5)));
     }
 
     #[test]

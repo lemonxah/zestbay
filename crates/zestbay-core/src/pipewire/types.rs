@@ -207,7 +207,7 @@ pub enum PwEvent {
 
 #[allow(dead_code)]
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PwCommand {
     Connect {
         output_port_id: ObjectId,
@@ -268,6 +268,10 @@ pub enum PwCommand {
     RemoveMidiMappingsForDevice {
         device_name: String,
     },
+    ReplaceMidiMappings(Vec<MidiCcMapping>),
+    UseLv2Bundle {
+        bundle_uri: String,
+    },
     ReloadPluginWithState {
         instance_id: u64,
         lv2_state: Vec<crate::lv2::state::StateEntry>,
@@ -303,13 +307,13 @@ pub enum PwCommand {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OwnedNodeSpec {
     Pass(PassSpec),
     Loopback(LoopbackSpec),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassSpec {
     pub node_name: String,
     pub description: String,
@@ -318,7 +322,7 @@ pub struct PassSpec {
     pub props: Vec<(String, String)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopbackSpec {
     pub description: String,
     pub channels: Vec<String>,
@@ -326,7 +330,7 @@ pub struct LoopbackSpec {
     pub playback_props: Vec<(String, String)>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PluginEvent {
     PluginAdded {
         instance_id: u64,
@@ -358,6 +362,15 @@ pub enum PluginEvent {
     },
     PluginSkipped {
         instance_id: u64,
+    },
+    PluginDied {
+        instance_id: u64,
+        reason: String,
+        will_restart: bool,
+    },
+    CpuSnapshot {
+        instance_id: u64,
+        snapshot: crate::plugin::cpu_stats::PluginCpuSnapshot,
     },
     MidiLearnStarted {
         instance_id: u64,

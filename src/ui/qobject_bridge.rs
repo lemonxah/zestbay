@@ -212,6 +212,12 @@ pub mod qobject {
         fn reset_plugin_params_by_stable_id(self: Pin<&mut Self>, stable_id: QString);
 
         #[qinvokable]
+        fn start_plugin(self: Pin<&mut Self>, stable_id: QString);
+
+        #[qinvokable]
+        fn keep_plugin_off(self: Pin<&mut Self>, stable_id: QString);
+
+        #[qinvokable]
         fn set_plugin_param_by_stable_id(
             self: Pin<&mut Self>,
             stable_id: QString,
@@ -409,9 +415,6 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
-        fn restore_known_good(self: Pin<&mut Self>) -> bool;
-
-        #[qinvokable]
         fn reassign_midi_mapping(self: Pin<&mut Self>) -> bool;
 
         #[qinvokable]
@@ -466,7 +469,13 @@ pub mod qobject {
         );
 
         #[qsignal]
-        fn crash_recovery_available(self: Pin<&mut AppController>, crashed_uris: QString);
+        fn plugin_died(
+            self: Pin<&mut AppController>,
+            stable_id: QString,
+            name: QString,
+            reason: QString,
+            restarting: bool,
+        );
 
         #[qsignal]
         fn plugin_parameter_changed(

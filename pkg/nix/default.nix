@@ -82,6 +82,8 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     install -Dm755 $out/bin/zestbay-ui-bridge $out/lib/zestbay/zestbay-ui-bridge
     rm $out/bin/zestbay-ui-bridge
+    install -Dm755 $out/bin/zestbay-plugin-host $out/lib/zestbay/zestbay-plugin-host
+    rm $out/bin/zestbay-plugin-host
 
     install -Dm644 images/logo/zestbay-launcher.svg $out/share/icons/hicolor/scalable/apps/zestbay.svg
     install -Dm644 images/zesticon.png $out/share/icons/hicolor/256x256/apps/zestbay.png

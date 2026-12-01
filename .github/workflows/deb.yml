@@ -47,8 +47,8 @@ jobs:
           version=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           dir="zestbay-${version}-x86_64-linux"
           mkdir "$dir"
-          install -m755 target/deb-debian-12/release/zestbay target/deb-debian-12/release/zestbay-ui-bridge "$dir/"
-          strip "$dir/zestbay" "$dir/zestbay-ui-bridge"
+          install -m755 target/deb-debian-12/release/zestbay target/deb-debian-12/release/zestbay-ui-bridge target/deb-debian-12/release/zestbay-plugin-host "$dir/"
+          strip "$dir/zestbay" "$dir/zestbay-ui-bridge" "$dir/zestbay-plugin-host"
           cp LICENSE "$dir/"
           tar -czf "$dir.tar.gz" "$dir"
 

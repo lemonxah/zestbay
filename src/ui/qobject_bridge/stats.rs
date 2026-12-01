@@ -39,16 +39,38 @@ impl qobject::AppController {
 }
 
 pub(super) fn read_process_cpu_ticks() -> u64 {
-    let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else {
+    read_cpu_ticks("/proc/self/stat").unwrap_or(0)
+}
+
+fn read_cpu_ticks(path: &str) -> Option<u64> {
+    let stat = std::fs::read_to_string(path).ok()?;
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    let fields: Vec<&str> = after_name.split_whitespace().collect();
+    let utime: u64 = fields.get(11)?.parse().ok()?;
+    let stime: u64 = fields.get(12)?.parse().ok()?;
+    Some(utime + stime)
+}
+
+fn plugin_process_ticks_delta() -> u64 {
+    static PREVIOUS: std::sync::Mutex<Option<std::collections::HashMap<u32, u64>>> =
+        std::sync::Mutex::new(None);
+    let Ok(mut guard) = PREVIOUS.lock() else {
         return 0;
     };
-    let fields: Vec<&str> = stat.split_whitespace().collect();
-    if fields.len() < 15 {
-        return 0;
+    let previous = guard.get_or_insert_with(std::collections::HashMap::new);
+    let mut current = std::collections::HashMap::new();
+    let mut delta = 0;
+    for pid in crate::plugin::host_process::child_pids() {
+        let Some(ticks) = read_cpu_ticks(&format!("/proc/{pid}/stat")) else {
+            continue;
+        };
+        if let Some(prev) = previous.get(&pid) {
+            delta += ticks.saturating_sub(*prev);
+        }
+        current.insert(pid, ticks);
     }
-    let utime: u64 = fields[13].parse().unwrap_or(0);
-    let stime: u64 = fields[14].parse().unwrap_or(0);
-    utime + stime
+    *previous = current;
+    delta
 }
 
 pub(super) fn clock_ticks_per_sec() -> f64 {
@@ -88,7 +110,8 @@ pub(super) fn measure_cpu_usage(
     if let Some(prev) = *prev_time {
         let elapsed = now.duration_since(prev).as_secs_f64();
         if elapsed > 0.0 {
-            let delta_ticks = current_ticks.saturating_sub(*prev_ticks) as f64;
+            let delta_ticks = (current_ticks.saturating_sub(*prev_ticks)
+                + plugin_process_ticks_delta()) as f64;
             let cpu_secs = delta_ticks / clock_ticks_per_sec();
             let sample = (cpu_secs / elapsed / num_cpus()) * 100.0;
             *avg = *avg * (1.0 - ALPHA) + sample * ALPHA;

@@ -13,75 +13,6 @@ Item {
         vScrollBar: vScrollBar
     })
 
-    component ModeCell: AbstractButton {
-        id: cell
-        property string iconName
-        property string tip
-        property bool active: false
-        width: 28
-        height: 28
-        hoverEnabled: true
-        focusPolicy: Qt.NoFocus
-        Accessible.name: tip
-        background: Rectangle {
-            radius: Theme.radiusSmall
-            color: cell.active ? Theme.accentFaint : cell.hovered || cell.down ? Theme.bgHover : "transparent"
-            border.width: cell.active ? 1 : 0
-            border.color: Theme.accentRing
-        }
-        contentItem: Item {
-            ZbIcon {
-                anchors.centerIn: parent
-                name: cell.iconName
-                size: 18
-                color: cell.active ? Theme.accent : cell.hovered ? Theme.textIcon : Theme.textMuted
-            }
-        }
-        ZbTooltip {
-            visible: cell.hovered
-            text: cell.tip
-        }
-    }
-
-    Rectangle {
-        id: modeSwitch
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.margins: 12
-        height: 34
-        width: modeRow.implicitWidth + 6
-        radius: Theme.radiusControl
-        color: Theme.bgPanel
-        border.width: 1
-        border.color: Theme.borderStrong
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            onEntered: graph.updateHover(-1, -1)
-        }
-
-        Row {
-            id: modeRow
-            anchors.centerIn: parent
-            spacing: 2
-            ModeCell {
-                iconName: "grab"
-                tip: "Grab: drag the canvas to move around (W)"
-                active: graph.dragMode === "grab"
-                onClicked: graph.setDragMode("grab")
-            }
-            ModeCell {
-                iconName: "select"
-                tip: "Select: drag a box around nodes and wires (W)"
-                active: graph.dragMode === "select"
-                onClicked: graph.setDragMode("select")
-            }
-        }
-    }
-
     Rectangle {
         id: autoLayoutButton
         anchors.right: parent.right
@@ -164,10 +95,59 @@ Item {
     }
 
     Rectangle {
+        id: mixerButton
+        anchors.right: helpButton.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: helpButton.verticalCenter
+        width: 28
+        height: 28
+        radius: width / 2
+        color: graph.mixerOpen ? Theme.accentFaint : Theme.bgPanel
+        border.width: 1
+        border.color: graph.mixerOpen ? Theme.accentRing : Theme.borderStrong
+
+        AbstractButton {
+            id: mixerCell
+            anchors.fill: parent
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            Accessible.name: "Volume mixer"
+            onClicked: graph.mixerOpen = !graph.mixerOpen
+            background: Rectangle {
+                radius: width / 2
+                color: mixerCell.down ? Theme.borderStrong : mixerCell.hovered && !graph.mixerOpen ? Theme.bgHover : "transparent"
+            }
+            contentItem: Item {
+                ZbIcon {
+                    anchors.centerIn: parent
+                    name: "mixer"
+                    size: 14
+                    color: graph.mixerOpen ? Theme.accent : mixerCell.hovered ? Theme.textPrimary : Theme.textMuted
+                }
+            }
+            ZbTooltip {
+                visible: mixerCell.hovered
+                text: graph.mixerOpen ? "Hide volume mixer" : "Volume mixer"
+            }
+        }
+    }
+
+    GraphMixer {
+        id: mixerPanel
+        graph: parent.graph
+        visible: graph.mixerOpen
+        anchors.right: parent.right
+        anchors.bottom: helpButton.top
+        anchors.rightMargin: 12 + (vScrollBar.visible ? vScrollBar.width : 0)
+        anchors.bottomMargin: 8
+        maxWidth: parent.width - 24 - (vScrollBar.visible ? vScrollBar.width : 0)
+    }
+
+    Rectangle {
         id: breadcrumb
         visible: graph.currentSubgraph !== ""
-        anchors.left: modeSwitch.right
-        anchors.leftMargin: 8
+        anchors.left: parent.left
+        anchors.leftMargin: 12
         anchors.top: parent.top
         anchors.topMargin: 12
         height: 34
@@ -273,7 +253,7 @@ Item {
     Rectangle {
         id: overrideHint
         readonly property bool active: graph.overrideState !== ""
-        readonly property string action: graph.overrideState !== "" ? graph.overrideState : (graph.dragMode === "grab" ? "select" : "pan")
+        readonly property string action: graph.overrideState !== "" ? graph.overrideState : "select"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 18
@@ -333,7 +313,7 @@ Item {
             }
             HintText {
                 on: overrideHint.active
-                text: overrideHint.active ? (graph.dragMode === "grab" ? "to go back to Grab" : "to go back to Select") : (overrideHint.action === "pan" ? "to pan" : "and drag to select")
+                text: overrideHint.active ? "to stop" : "and drag to select"
             }
         }
     }

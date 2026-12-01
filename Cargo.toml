@@ -8,6 +8,7 @@ authors = ["Ryno Kotze <lemon.xah@gmail.com>"]
 license = "MIT"
 
 [dependencies]
+zestbay-core = { path = "crates/zestbay-core" }
 cxx = "1.0"
 cxx-qt = "0.8"
 cxx-qt-lib = { version = "0.8", features = ["qt_full"] }
@@ -43,7 +44,7 @@ rosc = "0.10"
 alsa = "0.12"
 
 [workspace]
-members = [".", "crates/ui-bridge"]
+members = [".", "crates/ui-bridge", "crates/zestbay-core"]
 
 [build-dependencies]
 cxx-qt-build = { version = "0.8", features = ["link_qt_object_files"] }

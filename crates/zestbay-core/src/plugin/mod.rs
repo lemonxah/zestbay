@@ -1,4 +1,5 @@
 pub mod filter;
+pub mod host_process;
 pub mod cpu_stats;
 pub mod manager;
 pub mod paths;

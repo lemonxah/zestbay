@@ -32,6 +32,7 @@ override_dh_auto_test:
 override_dh_auto_install:
 	install -Dm755 target/release/zestbay debian/zestbay/usr/bin/zestbay
 	install -Dm755 target/release/zestbay-ui-bridge debian/zestbay/usr/lib/zestbay/zestbay-ui-bridge
+	install -Dm755 target/release/zestbay-plugin-host debian/zestbay/usr/lib/zestbay/zestbay-plugin-host
 	install -Dm644 zestbay.desktop debian/zestbay/usr/share/applications/zestbay.desktop
 	install -Dm644 images/logo/zestbay-launcher.svg debian/zestbay/usr/share/icons/hicolor/scalable/apps/zestbay.svg
 	install -Dm644 images/zesticon.png debian/zestbay/usr/share/icons/hicolor/256x256/apps/zestbay.png

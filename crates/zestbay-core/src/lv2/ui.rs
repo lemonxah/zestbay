@@ -1568,7 +1568,19 @@ pub fn open_plugin_ui(
         48000.0
     }) as f32;
 
-    let world = super::thread_world();
+    let mut world = super::thread_world();
+    let has_ui = |world: &lilv::World| {
+        let uri_node = world.new_uri(plugin_uri);
+        world
+            .plugins()
+            .iter()
+            .find(|p| p.uri().as_uri() == uri_node.as_uri())
+            .is_some_and(|p| select_ui(world, &p).is_some())
+    };
+    if super::world_is_partial() && !has_ui(&world) {
+        log::info!("LV2 UI for {} is not in its own bundle; loading all LV2 bundles", plugin_uri);
+        world = super::reload_thread_world();
+    }
     let uri_node = world.new_uri(plugin_uri);
     let plugin = world.plugins().iter().find(|p| p.uri().as_uri() == uri_node.as_uri());
 

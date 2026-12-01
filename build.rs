@@ -29,6 +29,7 @@ fn main() {
             .qml_file("qml/GraphMenus.qml")
             .qml_file("qml/GraphTools.qml")
             .qml_file("qml/GraphMeters.qml")
+            .qml_file("qml/GraphMixer.qml")
             .qml_file("qml/PluginBrowser.qml")
             .qml_file("qml/PluginParams.qml")
             .qml_file("qml/RuleEditor.qml")

@@ -69,7 +69,7 @@ qpwgraph is a straightforward PipeWire graph editor. ZestBay goes further:
 - **Native plugin UIs** -- Open the original plugin interfaces. LV2 UIs (GTK3, X11, Qt5, GTK2, GTK4) via suil, plus KXStudio external UIs (the plugin opens its own window), VST2, VST3, and CLAP UIs via embedded X11 windows. A persistent GTK thread manages LV2 plugin windows without the crash-on-reopen issues common in LV2 hosts.
 - **Plugin presets** -- Save a plugin's settings as named presets, pick them from a dropdown on the plugin node, and apply them to any other instance of that plugin instead of re-entering every value. One preset per plugin can be the default, so new instances start from it. For LV2 plugins a preset also keeps the plugin's saved state (for example the LSP Mixer's channel names), not just the knob positions. See [Plugin Presets](#plugin-presets).
 - **MIDI parameter control** -- Map hardware MIDI controllers to any plugin parameter with one-click learn. Continuous, toggle, and momentary modes with RT-safe processing.
-- **Crash-safe plugin loading** -- Every plugin is test-loaded in a separate process before it runs inside ZestBay, plugin discovery runs in the background so startup isn't held up, and if a restore still crashes the next start enters safe mode and offers the last known-good plugin set.
+- **Crash-safe plugin hosting** -- Every third-party plugin runs in its own `zestbay-plugin-host` process, so a plugin that crashes or quits only takes itself down. ZestBay names the plugin and how it stopped, restarts it, and if it keeps dying offers to restart it or keep it off. Plugin discovery runs in the background so startup isn't held up.
 - **Per-plugin CPU load** -- A CPU usage window shows each plugin's DSP load over time, so you can see which effect is costing you.
 - **Built-in level meters** -- Put a meter on any wire, or snap it onto a node's port so the level shows under the port's name, to see where sound is flowing and what is silent. See [Level Meters](#level-meters).
 - **Quick wiring** -- Drag a plugin onto a wire to insert it into that connection (Ctrl+Z takes it out again), remove a plugin and the wires on either side are joined back up, and set a default node so app streams without a rule are routed there.
@@ -87,7 +87,7 @@ Carla is a full-featured plugin host and JACK patchbay. The differences are abou
 - **Lightweight and focused** -- ZestBay is a patchbay first. There is no transport, no MIDI sequencing, no rack view. It hosts LV2, LADSPA, VST2, VST3, and CLAP plugins for inline effects processing with MIDI CC/note learn for hands-on parameter control from hardware controllers. If you need a full DAW-style plugin host environment with MIDI tracks and transport, use Carla. If you need persistent audio routing with inline effects and hardware knob control, ZestBay is simpler and faster to set up.
 - **Presets live on the node** -- Carla keeps plugin settings in its project files. In ZestBay your session is saved automatically, and each plugin node also has its own named presets next to its On / UI / Params buttons. They are stored once per plugin and shared by every instance of it, with an optional default for new instances, so setting up the fifth copy of a mixer or EQ is one click instead of re-entering its values.
 - **Hands-on recovery** -- A **Restart PipeWire** item in the menu restarts PipeWire, PipeWire-Pulse and WirePlumber when a device drops out or something wedges. ZestBay reconnects and restores its plugins and links by itself.
-- **No runtime dependencies beyond Qt6, PipeWire and the LV2 libraries** -- No Python. ZestBay ships its main binary and a small `zestbay-ui-bridge` helper that can run LV2 plugin UIs in a separate process.
+- **No runtime dependencies beyond Qt6, PipeWire and the LV2 libraries** -- No Python. ZestBay ships its main binary, a small `zestbay-plugin-host` that runs each plugin in its own process without loading Qt, and a `zestbay-ui-bridge` helper that can run LV2 plugin UIs in a separate process.
 - **Rust** -- Memory-safe core with lock-free DSP-to-UI communication. The RT audio callback uses raw pointers only where PipeWire's filter API requires it.
 
 ### vs. Helvum, PatchMatrix, and other GTK patchbays
@@ -222,7 +222,7 @@ Right-click any node → **Meter inputs (n)** or **Meter outputs (n)**. ZestBay 
 - Separate On and Bypass buttons per plugin instance: On is a hard on/off (off = silent), Bypass lets audio pass through unprocessed; rename plugins and their ports (see [Renaming nodes and ports](#renaming-nodes-and-ports))
 - Plugin state (parameters, on/off, bypass, LV2 state, VST2/VST3/CLAP state, connections) persisted across sessions
 - **Persistent LSP input names**: rename channels in an LSP Mixer LV2 editor and the names appear on the corresponding node input ports within about a second. Names are saved with the plugin state and restored after restarting ZestBay. Stereo channels show L/R suffixes; routing keeps its stable port identifiers.
-- **Crash protection**: each plugin is test-loaded in a separate process before it runs in ZestBay, so a crashing plugin is skipped instead of taking the app down. If a restore still crashes, the next start enters safe mode and offers the last known-good plugin set
+- **Crash protection**: each plugin runs in its own process. If one crashes or exits, ZestBay restarts it and says which plugin stopped and how; if it stops twice within 30 seconds it stays stopped and you can restart it or keep it off. Audio routed into a stopped plugin stays silent instead of falling back to another device
 - **Presets** per plugin: save a plugin's settings once and reuse them on any other instance (see [Plugin Presets](#plugin-presets))
 - **CPU usage** window: per-plugin DSP load over time; all [level meters](#level-meters) share one **Meters (n)** row, which you click to see each one
 - Optional "Let idle devices sleep" (passive effects) so a device linked only through plugins can suspend
@@ -540,7 +540,6 @@ Everything is saved to `~/.config/zestbay/` as JSON. Settings and libraries sit 
 | File | Contents |
 |------|----------|
 | `plugins.json` | Active plugin instances (LV2, LADSPA, VST2, VST3, CLAP) with parameters, state and port names, including custom LSP Mixer input names |
-| `plugins.known_good.json` | Last plugin set that loaded cleanly (crash recovery) |
 | `plugin-state/` | State files plugins keep per instance |
 | `links.json` | Connections of plugins, subgraphs and virtual devices |
 | `rules.json`, `rule_backups/` | Patchbay connect and block rules, and their backups |
@@ -694,7 +693,7 @@ Leave out `rust` if you manage your toolchain with `rustup`.
 cargo build --release
 ```
 
-The binaries are at `target/release/zestbay` and `target/release/zestbay-ui-bridge`.
+The binaries are at `target/release/zestbay`, `target/release/zestbay-plugin-host` and `target/release/zestbay-ui-bridge`.
 
 If the build stops in `cxx-qt-lib` with missing `QtQml/...` or `QtQuickControls2/...` headers and `qt5` in the include paths, it picked up Qt5 because the Qt6 development packages are not installed. Install them (see above), then run `cargo clean` and build again.
 
@@ -723,7 +722,6 @@ Command-line options:
 | Option | Effect |
 |--------|--------|
 | `--safe-mode` | Start without restoring saved plugins (they stay in `plugins.json`) |
-| `--no-probe` | Skip the crash-protection test load of plugins (faster, but a crashing plugin takes ZestBay down) |
 | `--session <name>` | Open the named [session](#sessions) for this run (created if it doesn't exist) |
 | `--session_path <folder>` | Use a folder as the session for this run (`--session-path` and `--option=value` also work) |
 
@@ -810,8 +808,8 @@ plugin and Wine version.
 
 VST2 currently receives short MIDI messages; plugin-generated MIDI output,
 SysEx, offline processing, and DAW tempo/transport synchronization are not
-implemented. Scan/probe subprocesses protect discovery and initial loading;
-running plugin DSP still executes inside ZestBay, as for the other formats.
+implemented. Scan subprocesses protect discovery, and like every other format
+the plugin runs in its own `zestbay-plugin-host` process.
 
 The backend declares the required C ABI locally and does not bundle Steinberg
 SDK headers. This implementation detail does not resolve SDK licensing or
@@ -826,7 +824,7 @@ ZestBay uses a multi-threaded architecture with clean separation between compone
 - The **PipeWire thread** owns the graph state, processes audio in RT callbacks, and handles all PipeWire API calls
 - The **tray thread** runs the D-Bus StatusNotifier service independently
 - The **GTK thread** manages native LV2 plugin UI windows
-- The **`zestbay-ui-bridge` process** hosts LV2 UIs that can run out of process, and short-lived **probe processes** test-load plugins so a crashing plugin can't take ZestBay down
+- Each third-party plugin runs in its own **`zestbay-plugin-host` process** with its own PipeWire node, so a crashing plugin can't take ZestBay down; the **`zestbay-ui-bridge` process** hosts LV2 UIs that can run out of process
 - **Subgraph edges** and **virtual devices** are PipeWire nodes ZestBay owns: pass-through filters and in-process loopback modules
 - Communication uses typed channels (`mpsc`) and lock-free atomics -- no mutexes on the audio path
 

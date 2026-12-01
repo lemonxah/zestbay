@@ -93,6 +93,7 @@ fn plugin_state_base64_roundtrip() {
         plugin_state: Some(base64::engine::general_purpose::STANDARD.encode(&blob)),
         scan_info: None,
         port_names: Default::default(),
+        kept_off: false,
     };
     let json = serde_json::to_string(&sp).unwrap();
     let back: SavedPlugin = serde_json::from_str(&json).unwrap();
@@ -161,6 +162,7 @@ fn old_config_gains_a_direct_start_descriptor_without_losing_state() {
             lv2_state: Vec::new(),
             plugin_state: old.decode_plugin_state(),
             port_names: Default::default(),
+            run_state: Default::default(),
         });
         assert!(!manager.startup_complete());
         manager.set_available_plugins(vec![discovered.clone()]);

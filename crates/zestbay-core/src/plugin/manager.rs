@@ -204,6 +204,7 @@ mod tests {
             lv2_state: Vec::new(),
             plugin_state: None,
             port_names: Default::default(),
+            run_state: Default::default(),
         });
         manager
     }

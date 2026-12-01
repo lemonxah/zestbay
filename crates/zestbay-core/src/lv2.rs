@@ -19,6 +19,24 @@ pub use types::*;
 thread_local! {
     static THREAD_WORLD: std::cell::RefCell<Option<std::rc::Rc<lilv::World>>> =
         const { std::cell::RefCell::new(None) };
+    static PARTIAL_WORLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn world_is_partial() -> bool {
+    PARTIAL_WORLD.with(|p| p.get())
+}
+
+pub fn plugin_bundle_uri(uri: &str) -> Option<String> {
+    let (_, plugin) = find_in_thread_world(uri)?;
+    plugin.bundle_uri().as_uri().map(str::to_string)
+}
+
+pub fn use_bundle_world(bundle_uri: &str) {
+    let world = lilv::World::new();
+    world.load_bundle(&world.new_uri(bundle_uri));
+    world.load_plugin_classes();
+    THREAD_WORLD.with(|w| *w.borrow_mut() = Some(std::rc::Rc::new(world)));
+    PARTIAL_WORLD.with(|p| p.set(true));
 }
 
 pub fn thread_world() -> std::rc::Rc<lilv::World> {
@@ -32,6 +50,7 @@ pub fn thread_world() -> std::rc::Rc<lilv::World> {
 pub fn reload_thread_world() -> std::rc::Rc<lilv::World> {
     let world = std::rc::Rc::new(lilv::World::with_load_all());
     THREAD_WORLD.with(|w| *w.borrow_mut() = Some(world.clone()));
+    PARTIAL_WORLD.with(|p| p.set(false));
     world
 }
 

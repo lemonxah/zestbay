@@ -23,15 +23,6 @@ pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
     CACHE.get(uri)
 }
 
-pub fn find_plugin(uri: &str) -> Option<PluginInfo> {
-    if let Some(info) = super::builtin::info(uri) {
-        return Some(info.clone());
-    }
-    CACHE.find(uri, || {
-        scan_discovered(&discover_plugins(), &|| {});
-    })
-}
-
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
     let dirs = crate::plugin::paths::search_dirs("LADSPA_PATH", SEARCH_DIRS, "LADSPA");
     crate::plugin::scan::discover(&dirs, "so", true)

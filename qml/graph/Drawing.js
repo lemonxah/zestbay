@@ -466,7 +466,7 @@ function drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, kind) {
     graph.roundRectPath(ctx, track.x, track.y, track.w, track.h, track.h / 2);
     ctx.fillStyle = "" + graph.theme.borderStrong;
     ctx.fill();
-    var fillCol = muted ? graph.theme.textDisabled : (kind === "hw" ? graph.theme.textSecondary : graph.theme.accent);
+    var fillCol = muted ? graph.theme.textDisabled : (kind === "hw" ? graph.theme.accentAlt : graph.theme.accent);
     if (vol > 0) {
         graph.roundRectPath(ctx, track.x, track.y, Math.max(track.h, track.w * vol), track.h, track.h / 2);
         ctx.fillStyle = "" + fillCol;

@@ -9,6 +9,7 @@ QtObject {
 
     readonly property var icons: ({
         "speaker":    { vb: 12, sw: 1.5, d: "M1.5 4.5h2L7 1.5v9L3.5 7.5h-2zM9 4a3 3 0 0 1 0 4" },
+        "mixer":      { vb: 14, sw: 1.5, d: "M3.5 1.5v11M7 1.5v11M10.5 1.5v11M2 9h3M5.5 4.5h3M9 7.5h3" },
         "mic":        { vb: 12, sw: 1.5, d: "M4 3a2 2 0 0 1 4 0v2a2 2 0 0 1-4 0zM2 6a4 4 0 0 0 8 0M6 10v1" },
         "headphones": { vb: 12, sw: 1.5, d: "M1.5 8.5V6a4.5 4.5 0 0 1 9 0v2.5M1.5 7.5h1.5v3H1.5zM9 7.5h1.5v3H9z" },
         "camera":     { vb: 12, sw: 1.5, d: "M2 3h4.5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4.5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM7.5 5.5L11 3.5v5L7.5 6.5" },

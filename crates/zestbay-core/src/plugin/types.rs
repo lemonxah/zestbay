@@ -221,7 +221,7 @@ impl PluginInfo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ParameterValue {
     pub port_index: usize,
     pub symbol: String,
@@ -231,6 +231,26 @@ pub struct ParameterValue {
     pub max: f32,
     pub default: f32,
     pub is_toggle: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PluginRunState {
+    #[default]
+    Running,
+    Restarting,
+    Stopped,
+    KeptOff,
+}
+
+impl PluginRunState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PluginRunState::Running => "running",
+            PluginRunState::Restarting => "restarting",
+            PluginRunState::Stopped => "stopped",
+            PluginRunState::KeptOff => "kept off",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -249,6 +269,7 @@ pub struct PluginInstanceInfo {
     pub lv2_state: Vec<crate::lv2::state::StateEntry>,
     pub plugin_state: Option<Vec<u8>>,
     pub port_names: std::collections::BTreeMap<String, String>,
+    pub run_state: PluginRunState,
 }
 
 #[derive(Debug)]

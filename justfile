@@ -24,6 +24,7 @@ build:
 install: build
     sudo install -Dm755 target/release/zestbay /usr/bin/zestbay
     sudo install -Dm755 target/release/zestbay-ui-bridge /usr/bin/zestbay-ui-bridge
+    sudo install -Dm755 target/release/zestbay-plugin-host /usr/bin/zestbay-plugin-host
     sudo install -Dm644 zestbay.desktop /usr/share/applications/zestbay.desktop
     sudo install -Dm644 images/logo/zestbay-launcher.svg /usr/share/icons/hicolor/scalable/apps/zestbay.svg
     sudo install -Dm644 images/zesticon.png /usr/share/icons/hicolor/256x256/apps/zestbay.png

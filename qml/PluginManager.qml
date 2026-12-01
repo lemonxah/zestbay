@@ -256,6 +256,10 @@ ZbWindow {
                                     visible: !!pluginManager.selectedPlugin && !!pluginManager.selectedPlugin.bypassed
                                     text: "bypassed"
                                 }
+                                ZbBadge {
+                                    visible: !!pluginManager.selectedPlugin && !!pluginManager.selectedPlugin.runState && pluginManager.selectedPlugin.runState !== "running"
+                                    text: pluginManager.selectedPlugin && pluginManager.selectedPlugin.runState ? pluginManager.selectedPlugin.runState : ""
+                                }
                                 Item { Layout.fillWidth: true }
                             }
 
@@ -266,6 +270,18 @@ ZbWindow {
                                 color: Theme.textMuted
                                 elide: Text.ElideMiddle
                                 Layout.fillWidth: true
+                            }
+                        }
+
+                        ZbButton {
+                            readonly property string runState: pluginManager.selectedPlugin && pluginManager.selectedPlugin.runState ? pluginManager.selectedPlugin.runState : "running"
+                            visible: runState === "stopped" || runState === "kept off"
+                            text: "Start"
+                            onClicked: {
+                                if (pluginManager.selectedPlugin) {
+                                    pluginManager.controller.start_plugin(pluginManager.selectedPlugin.stableId)
+                                    pluginManager.loadPlugins()
+                                }
                             }
                         }
 

@@ -56,8 +56,8 @@ make -C zestins BUILD="$ZESTINS_BUILD"
 
 rm -rf "$WORK"
 mkdir -p "$APPDIR/usr/bin" "$OUT"
-install -m755 "$TARGET_DIR/release/zestbay" "$TARGET_DIR/release/zestbay-ui-bridge" "$APPDIR/usr/bin/"
-strip "$APPDIR/usr/bin/zestbay" "$APPDIR/usr/bin/zestbay-ui-bridge"
+install -m755 "$TARGET_DIR/release/zestbay" "$TARGET_DIR/release/zestbay-ui-bridge" "$TARGET_DIR/release/zestbay-plugin-host" "$APPDIR/usr/bin/"
+strip "$APPDIR/usr/bin/zestbay" "$APPDIR/usr/bin/zestbay-ui-bridge" "$APPDIR/usr/bin/zestbay-plugin-host"
 
 mkdir -p "$WORK/icons/256x256/apps" "$WORK/icons/scalable/apps"
 cp images/zesticon.png "$WORK/icons/256x256/apps/zestbay.png"
@@ -86,6 +86,7 @@ export NO_STRIP=1
 linuxdeploy --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/zestbay" \
     --executable "$APPDIR/usr/bin/zestbay-ui-bridge" \
+    --executable "$APPDIR/usr/bin/zestbay-plugin-host" \
     --desktop-file zestbay.desktop \
     --icon-file "$WORK/icons/256x256/apps/zestbay.png" \
     --icon-file "$WORK/icons/scalable/apps/zestbay.svg" \

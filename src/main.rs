@@ -1,22 +1,14 @@
-mod clap;
 mod color_scheme;
 mod layout;
-mod lv2;
-mod midi;
 mod osc;
 mod patchbay;
-mod pipewire;
-mod plugin;
 mod presets;
-mod session;
 mod subgraph;
 mod theme_css;
 mod tray;
 mod ui;
-pub mod ui_bridge;
-mod vst2;
-mod ladspa;
-mod vst3;
+
+use zestbay_core::{exit_now, ladspa, lv2, midi, pipewire, plugin, session, vst3};
 
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQmlEngine, QString, QUrl};
@@ -26,16 +18,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static SAFE_MODE: AtomicBool = AtomicBool::new(false);
 
 pub static PLUGINS_FROZEN: AtomicBool = AtomicBool::new(false);
-
-pub static NO_PROBE: AtomicBool = AtomicBool::new(false);
-
-pub fn exit_now(code: i32) -> ! {
-    use std::io::Write;
-    log::logger().flush();
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().flush();
-    unsafe { libc::_exit(code) }
-}
 
 #[link(name = "X11")]
 unsafe extern "C" {
@@ -52,6 +34,10 @@ fn main() {
         eprintln!("XInitThreads failed; X11 plugin UIs may be unstable");
     }
     unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+    if args.get(1).is_some_and(|arg| arg == "--host-plugin") {
+        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+        plugin::host_process::run_host_main(&args[2..]);
+    }
     unsafe { std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Basic") };
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -59,10 +45,6 @@ fn main() {
 
     let args: Vec<String> = std::env::args().collect();
 
-    if let Some(pos) = args.iter().position(|a| a == "--probe-plugin") {
-        let probe_args: Vec<String> = args[pos + 1..].to_vec();
-        plugin::sandbox::run_probe_main(&probe_args);
-    }
 
     match session::parse_args(&args[1..]).and_then(session::init) {
         Ok(()) => {}
@@ -78,10 +60,6 @@ fn main() {
         SAFE_MODE.store(true, Ordering::SeqCst);
     }
 
-    if args.iter().any(|a| a == "--no-probe") {
-        log::warn!("Plugin probing disabled via --no-probe flag: crashing plugins will take down ZestBay");
-        NO_PROBE.store(true, Ordering::SeqCst);
-    }
 
     log::info!("Starting ZestBay");
 

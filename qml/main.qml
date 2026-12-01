@@ -36,8 +36,6 @@ ZbWindow {
                 graphView.gridSize = prefs.grid_size_px;
             if (prefs.snap_to_grid !== undefined)
                 graphView.snapToGrid = prefs.snap_to_grid;
-            if (prefs.drag_mode)
-                graphView.dragMode = prefs.drag_mode;
             if (prefs.wheel_mode)
                 graphView.wheelMode = prefs.wheel_mode;
             if (prefs.node_spacing_px !== undefined)
@@ -199,9 +197,18 @@ ZbWindow {
         function onMidi_mapping_conflict(source_json, existing_label) {
             pluginParamsDialog.showConflictDialog(source_json, existing_label);
         }
-        function onCrash_recovery_available(crashed_uris) {
-            crashRecoveryDialogText.text = "A crash was detected during plugin restore.\n\n" + "Crashed plugins: " + crashed_uris + "\n\n" + "A known-good plugin snapshot is available. " + "Would you like to restore it?\n\n" + "• Restore: reverts plugins.json to the last working state. Restart to load.\n" + "• Ignore: keeps the current plugins.json. Restart to try again.";
-            crashRecoveryDialog.open();
+        function onPlugin_died(stable_id, name, reason, restarting) {
+            if (restarting) {
+                graphView.showToast(name + " " + reason + " \u2014 restarting it");
+                return;
+            }
+            pluginStoppedDialog.queue = pluginStoppedDialog.queue.concat([{
+                    stableId: stable_id,
+                    name: name,
+                    reason: reason
+                }]);
+            if (!pluginStoppedDialog.visible)
+                pluginStoppedDialog.showNext();
         }
     }
 
@@ -353,29 +360,44 @@ ZbWindow {
     }
 
     ZbDialog {
-        id: crashRecoveryDialog
-        title: "Crash recovery"
-        primaryText: "Restore"
-        secondaryText: "Ignore"
-        width: Math.min(mainWindow.width * 0.7, 550)
+        id: pluginStoppedDialog
+        title: current ? current.name + " stopped" : "Plugin stopped"
+        primaryText: "Restart"
+        secondaryText: "Keep off"
+        closePolicy: Popup.NoAutoClose
+        width: Math.min(mainWindow.width * 0.6, 480)
+
+        property var queue: []
+        property var current: null
+
+        function showNext() {
+            if (queue.length === 0) {
+                current = null;
+                return;
+            }
+            current = queue[0];
+            queue = queue.slice(1);
+            open();
+        }
 
         onAccepted: {
-            if (controller.restore_known_good()) {
-                errorDialogText.text = "Plugins restored to last known-good state.\nRestart ZestBay to load them.";
-                errorDialog.open();
-            } else {
-                errorDialogText.text = "Failed to restore known-good plugins. Check logs for details.";
-                errorDialog.open();
-            }
+            if (current)
+                controller.start_plugin(current.stableId);
+            Qt.callLater(showNext);
+        }
+        onRejected: {
+            if (current)
+                controller.keep_plugin_off(current.stableId);
+            Qt.callLater(showNext);
         }
 
         Text {
-            id: crashRecoveryDialogText
-            width: parent ? parent.width : 450
+            width: parent ? parent.width : 420
             wrapMode: Text.WordWrap
             font.family: Theme.fontSans
             font.pixelSize: Theme.sizeBody
             color: Theme.textPrimary
+            text: pluginStoppedDialog.current ? "It " + pluginStoppedDialog.current.reason + " twice within 30 seconds, so ZestBay stopped restarting it. It ran in its own process, so the rest of your setup kept running.\n\nAudio routed into it stays silent until it runs again. Keep off remembers the choice across restarts; you can start it again from Manage plugins." : ""
         }
     }
 
@@ -1282,7 +1304,6 @@ ZbWindow {
         onSnapGapChanged: px => graphView.snapGap = px
         onSnapToGridChanged: enabled => graphView.snapToGrid = enabled
         onGridSizeChanged: px => graphView.gridSize = px
-        onDragModeChanged: mode => graphView.dragMode = mode
         currentWheelMode: graphView.wheelMode
         onWheelModeChanged: mode => mainWindow.setWheelMode(mode)
         onNodeSpacingChanged: px => graphView.nodeSpacing = px

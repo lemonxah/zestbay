@@ -133,6 +133,7 @@ impl qobject::AppController {
                         mgr.set_instance_pw_node_id(instance_id, pw_node_id);
                         if let Some(info) = mgr.get_instance_mut(instance_id) {
                             info.active = true;
+                            info.run_state = crate::plugin::PluginRunState::Running;
                         }
                     }
                     if pw_node_id != 0
@@ -254,6 +255,37 @@ impl qobject::AppController {
                     }
                     self.as_mut().finish_restore_of(instance_id);
                 }
+                PluginEvent::PluginDied {
+                    instance_id,
+                    reason,
+                    will_restart,
+                } => {
+                    changed = true;
+                    let died = self.as_mut().rust_mut().plugin_manager.as_mut().and_then(|mgr| {
+                        let info = mgr.get_instance_mut(instance_id)?;
+                        info.pw_node_id = None;
+                        info.run_state = if will_restart {
+                            crate::plugin::PluginRunState::Restarting
+                        } else {
+                            crate::plugin::PluginRunState::Stopped
+                        };
+                        Some((info.stable_id.clone(), info.display_name.clone()))
+                    });
+                    if !will_restart {
+                        self.as_mut().finish_restore_of(instance_id);
+                    }
+                    if let Some((stable_id, name)) = died {
+                        self.as_mut().rust_mut().rules_apply_pending = true;
+                        self.as_mut().sync_tray_plugins();
+                        self.as_mut().plugin_died(
+                            QString::from(&stable_id),
+                            QString::from(&name),
+                            QString::from(&reason),
+                            will_restart,
+                        );
+                    }
+                }
+                PluginEvent::CpuSnapshot { .. } => {}
                 PluginEvent::PluginUiOpened { instance_id } => {
                     log::info!("LV2 plugin UI opened: instance={}", instance_id);
                 }
@@ -663,7 +695,6 @@ impl qobject::AppController {
                 self.as_mut().rust_mut().restore_instance_ids.clear();
                 self.as_mut().rust_mut().restore_started_at = None;
                 self.as_mut().rust_mut().links_retry_due = true;
-                remove_crash_marker();
                 self.as_mut().finish_plugin_startup();
             }
         }

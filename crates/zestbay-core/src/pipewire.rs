@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 pub use state::GraphState;
 pub use types::*;
 
-pub use manager::start;
+pub use manager::{start, start_isolated};
 
 pub static HIDE_UNNAMED_NODES: AtomicBool = AtomicBool::new(true);
 pub static ENABLE_MEDIA_NAMES: AtomicBool = AtomicBool::new(false);

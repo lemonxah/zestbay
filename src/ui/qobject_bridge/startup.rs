@@ -61,7 +61,7 @@ impl qobject::AppController {
         self.as_mut().rust_mut().patchbay = Some(patchbay);
         self.as_mut().rust_mut().plugin_manager = Some(plugin_manager);
 
-        let crashed_uris_str = self.as_mut().begin_session_restore();
+        self.as_mut().begin_session_restore();
 
         let tray_state = crate::tray::spawn_tray();
         if self.rust().prefs.start_minimized {
@@ -72,13 +72,12 @@ impl qobject::AppController {
         self.as_mut().rust_mut().tray_state = Some(tray_state);
         self.as_mut().sync_tray_flags();
 
-        self.as_mut().notify_crash_recovery(crashed_uris_str);
         self.as_mut().finish_plugin_startup();
 
         log::info!("AppController initialized successfully");
     }
 
-    pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) -> Option<String> {
+    pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) {
         let saved_links = load_saved_links();
         if !saved_links.is_empty() {
             log::info!(
@@ -98,21 +97,7 @@ impl qobject::AppController {
         };
         let safe_mode = crate::SAFE_MODE.load(std::sync::atomic::Ordering::SeqCst);
 
-        let crashed_uris_str = if !safe_mode && has_crash_marker() {
-            let crashed_uris = read_crash_marker();
-            log::warn!(
-                "Crash marker detected! Previous plugin restore crashed. \
-                 Auto-entering safe mode. Crashed URIs: {:?}",
-                crashed_uris
-            );
-            remove_crash_marker();
-            Some(crashed_uris.join(", "))
-        } else {
-            None
-        };
-        let auto_safe = crashed_uris_str.is_some();
-
-        let skip_restore = safe_mode || auto_safe;
+        let skip_restore = safe_mode;
 
         let mut stable_to_instance: HashMap<String, u64> = HashMap::new();
         let mut restore_order: Vec<u64> = Vec::new();
@@ -130,16 +115,17 @@ impl qobject::AppController {
             crate::PLUGINS_FROZEN.store(true, std::sync::atomic::Ordering::SeqCst);
         } else if !saved.is_empty() {
             log::info!("Restoring {} saved plugins", saved.len());
-            let restore_uris: Vec<String> = saved.iter().map(|sp| sp.uri.clone()).collect();
-            write_crash_marker(&restore_uris);
             self.as_mut().rust_mut().restore_started_at = Some(Instant::now());
             self.as_mut().rust_mut().restore_batch_size = saved.len();
             for sp in saved {
+                let kept_off = sp.kept_off;
                 let (instance_id, sid) = self.as_mut().spawn_saved_plugin(sp);
-                self.as_mut()
-                    .rust_mut()
-                    .restore_instance_ids
-                    .insert(instance_id);
+                if !kept_off {
+                    self.as_mut()
+                        .rust_mut()
+                        .restore_instance_ids
+                        .insert(instance_id);
+                }
                 restore_order.push(instance_id);
                 stable_to_instance.insert(sid, instance_id);
             }
@@ -160,7 +146,6 @@ impl qobject::AppController {
             }
         }
         self.as_mut().load_subgraphs();
-        crashed_uris_str
     }
 
     pub(super) fn spawn_saved_plugin(mut self: Pin<&mut Self>, sp: SavedPlugin) -> (u64, String) {
@@ -250,8 +235,22 @@ impl qobject::AppController {
                 lv2_state: sp.lv2_state.clone(),
                 plugin_state: plugin_state.clone(),
                 port_names: sp.port_names.clone(),
+                run_state: if sp.kept_off {
+                    crate::plugin::PluginRunState::KeptOff
+                } else {
+                    crate::plugin::PluginRunState::Running
+                },
             };
             mgr.register_instance(info);
+        }
+
+        if sp.kept_off {
+            log::info!(
+                "Not loading plugin {} ({}): it is kept off",
+                sp.display_name,
+                sp.uri
+            );
+            return (instance_id, sid);
         }
 
         log::info!(
@@ -414,7 +413,6 @@ impl qobject::AppController {
             log::info!("All plugins restored — will attempt link restoration");
             self.as_mut().rust_mut().restore_started_at = None;
             self.as_mut().rust_mut().links_retry_due = true;
-            remove_crash_marker();
             self.as_mut().finish_plugin_startup();
         }
     }

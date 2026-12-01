@@ -190,14 +190,6 @@ impl qobject::AppController {
                     return;
                 }
             }
-            "drag_mode" => {
-                if matches!(val_str.as_str(), "grab" | "select") {
-                    self.as_mut().rust_mut().prefs.drag_mode = val_str.clone();
-                } else {
-                    log::warn!("Unknown drag mode '{}'", val_str);
-                    return;
-                }
-            }
             "wheel_mode" => {
                 if matches!(val_str.as_str(), "zoom" | "pan") {
                     self.as_mut().rust_mut().prefs.wheel_mode = val_str.clone();
@@ -317,9 +309,6 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_card_row_px")]
     pub card_row_px: u32,
 
-    #[serde(default = "Preferences::default_drag_mode")]
-    pub drag_mode: String,
-
     #[serde(default = "Preferences::default_wheel_mode")]
     pub wheel_mode: String,
 
@@ -403,9 +392,6 @@ impl Preferences {
     pub(super) fn default_card_row_px() -> u32 {
         22
     }
-    pub(super) fn default_drag_mode() -> String {
-        "grab".to_string()
-    }
     pub(super) fn default_wheel_mode() -> String {
         "zoom".to_string()
     }
@@ -442,7 +428,6 @@ impl Default for Preferences {
             grid_size_px: Self::default_grid_size_px(),
             node_spacing_px: Self::default_node_spacing_px(),
             card_row_px: Self::default_card_row_px(),
-            drag_mode: Self::default_drag_mode(),
             wheel_mode: Self::default_wheel_mode(),
             wire_style: Self::default_wire_style(),
             gradient_wires: false,

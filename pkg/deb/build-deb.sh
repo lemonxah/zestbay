@@ -43,7 +43,8 @@ mkdir -p "$PKG_DIR/DEBIAN"
 
 install -Dm755 "$TARGET_DIR/release/$PKG_NAME" "$PKG_DIR/usr/bin/$PKG_NAME"
 install -Dm755 "$TARGET_DIR/release/zestbay-ui-bridge" "$PKG_DIR/usr/lib/zestbay/zestbay-ui-bridge"
-strip "$PKG_DIR/usr/bin/$PKG_NAME" "$PKG_DIR/usr/lib/zestbay/zestbay-ui-bridge"
+install -Dm755 "$TARGET_DIR/release/zestbay-plugin-host" "$PKG_DIR/usr/lib/zestbay/zestbay-plugin-host"
+strip "$PKG_DIR/usr/bin/$PKG_NAME" "$PKG_DIR/usr/lib/zestbay/zestbay-ui-bridge" "$PKG_DIR/usr/lib/zestbay/zestbay-plugin-host"
 install -Dm644 "zestbay.desktop" "$PKG_DIR/usr/share/applications/zestbay.desktop"
 install -Dm644 "images/logo/zestbay-launcher.svg" "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/zestbay.svg"
 install -Dm644 "images/zesticon.png" "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/zestbay.png"
@@ -56,6 +57,7 @@ mkdir -p "$SHLIBS_DIR/debian"
 printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$PKG_NAME" "$PKG_NAME" > "$SHLIBS_DIR/debian/control"
 SHLIBS_DEPENDS=$(cd "$SHLIBS_DIR" && dpkg-shlibdeps -O \
     "$PKG_DIR/usr/bin/$PKG_NAME" "$PKG_DIR/usr/lib/zestbay/zestbay-ui-bridge" \
+    "$PKG_DIR/usr/lib/zestbay/zestbay-plugin-host" \
     | sed -n 's/^shlibs:Depends=//p')
 
 QML_DEPENDS="qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-models, qml6-module-qtqml-workerscript"

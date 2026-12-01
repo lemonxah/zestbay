@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::plugin::types::*;
 
@@ -17,8 +17,6 @@ const CLAP_SEARCH_DIRS: &[&str] = &[
 pub(crate) struct ScanCache {
     inner: Mutex<Option<(HashMap<String, PluginInfo>, Instant)>>,
 }
-
-const MISS_RESCAN_COOLDOWN: Duration = Duration::from_secs(30);
 
 impl ScanCache {
     pub(crate) const fn new() -> Self {
@@ -36,41 +34,12 @@ impl ScanCache {
         let lock = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         lock.as_ref().and_then(|(map, _)| map.get(uri).cloned())
     }
-
-    pub(crate) fn miss_should_rescan(&self) -> bool {
-        let lock = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        match lock.as_ref() {
-            None => true,
-            Some((_, at)) => at.elapsed() >= MISS_RESCAN_COOLDOWN,
-        }
-    }
-
-    pub(crate) fn find(&self, uri: &str, scan: impl FnOnce()) -> Option<PluginInfo> {
-        if let Some(info) = self.get(uri) {
-            return Some(info);
-        }
-        if !self.miss_should_rescan() {
-            return None;
-        }
-        scan();
-        self.get(uri)
-    }
 }
 
 static CACHE: ScanCache = ScanCache::new();
 
 pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
     CACHE.get(uri)
-}
-
-pub fn find_plugin(uri: &str) -> Option<PluginInfo> {
-    CACHE.find(uri, || {
-        scan_plugins();
-    })
-}
-
-pub fn scan_plugins() -> Vec<PluginInfo> {
-    scan_discovered(&discover_plugins(), &|| {})
 }
 
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
@@ -323,28 +292,11 @@ mod tests {
     }
 
     #[test]
-    fn cache_hit_does_not_scan() {
+    fn cache_returns_stored_plugin() {
         let cache = ScanCache::new();
         cache.store(&[info("a"), info("b")]);
-        let found = cache.find("b", || panic!("must not scan on a hit"));
+        let found = cache.get("b");
         assert_eq!(found.unwrap().library_path, "/x/b.clap");
-    }
-
-    #[test]
-    fn cache_miss_scans_once_then_rate_limits() {
-        let cache = ScanCache::new();
-        let mut scans = 0;
-        assert!(cache.find("c", || {
-            scans += 1;
-            cache_store_for_test(&cache, &[info("c")]);
-        })
-        .is_some());
-        assert_eq!(scans, 1);
-        assert!(cache.find("missing", || panic!("rate limited")).is_none());
-    }
-
-    fn cache_store_for_test(cache: &ScanCache, plugins: &[PluginInfo]) {
-        cache.store(plugins);
     }
 
     #[test]

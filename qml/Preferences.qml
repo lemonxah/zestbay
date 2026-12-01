@@ -16,7 +16,6 @@ ZbWindow {
     signal pollIntervalChanged(int intervalMs)
     signal snapGapChanged(int px)
     signal snapToGridChanged(bool enabled)
-    signal dragModeChanged(string mode)
     signal wheelModeChanged(string mode)
     signal gridSizeChanged(int px)
     signal nodeSpacingChanged(int px)
@@ -183,7 +182,6 @@ ZbWindow {
         gradientWiresChanged(pref("gradient_wires", false));
         Theme.palette = "zest";
         wireSegmented.currentIndex = Qt.binding(() => prefsWindow.wireStyleIndex());
-        dragModeChanged(pref("drag_mode", "grab"));
         wheelModeChanged(pref("wheel_mode", "zoom"));
         wheelSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode)));
         Theme.mode = "system";

@@ -77,7 +77,7 @@ impl PluginTimingSlot {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PluginCpuSnapshot {
     pub avg_ns: u64,
     pub last_ns: u64,
@@ -89,12 +89,14 @@ pub struct PluginCpuSnapshot {
 
 pub struct PluginCpuTracker {
     slots: Mutex<HashMap<PluginInstanceId, (String, Arc<PluginTimingSlot>)>>,
+    remote: Mutex<HashMap<PluginInstanceId, (String, PluginCpuSnapshot)>>,
 }
 
 impl PluginCpuTracker {
     pub fn new() -> Self {
         Self {
             slots: Mutex::new(HashMap::new()),
+            remote: Mutex::new(HashMap::new()),
         }
     }
 
@@ -112,6 +114,11 @@ impl PluginCpuTracker {
 
     pub fn unregister(&self, id: PluginInstanceId) {
         self.slots.lock().unwrap().remove(&id);
+        self.remote.lock().unwrap().remove(&id);
+    }
+
+    pub fn set_remote(&self, id: PluginInstanceId, name: String, snapshot: PluginCpuSnapshot) {
+        self.remote.lock().unwrap().insert(id, (name, snapshot));
     }
 
     pub fn take_all_snapshots(&self) -> Vec<(PluginInstanceId, String, PluginCpuSnapshot)> {
@@ -120,6 +127,14 @@ impl PluginCpuTracker {
             .iter()
             .map(|(id, (name, slot))| (*id, name.clone(), slot.take_snapshot()))
             .collect();
+        results.extend(
+            self.remote
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(id, _)| !slots.contains_key(id))
+                .map(|(id, (name, snapshot))| (*id, name.clone(), snapshot.clone())),
+        );
         results.sort_by(|a, b| {
             b.2.dsp_percent
                 .partial_cmp(&a.2.dsp_percent)

@@ -24,12 +24,6 @@ pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
     CACHE.get(uri)
 }
 
-pub fn find_plugin(uri: &str) -> Option<PluginInfo> {
-    CACHE.find(uri, || {
-        scan_discovered(&discover_plugins(), &|| {});
-    })
-}
-
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
     let dirs = crate::plugin::paths::search_dirs("VST_PATH", SEARCH_DIRS, "VST2");
     crate::plugin::scan::discover(&dirs, "so", true)
