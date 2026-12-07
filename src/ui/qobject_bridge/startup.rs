@@ -26,6 +26,7 @@ impl qobject::AppController {
         crate::plugin::paths::set_config(prefs.plugin_paths.clone());
         self.as_mut().rust_mut().prefs = prefs;
         self.as_mut().restart_osc();
+        self.as_mut().start_control();
 
         let graph = GraphState::new();
 
@@ -386,6 +387,7 @@ impl qobject::AppController {
     }
 
     pub(super) fn load_rules_and_default_node(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().default_node_key = None;
         let rules = load_rules();
         if !rules.is_empty() {
             log::info!("Loaded {} patchbay rules", rules.len());

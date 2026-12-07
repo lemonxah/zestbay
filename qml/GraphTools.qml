@@ -280,40 +280,87 @@ Item {
             color: on ? Theme.accent : Theme.textMuted
         }
 
+        component HintKey: Rectangle {
+            property string key
+            property bool on: false
+            anchors.verticalCenter: parent.verticalCenter
+            height: 18
+            width: hintKeyText.implicitWidth + 12
+            radius: Theme.radiusTag
+            color: "transparent"
+            border.width: 1
+            border.color: on ? Theme.accent : Theme.borderStrong
+            Text {
+                id: hintKeyText
+                anchors.centerIn: parent
+                text: parent.key
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+                color: parent.on ? Theme.accent : Theme.textIcon
+            }
+        }
+
+        component HintDot: Text {
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: 4
+            rightPadding: 4
+            text: "\u00b7"
+            font.family: Theme.fontSans
+            font.pixelSize: 11
+            color: Theme.textDisabled
+        }
+
         Row {
             id: hintRow
             anchors.centerIn: parent
             spacing: 6
+            readonly property bool dragSelects: graph.dragAction === "select"
             ZbIcon {
-                name: overrideHint.action === "pan" ? "grab" : "select"
+                name: overrideHint.action === "pan" || (!overrideHint.active && hintRow.dragSelects) ? "grab" : "select"
                 size: 14
                 color: overrideHint.active ? Theme.accent : Theme.textMuted
                 anchors.verticalCenter: parent.verticalCenter
             }
             HintText {
-                on: overrideHint.active
-                text: overrideHint.active ? (overrideHint.action === "pan" ? "Panning \u2014 release" : "Selecting \u2014 release") : "Hold"
+                visible: overrideHint.active
+                on: true
+                text: overrideHint.action === "pan" ? "Panning \u2014 release" : "Selecting \u2014 release"
             }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                height: 18
-                width: keyText.implicitWidth + 12
-                radius: Theme.radiusTag
-                color: "transparent"
-                border.width: 1
-                border.color: overrideHint.active ? Theme.accent : Theme.borderStrong
-                Text {
-                    id: keyText
-                    anchors.centerIn: parent
-                    text: overrideHint.action === "pan" ? "Space" : "Shift"
-                    font.family: Theme.fontMono
-                    font.pixelSize: 10
-                    color: overrideHint.active ? Theme.accent : Theme.textIcon
-                }
+            HintKey {
+                visible: overrideHint.active
+                on: true
+                key: graph.spaceHeld ? "Space" : "Shift"
             }
             HintText {
-                on: overrideHint.active
-                text: overrideHint.active ? "to stop" : "and drag to select"
+                visible: overrideHint.active
+                on: true
+                text: "to stop"
+            }
+            HintKey {
+                visible: !overrideHint.active
+                key: "Shift"
+            }
+            HintText {
+                visible: !overrideHint.active
+                text: hintRow.dragSelects ? "drag to pan" : "drag to select"
+            }
+            HintDot { visible: !overrideHint.active }
+            HintKey {
+                visible: !overrideHint.active
+                key: "Space"
+            }
+            HintText {
+                visible: !overrideHint.active
+                text: "pan"
+            }
+            HintDot { visible: !overrideHint.active }
+            HintKey {
+                visible: !overrideHint.active
+                key: "Ctrl"
+            }
+            HintText {
+                visible: !overrideHint.active
+                text: graph.wheelMode === "pan" ? "scroll to zoom" : "scroll to pan"
             }
         }
     }

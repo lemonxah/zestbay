@@ -38,6 +38,7 @@ impl qobject::AppController {
         self.as_mut().poll_custom_themes();
         self.as_mut().poll_plugin_scan();
         self.as_mut().poll_osc();
+        self.as_mut().poll_control();
         self.as_mut().poll_session_swap();
         if !self.rust().rules_loaded {
             self.as_mut().rust_mut().rules_loaded = true;

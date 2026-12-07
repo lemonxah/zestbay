@@ -90,7 +90,7 @@ function updateCursor(graph) {
         shape = Qt.PointingHandCursor;
     else if (graph.overrideState === "select" && graph.hoverEmpty)
         shape = Qt.CrossCursor;
-    else if (graph.hoverEmpty && graph.placingNodeId < 0)
+    else if (graph.hoverEmpty && graph.placingNodeId < 0 && (graph.overrideState === "pan" || graph.dragAction === "pan"))
         shape = Qt.OpenHandCursor;
     if (graph.elements.mouseArea.cursorShape !== shape)
         graph.elements.mouseArea.cursorShape = shape;
@@ -131,6 +131,24 @@ function placeNameTip(graph, n, pos) {
     graph.elements.nameTip.y = above >= 8 ? above : s.y + graph.theme.nodeHeader * graph.zoom + 4;
 }
 
+function canTakeFocus(graph) {
+    if (graph.activeFocus || !graph.hostWindow || !graph.hostWindow.active)
+        return false;
+    for (var item = graph.hostWindow.activeFocusItem; item; item = item.parent) {
+        if (typeof item.cursorPosition === "number" && item.readOnly !== true)
+            return false;
+        var kind = String(item);
+        if (kind.indexOf("QQuickPopupItem") === 0 || kind.indexOf("QQuickOverlay") === 0)
+            return false;
+    }
+    return true;
+}
+
+function takeFocusFromPointer(graph) {
+    if (canTakeFocus(graph))
+        graph.forceActiveFocus();
+}
+
 function keyShortcutOverride(graph, event) {
     if (event.key === Qt.Key_Escape && (graph.placingNodeId >= 0 || graph.connectFromPortId >= 0 || graph.hasSelection() || graph.currentSubgraph !== ""))
         event.accepted = true;
@@ -164,6 +182,12 @@ function keyPressed(graph, event) {
         event.accepted = true;
     } else if (event.key === Qt.Key_F && plain && !event.isAutoRepeat) {
         graph.frameSelection();
+        event.accepted = true;
+    } else if (event.key === Qt.Key_W && plain && !shift && !event.isAutoRepeat) {
+        var nextAction = graph.dragAction === "select" ? "pan" : "select";
+        graph.controller.set_preference("drag_action", nextAction);
+        graph.dragAction = nextAction;
+        graph.showToast(nextAction === "select" ? "Dragging on empty canvas now selects. Hold Shift or Space to pan." : "Dragging on empty canvas now pans. Hold Shift to select.");
         event.accepted = true;
     } else if ((event.key === Qt.Key_Question || (event.key === Qt.Key_Slash && shift)) && !ctrl) {
         graph.showShortcuts();
@@ -504,13 +528,14 @@ function pointerPressed(graph, mouse) {
             }
 
             var boxShift = !!(mouse.modifiers & Qt.ShiftModifier);
-            if (!boxShift) {
+            var dragSelects = graph.dragAction === "select";
+            if (dragSelects === boxShift) {
                 graph.grabPanning = true;
                 graph.grabMoved = false;
                 graph.updateCursor();
                 return;
             }
-            graph.selectAdditive = boxShift || !!(mouse.modifiers & Qt.ControlModifier);
+            graph.selectAdditive = (boxShift && !dragSelects) || !!(mouse.modifiers & Qt.ControlModifier);
             if (graph.selectAdditive) {
                 graph.selectBaseNodes = Object.assign({}, graph.selectedNodes);
                 graph.selectBaseLinks = Object.assign({}, graph.selectedLinks);
@@ -526,6 +551,8 @@ function pointerPressed(graph, mouse) {
     }
 
 function pointerPositionChanged(graph, mouse) {
+        if (mouse.buttons === Qt.NoButton)
+            takeFocusFromPointer(graph);
         graph.shiftHeld = !!(mouse.modifiers & Qt.ShiftModifier);
         if (graph.volumeDragNodeId >= 0) {
             var dragged = graph.findNodeData(graph.volumeDragNodeId);
@@ -546,7 +573,7 @@ function pointerPositionChanged(graph, mouse) {
             return;
         }
 
-        if (graph.spaceHeld && graph.dragNodeId < 0 && !graph.groupDragging && graph.connectFromPortId < 0 && !graph.selectDragging) {
+        if (graph.spaceHeld && graph.connectFromPortId < 0 && !graph.selectDragging) {
             if (graph.spacePanning) {
                 graph.panX += mouse.x - graph.elements.mouseArea.lastX;
                 graph.panY += mouse.y - graph.elements.mouseArea.lastY;
@@ -863,6 +890,7 @@ function pointerReleased(graph, mouse) {
     }
 
 function pointerWheel(graph, wheel) {
+        takeFocusFromPointer(graph);
         var ctrl = !!(wheel.modifiers & Qt.ControlModifier);
         var wheelHit = graph.findButtonAt(wheel.x, wheel.y);
         if (wheelHit && wheelHit.kind && wheel.angleDelta.y !== 0) {
@@ -874,15 +902,17 @@ function pointerWheel(graph, wheel) {
             return;
         }
         var shift = !!(wheel.modifiers & Qt.ShiftModifier);
-        var pan = shift || (graph.wheelMode === "pan" ? !ctrl : ctrl);
+        var touchpad = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
+        var sideways = wheel.angleDelta.y === 0 && wheel.pixelDelta.y === 0;
+        var panByDefault = graph.wheelMode === "pan" || touchpad;
+        var pan = shift || sideways || (panByDefault ? !ctrl : ctrl);
         if (pan) {
             graph.panByWheel(wheel);
             return;
         }
         if (wheel.angleDelta.y === 0)
             return;
-        var factor = wheel.angleDelta.y > 0 ? 1.1 : 0.9;
-        graph.zoomAt(wheel.x, wheel.y, graph.zoom * factor);
+        graph.zoomAt(wheel.x, wheel.y, graph.zoom * Math.pow(1.1, wheel.angleDelta.y / 120));
     }
 
 function panByWheel(graph, wheel) {

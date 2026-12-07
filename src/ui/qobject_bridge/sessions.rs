@@ -223,6 +223,7 @@ impl qobject::AppController {
 
     pub fn request_quit(mut self: Pin<&mut Self>) {
         log::info!("Quit requested");
+        self.as_mut().rust_mut().control = None;
         self.as_mut().save_session_now();
         crate::lv2::ui::shutdown_gtk_thread();
         crate::exit_now(0);

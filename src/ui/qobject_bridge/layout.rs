@@ -289,6 +289,9 @@ impl qobject::AppController {
 
 impl qobject::AppController {
     pub fn get_default_node(self: Pin<&mut Self>) -> QString {
+        if let Some(ref key) = self.rust().default_node_key {
+            return QString::from(key);
+        }
         let path = config_path("default_node.txt");
         match std::fs::read_to_string(&path) {
             Ok(s) => QString::from(&s.trim().to_string()),
@@ -298,6 +301,7 @@ impl qobject::AppController {
 
     pub fn set_default_node(mut self: Pin<&mut Self>, layout_key: QString) {
         let key: String = layout_key.to_string();
+        self.as_mut().rust_mut().default_node_key = Some(key.clone());
         let path = config_path("default_node.txt");
         if key.is_empty() {
             let _ = std::fs::remove_file(&path);

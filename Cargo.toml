@@ -9,6 +9,7 @@ license = "MIT"
 
 [dependencies]
 zestbay-core = { path = "crates/zestbay-core" }
+zestbay-ctl = { path = "crates/zestbay-ctl" }
 cxx = "1.0"
 cxx-qt = "0.8"
 cxx-qt-lib = { version = "0.8", features = ["qt_full"] }
@@ -46,7 +47,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
 
 [workspace]
-members = [".", "crates/ui-bridge", "crates/zestbay-core"]
+members = [".", "crates/ui-bridge", "crates/zestbay-core", "crates/zestbay-ctl"]
 
 [build-dependencies]
 cxx-qt-build = { version = "0.8", features = ["link_qt_object_files"] }

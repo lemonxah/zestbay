@@ -38,6 +38,8 @@ ZbWindow {
                 graphView.snapToGrid = prefs.snap_to_grid;
             if (prefs.wheel_mode)
                 graphView.wheelMode = prefs.wheel_mode;
+            if (prefs.drag_action)
+                graphView.dragAction = prefs.drag_action;
             if (prefs.node_spacing_px !== undefined)
                 graphView.nodeSpacing = prefs.node_spacing_px;
             if (prefs.card_row_px !== undefined)
@@ -413,7 +415,7 @@ ZbWindow {
             return;
         controller.set_preference("wheel_mode", mode);
         graphView.wheelMode = mode;
-        graphView.showToast(mode === "pan" ? "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways." : "Scroll wheel zooms. Ctrl+scroll pans, Shift+scroll pans sideways.");
+        graphView.showToast(mode === "pan" ? "Scroll wheel pans. Ctrl+scroll zooms." : "Scroll wheel zooms. Ctrl+scroll pans. Touchpad scrolling and sideways scrolling always pan.");
     }
 
     function setSnapToGrid(on) {
@@ -790,7 +792,7 @@ ZbWindow {
                         iconName: "search"
                         label: "Zoom"
                         active: graphView.wheelMode === "zoom"
-                        tip: "Scroll wheel zooms. Ctrl+scroll pans, Shift+scroll pans sideways"
+                        tip: "Scroll wheel zooms. Ctrl+scroll pans; touchpad and sideways scrolling always pan"
                         onClicked: mainWindow.setWheelMode("zoom")
                     }
                     Rectangle {
@@ -803,7 +805,7 @@ ZbWindow {
                         iconName: "grab"
                         label: "Pan"
                         active: graphView.wheelMode === "pan"
-                        tip: "Scroll wheel pans. Ctrl+scroll zooms, Shift+scroll pans sideways"
+                        tip: "Scroll wheel pans. Ctrl+scroll zooms"
                         onClicked: mainWindow.setWheelMode("pan")
                     }
                 }
@@ -1334,6 +1336,11 @@ ZbWindow {
         onGridSizeChanged: px => graphView.gridSize = px
         currentWheelMode: graphView.wheelMode
         onWheelModeChanged: mode => mainWindow.setWheelMode(mode)
+        currentDragAction: graphView.dragAction
+        onDragActionChanged: action => {
+            controller.set_preference("drag_action", action);
+            graphView.dragAction = action;
+        }
         onNodeSpacingChanged: px => graphView.nodeSpacing = px
         onCardRowChanged: px => graphView.cardRow = px
         onNodeMaxWidthChanged: px => graphView.nodeMaxWidth = px

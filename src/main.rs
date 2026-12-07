@@ -1,5 +1,7 @@
 mod cli;
 mod color_scheme;
+mod control;
+mod restart;
 mod layout;
 mod osc;
 mod patchbay;
@@ -40,6 +42,9 @@ fn main() {
         plugin::host_process::run_host_main(&args[2..]);
     }
 
+    restart::remember_args();
+    restart::wait_for_previous();
+
     let cli = <cli::Cli as clap::Parser>::parse();
     if let Some(shell) = cli.completions {
         cli::print_completions(shell);
@@ -76,6 +81,11 @@ fn main() {
         plugin::paths::set_config(cli::load_saved_plugin_paths());
         cli::print_plugin_paths();
         exit_now(0);
+    }
+
+    let control_socket = zestbay_ctl::socket_path(Some(&session::root_dir()));
+    if zestbay_ctl::is_running(&control_socket) {
+        cli::hand_over(&cli, &control_socket);
     }
 
     color_scheme::start();

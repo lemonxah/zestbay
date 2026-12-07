@@ -37,6 +37,10 @@ override_dh_auto_install:
 	target/release/zestbay --completions bash | install -Dm644 /dev/stdin debian/zestbay/usr/share/bash-completion/completions/zestbay
 	target/release/zestbay --completions zsh | install -Dm644 /dev/stdin debian/zestbay/usr/share/zsh/vendor-completions/_zestbay
 	target/release/zestbay --completions fish | install -Dm644 /dev/stdin debian/zestbay/usr/share/fish/vendor_completions.d/zestbay.fish
+	install -Dm755 target/release/zbctl debian/zestbay/usr/bin/zbctl
+	target/release/zbctl completions bash | install -Dm644 /dev/stdin debian/zestbay/usr/share/bash-completion/completions/zbctl
+	target/release/zbctl completions zsh | install -Dm644 /dev/stdin debian/zestbay/usr/share/zsh/vendor-completions/_zbctl
+	target/release/zbctl completions fish | install -Dm644 /dev/stdin debian/zestbay/usr/share/fish/vendor_completions.d/zbctl.fish
 	install -Dm644 images/logo/zestbay-launcher.svg debian/zestbay/usr/share/icons/hicolor/scalable/apps/zestbay.svg
 	install -Dm644 images/zesticon.png debian/zestbay/usr/share/icons/hicolor/256x256/apps/zestbay.png
 	install -Dm644 images/zesttray.png debian/zestbay/usr/share/icons/hicolor/256x256/apps/zestbay-tray.png

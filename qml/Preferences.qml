@@ -18,6 +18,7 @@ ZbWindow {
     signal snapGapChanged(int px)
     signal snapToGridChanged(bool enabled)
     signal wheelModeChanged(string mode)
+    signal dragActionChanged(string action)
     signal gridSizeChanged(int px)
     signal nodeSpacingChanged(int px)
     signal cardRowChanged(int px)
@@ -85,6 +86,8 @@ ZbWindow {
     readonly property var wireStyles: ["bezier", "straight", "stepped", "circuit"]
     readonly property var wheelModes: ["zoom", "pan"]
     property string currentWheelMode: "zoom"
+    readonly property var dragActions: ["pan", "select"]
+    property string currentDragAction: "pan"
 
     function wireStyleIndex() {
         return Math.max(0, wireStyles.indexOf(pref("wire_style", "bezier")));
@@ -234,6 +237,8 @@ ZbWindow {
         wireSegmented.currentIndex = Qt.binding(() => prefsWindow.wireStyleIndex());
         wheelModeChanged(pref("wheel_mode", "zoom"));
         wheelSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode)));
+        dragActionChanged(pref("drag_action", "pan"));
+        dragSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.dragActions.indexOf(prefsWindow.currentDragAction)));
         Theme.mode = "system";
         themeSegmented.currentIndex = Qt.binding(() => prefsWindow.themeIndex());
     }
@@ -1212,7 +1217,7 @@ ZbWindow {
                             RowText {
                                 Layout.fillWidth: true
                                 title: "Scroll wheel"
-                                description: "What the scroll wheel does on the canvas. Hold Ctrl to do the other one, and Shift+scroll always pans sideways. The same switch is in the top bar."
+                                description: "What the scroll wheel does on the canvas. Hold Ctrl to do the other one. Sideways scrolling (Shift+scroll, a tilting wheel or a touchpad swipe) always pans, and touchpad scrolling pans in both modes: pinch or Ctrl+scroll to zoom. The same switch is in the top bar."
                             }
                             ZbSegmented {
                                 id: wheelSegmented
@@ -1222,6 +1227,30 @@ ZbWindow {
                                 onActivated: index => {
                                     prefsWindow.wheelModeChanged(prefsWindow.wheelModes[index]);
                                     wheelSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.wheelModes.indexOf(prefsWindow.currentWheelMode)));
+                                }
+                            }
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.grid * 4
+                            Layout.rightMargin: Theme.grid * 4
+                            Layout.topMargin: Theme.grid * 3
+                            Layout.bottomMargin: Theme.grid * 3
+                            spacing: Theme.grid * 4
+                            RowText {
+                                Layout.fillWidth: true
+                                title: "Drag on empty canvas"
+                                description: "What a left-drag on empty canvas does. Hold Shift to do the other one, or press W on the canvas to switch. Holding Space always pans, and middle-drag always pans."
+                            }
+                            ZbSegmented {
+                                id: dragSegmented
+                                Layout.alignment: Qt.AlignVCenter
+                                model: ["Pan", "Select"]
+                                currentIndex: Math.max(0, prefsWindow.dragActions.indexOf(prefsWindow.currentDragAction))
+                                onActivated: index => {
+                                    prefsWindow.dragActionChanged(prefsWindow.dragActions[index]);
+                                    dragSegmented.currentIndex = Qt.binding(() => Math.max(0, prefsWindow.dragActions.indexOf(prefsWindow.currentDragAction)));
                                 }
                             }
                         }

@@ -116,8 +116,10 @@ Carla is a full-featured plugin host and JACK patchbay. The differences are abou
 
 **Moving around**
 - Zoom with the wheel (0.25x-3.0x; pinch on a touchpad or touchscreen works too), scroll bars, Fit to view (Home), Frame selection (F) and Reset zoom
-- **Grab / Select mode** (buttons at the canvas's top-left, or **W**): in Grab mode (the default) a left-drag on empty canvas pans, like a middle-drag; in Select mode it draws a selection box. The choice is remembered
-- **Hold a key for the other mode**: hold **Space** and drag to pan from anywhere, even over a node; hold **Shift** and drag empty canvas to draw a selection box while in Grab mode. A hint at the bottom of the canvas names the key and lights up while the override is on
+- **Scroll wheel: Zoom or Pan** (switch in the top bar, or Preferences): hold **Ctrl** to do the other one. Sideways scrolling (Shift+scroll, a tilting wheel or a sideways touchpad swipe) always pans, and touchpad scrolling pans in both modes; pinch or Ctrl+scroll to zoom
+- **Drag on empty canvas: Pan or Select** (Preferences, or **W** on the canvas): pan by default, like a middle-drag, or draw a selection box like qpwgraph. Hold **Shift** to do the other one. The choice is remembered
+- **Hold Space to pan from anywhere**: just move the mouse, no click needed, even over a node or in the middle of dragging a node or a wire, and you keep what you were doing. The canvas takes keyboard focus when the pointer is over it (unless you are typing in a text field), so Space works straight away
+- A hint at the bottom of the canvas lists the Shift, Space and Ctrl shortcuts for the current modes and lights up while an override is on
 - A **?** button at the bottom-right of the canvas, **?** and **F1** open a list of every shortcut (also in the menu: Keyboard shortcuts…)
 
 **Wiring**
@@ -383,6 +385,48 @@ oscsend localhost 9000 /zestbay/session/load s "live"
 
 **Good to know.** Messages are applied on ZestBay's UI timer (100 ms by default; Preferences › Timing, minimum 16 ms), and a parameter sent repeatedly within one tick only counts once, so a fast fader doesn't pile up. Parameter changes are saved like changes made in the UI. While a session switch is in progress other messages are ignored.
 
+### zbctl: command-line control
+
+`zbctl` controls a running ZestBay from a terminal or a script, the way `wpctl` does for PipeWire. It talks to ZestBay over a private socket (`$XDG_RUNTIME_DIR/zestbay/control.sock`, readable only by you), so it works without turning on OSC and nothing is reachable from the network. Every command goes through the same code as the GUI, so a link made with `zbctl` learns a rule just like one dragged on the canvas.
+
+```sh
+zbctl status                                   # session, rules, plugins, graph, CPU
+zbctl nodes                                    # every node, with volume (* = default node)
+zbctl node Speakers                            # one node with its ports and links
+zbctl links
+
+zbctl connect "Firefox" "Media Sink"           # node to node: channels paired in order
+zbctl connect "Firefox:output_FL" "Media Sink:playback_FL"
+zbctl disconnect "Firefox" "Media Sink"        # everything between them (or a link id, or one node)
+
+zbctl volume "Media Sink" 40%                  # also 0.4, +5%, -5%; --hw for the device's own volume
+zbctl mute Speakers                            # toggles; or: on / off
+zbctl default "Sink:Speakers"                  # where new streams go; --clear to unset
+
+zbctl plugins                                  # loaded plugins with their OSC keys
+zbctl plugins search compressor --format lv2   # the installed catalog
+zbctl plugin add "Zestins EQ"                  # by name or URI
+zbctl plugin bypass zestins_eq                 # enable, disable, toggle, bypass, unbypass, ui, show, remove
+zbctl param zestins_eq                         # list parameters
+zbctl param zestins_eq low_gain -6             # set: number, +n/-n, n%, min, max, default, on, off, toggle
+zbctl preset zestins_eq                        # list presets; give a name to load it, add --save to save
+
+zbctl rules                                    # list rules; on, off, toggle, exclusive [on|off], apply
+zbctl rule disable 3f2a                        # one rule by id (or the start of it); enable, toggle, remove
+zbctl sessions                                 # and: session switch|create|delete <name>
+zbctl vdev add "Comms Sink"                    # --source for a microphone, --channels N; vdev set, vdev remove
+
+zbctl show | hide | toggle                     # the window
+zbctl restart                                  # same session, options and window state; waits for it
+zbctl quit
+```
+
+- **Names:** a node can be given by id, name, its ZestBay key (`Sink:Speakers`) or a unique part of its name. When a virtual device's sink and its loopback share a name, `connect` picks the right side and other commands pick the device. A port is `Node:port`, using the port name, its channel (`FL`) or its id. A plugin is its name, its OSC key or its node id.
+- **Scripts:** `--json` prints the reply as JSON. Exit status is 0 on success, 1 when ZestBay refuses, 2 for a usage error and 3 when ZestBay isn't running.
+- **Several setups:** a ZestBay started with `--config-dir` gets its own socket; point `zbctl` at it with the same `--config-dir` (or `ZESTBAY_CONFIG_DIR`), or with `--socket`.
+- **One ZestBay at a time:** starting `zestbay` again while it runs shows the running window instead (unless `--hidden`), and `zestbay --session live` switches the running one to that session.
+- `zbctl completions bash|zsh|fish` prints a completion script; packages install them.
+
 ### Themes
 
 Two settings in **Preferences › Appearance** decide how ZestBay looks:
@@ -480,12 +524,14 @@ Press **?** or **F1** (or use the **?** button at the canvas's bottom-right, or 
 
 | Key | Action |
 |-----|--------|
-| Wheel | Zoom around the cursor |
+| Wheel | Zoom around the cursor, or pan when the Scroll switch is on Pan |
+| Ctrl+wheel | Do the other one: pan in Zoom mode, zoom in Pan mode |
+| Shift+wheel, tilt wheel, touchpad | Pan (touchpad scrolling pans in both modes; pinch zooms) |
 | Middle-drag | Pan |
-| Left-drag on empty canvas | Pan in Grab mode, draw a selection box in Select mode |
-| W | Switch between Grab and Select mode |
-| Space (hold) | Pan with a left-drag from anywhere, in either mode |
-| Shift (hold, on empty canvas) | Draw a selection box in Grab mode |
+| Left-drag on empty canvas | Pan, or draw a selection box when Drag on empty canvas is Select |
+| W | Switch Drag on empty canvas between Pan and Select |
+| Space (hold) | Pan by moving the mouse, from anywhere and in any mode, even while dragging a node or a wire |
+| Shift (hold, on empty canvas) | Drag does the other one: select instead of pan, or pan instead of select |
 | Home | Fit the graph to the view |
 | F | Frame the selected nodes (everything when nothing is selected) |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / zoom out / reset zoom |
@@ -741,6 +787,8 @@ Command-line options (`zestbay --help` lists them too; an unknown option prints 
 | `--list-plugin-paths` | Print the folders searched for each plugin format and exit |
 | `--completions <shell>` | Print a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell` |
 | `-- <Qt options>` | Everything after `--` is left for Qt, e.g. `zestbay -- -platform xcb` |
+
+While ZestBay runs, control it from the terminal with [`zbctl`](#zbctl-command-line-control). Starting `zestbay` a second time shows the running window instead of opening another copy.
 
 Options given on the command line apply to that run only and are never saved. `RUST_LOG=debug zestbay` also still works.
 

@@ -168,6 +168,9 @@ Item {
     property bool groupDragging: false
 
     property string wheelMode: "zoom"
+    property string dragAction: "pan"
+    onDragActionChanged: updateCursor()
+    readonly property var hostWindow: Window.window
     property bool grabPanning: false
     property bool grabMoved: false
     property bool hoverEmpty: false
@@ -176,7 +179,7 @@ Item {
     property bool shiftHeld: false
     property bool spacePanning: false
     property bool middlePanning: false
-    readonly property string overrideState: spaceHeld ? "pan" : (shiftHeld && dragNodeId < 0 && !groupDragging && connectFromPortId < 0 && !grabPanning) ? "select" : ""
+    readonly property string overrideState: spaceHeld ? "pan" : (shiftHeld && dragNodeId < 0 && !groupDragging && connectFromPortId < 0 && !grabPanning && !selectDragging) ? (dragAction === "select" ? "pan" : "select") : ""
     onOverrideStateChanged: updateCursor()
     onShiftHeldChanged: if (connectFromPortId >= 0) {
         refreshConnectAll();

@@ -234,6 +234,39 @@ pub fn options() -> RunOptions {
     OPTIONS.get().cloned().unwrap_or_default()
 }
 
+pub fn hand_over(cli: &Cli, socket: &std::path::Path) -> ! {
+    use zestbay_ctl::{Request, WindowAction, call};
+    let timeout = std::time::Duration::from_secs(5);
+    let mut code = 0;
+    if cli.session_path.is_some() {
+        eprintln!(
+            "zestbay: ZestBay is already running. A folder session can only be opened at startup; quit it first with: zbctl quit"
+        );
+        zestbay_core::exit_now(1);
+    }
+    if let Some(name) = &cli.session {
+        match call(socket, &Request::SessionSwitch { name: name.clone() }, timeout) {
+            Ok(reply) if reply.ok => println!("Switching the running ZestBay to session \"{name}\""),
+            Ok(reply) => {
+                eprintln!("zestbay: {}", reply.error.unwrap_or_default());
+                code = 1;
+            }
+            Err(e) => {
+                eprintln!("zestbay: {e}");
+                zestbay_core::exit_now(1);
+            }
+        }
+    }
+    if !cli.hidden {
+        let _ = call(socket, &Request::Window { action: WindowAction::Show }, timeout);
+    }
+    println!(
+        "ZestBay is already running{}. Use zbctl to control it.",
+        if cli.hidden { "" } else { "; showed its window" }
+    );
+    zestbay_core::exit_now(code);
+}
+
 pub fn print_completions(shell: clap_complete::Shell) {
     clap_complete::generate(shell, &mut Cli::command(), "zestbay", &mut std::io::stdout());
 }

@@ -88,6 +88,9 @@ rustPlatform.buildRustPackage {
     $out/bin/zestbay --completions bash | install -Dm644 /dev/stdin $out/share/bash-completion/completions/zestbay
     $out/bin/zestbay --completions zsh | install -Dm644 /dev/stdin $out/share/zsh/site-functions/_zestbay
     $out/bin/zestbay --completions fish | install -Dm644 /dev/stdin $out/share/fish/vendor_completions.d/zestbay.fish
+    $out/bin/zbctl completions bash | install -Dm644 /dev/stdin $out/share/bash-completion/completions/zbctl
+    $out/bin/zbctl completions zsh | install -Dm644 /dev/stdin $out/share/zsh/site-functions/_zbctl
+    $out/bin/zbctl completions fish | install -Dm644 /dev/stdin $out/share/fish/vendor_completions.d/zbctl.fish
 
     install -Dm644 images/logo/zestbay-launcher.svg $out/share/icons/hicolor/scalable/apps/zestbay.svg
     install -Dm644 images/zesticon.png $out/share/icons/hicolor/256x256/apps/zestbay.png

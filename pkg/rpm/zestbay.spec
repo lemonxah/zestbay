@@ -54,6 +54,10 @@ install -Dm644 zestbay.desktop %{buildroot}%{_datadir}/applications/zestbay.desk
 target/release/%{name} --completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/%{name}
 target/release/%{name} --completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
 target/release/%{name} --completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
+install -Dm755 target/release/zbctl %{buildroot}%{_bindir}/zbctl
+target/release/zbctl completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/zbctl
+target/release/zbctl completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_zbctl
+target/release/zbctl completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/zbctl.fish
 install -Dm644 images/logo/zestbay-launcher.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 install -Dm644 images/zesticon.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay.png
 install -Dm644 images/zesttray.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay-tray.png
@@ -68,6 +72,10 @@ install -Dm644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %{_datadir}/bash-completion/completions/%{name}
 %{_datadir}/zsh/site-functions/_%{name}
 %{_datadir}/fish/vendor_completions.d/%{name}.fish
+%{_bindir}/zbctl
+%{_datadir}/bash-completion/completions/zbctl
+%{_datadir}/zsh/site-functions/_zbctl
+%{_datadir}/fish/vendor_completions.d/zbctl.fish
 %{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 %{_datadir}/icons/hicolor/256x256/apps/zestbay.png
 %{_datadir}/icons/hicolor/256x256/apps/zestbay-tray.png

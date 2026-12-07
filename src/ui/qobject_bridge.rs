@@ -671,6 +671,9 @@ pub struct AppControllerRust {
     plugins_frozen: bool,
 
     osc: Option<crate::osc::OscServer>,
+    control: Option<crate::control::ControlServer>,
+    default_node_key: Option<String>,
+    window_shown: bool,
 
     session_swap: Option<SessionSwap>,
 }
@@ -749,12 +752,16 @@ impl Default for AppControllerRust {
             midi_learn_target: None,
             plugins_frozen: false,
             osc: None,
+            control: None,
+            default_node_key: None,
+            window_shown: true,
             session_swap: None,
         }
     }
 }
 
 mod config;
+mod control;
 mod events;
 mod graph_model;
 mod layout;

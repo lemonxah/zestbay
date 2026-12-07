@@ -29,6 +29,10 @@ install: build
     target/release/zestbay --completions bash | sudo install -Dm644 /dev/stdin /usr/share/bash-completion/completions/zestbay
     target/release/zestbay --completions zsh | sudo install -Dm644 /dev/stdin /usr/share/zsh/site-functions/_zestbay
     target/release/zestbay --completions fish | sudo install -Dm644 /dev/stdin /usr/share/fish/vendor_completions.d/zestbay.fish
+    sudo install -Dm755 target/release/zbctl /usr/bin/zbctl
+    target/release/zbctl completions bash | sudo install -Dm644 /dev/stdin /usr/share/bash-completion/completions/zbctl
+    target/release/zbctl completions zsh | sudo install -Dm644 /dev/stdin /usr/share/zsh/site-functions/_zbctl
+    target/release/zbctl completions fish | sudo install -Dm644 /dev/stdin /usr/share/fish/vendor_completions.d/zbctl.fish
     sudo install -Dm644 images/logo/zestbay-launcher.svg /usr/share/icons/hicolor/scalable/apps/zestbay.svg
     sudo install -Dm644 images/zesticon.png /usr/share/icons/hicolor/256x256/apps/zestbay.png
     sudo install -Dm644 images/zesttray.png /usr/share/icons/hicolor/256x256/apps/zestbay-tray.png
