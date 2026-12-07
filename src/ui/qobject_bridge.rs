@@ -793,6 +793,7 @@ mod layout;
 mod links;
 mod meters;
 mod midi;
+mod nsm;
 mod osc;
 mod parameters;
 mod patchbay_rules;

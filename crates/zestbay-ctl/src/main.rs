@@ -494,6 +494,10 @@ fn print_human(request: &Request, data: &Value) {
             if b(data, "readOnly") {
                 println!("Saving    off (--no-save)");
             }
+            let manager = s(data, "sessionManager");
+            if !manager.is_empty() {
+                println!("Managed   by {manager} as {}", s(data, "nsmClientId"));
+            }
             if b(data, "switchingSession") {
                 println!("Note      switching sessions");
             }

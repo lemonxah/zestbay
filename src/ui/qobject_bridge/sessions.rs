@@ -60,6 +60,9 @@ impl qobject::AppController {
     }
 
     pub(super) fn begin_session_swap(mut self: Pin<&mut Self>, name: &str) -> Result<(), String> {
+        if let Some(manager) = self.session_manager_name() {
+            return Err(format!("ZestBay was started by {manager}; switch sessions there."));
+        }
         if self.rust().session_swap.is_some() {
             return Err("A session switch is already in progress.".into());
         }

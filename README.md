@@ -359,6 +359,17 @@ A session is one complete setup: its plugins (with state, presets selection and 
 - **First run after updating:** your existing files are copied into the `default` session. The old files stay where they were.
 - **Over OSC:** `/zestbay/session/load "name"` switches session, `/zestbay/sessions` lists them (see below).
 
+### Session managers (RaySession, NSM, Agordejo)
+
+ZestBay works as a client of any session manager that speaks the [NSM protocol](https://new-session-manager.jackaudio.org/api/index.html): RaySession, New Session Manager (`nsmd` with `nsm-legacy-gui`) and Agordejo. The session manager starts ZestBay next to your other programs, such as guitarix, non-mixer-xt or a DAW, and saves, reopens and closes them all together.
+
+- **Add it:** in RaySession, *Add Executable* and type `zestbay`. In NSM or Agordejo, add a client with the executable `zestbay`. Nothing else to set up: ZestBay sees `NSM_URL` and joins in.
+- **Where it saves:** the session manager gives ZestBay its own folder inside the session (for example `<session>/ZestBay.nABCD/`), and ZestBay uses that folder as its session: plugins with their state, links, patchbay rules, subgraphs, virtual devices, MIDI mappings, volumes, layout and view. Your preferences, presets, themes and subgraph templates stay shared in `~/.config/zestbay/`.
+- **Saving:** saving in the session manager saves ZestBay too. Closing the session stops ZestBay straight away, as the protocol asks.
+- **The window:** ZestBay has an optional window. Show or hide it from ZestBay's entry in the session manager. It starts hidden the first time, and after that it reopens the way it was when the session was last saved. Closing the window only hides it.
+- **Sessions:** ZestBay's own session switcher is turned off while a session manager runs it, and so is `zbctl restart`. Switch sessions in the session manager; it restarts ZestBay with the other session's folder. `zbctl status` shows which session manager runs ZestBay.
+- **Run one ZestBay:** quit your usual ZestBay before you open a session that contains one. Two copies would both host plugins and enforce patchbay rules on the same graph.
+
 ### OSC Remote Control
 
 Control plugins from another program or device (TouchOSC, a script, `oscsend`, a stage controller) over UDP. Links are not controllable by design.
@@ -622,6 +633,7 @@ Everything is saved to `~/.config/zestbay/` as JSON. Settings and libraries sit 
 | `docked-meters.json` | Meters snapped onto a port, and to which side |
 | `default_node.txt` | The default node for unruled app streams |
 | `viewport.json` | Pan and zoom state |
+| `nsm.json` | Whether the window was shown, when a [session manager](#session-managers-raysession-nsm-agordejo) runs ZestBay |
 
 Subgraph and virtual device files from older versions are upgraded when ZestBay starts (the original is kept as `<file>.pre-upgrade`); a config file that can't be read is kept as `<file>.corrupt-<date>` and reported.
 

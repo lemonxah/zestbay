@@ -40,6 +40,7 @@ impl qobject::AppController {
         self.as_mut().poll_osc();
         self.as_mut().poll_control();
         self.as_mut().poll_shortcuts();
+        self.as_mut().poll_nsm();
         self.as_mut().poll_session_swap();
         if !self.rust().rules_loaded {
             self.as_mut().rust_mut().rules_loaded = true;

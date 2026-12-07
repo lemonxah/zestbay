@@ -4,6 +4,7 @@ mod control;
 mod restart;
 mod shortcuts;
 mod layout;
+mod nsm;
 mod osc;
 mod osd;
 mod patchbay;
@@ -86,16 +87,42 @@ fn main() {
         exit_now(0);
     }
 
-    let control_socket = zestbay_ctl::socket_path(Some(&session::root_dir()));
-    if zestbay_ctl::is_running(&control_socket) {
-        cli::hand_over(&cli, &control_socket);
+    let managed = match nsm::start() {
+        Ok(found) => found,
+        Err(e) => {
+            log::error!("{e}");
+            eprintln!("zestbay: {e}");
+            None
+        }
+    };
+
+    if managed.is_none() {
+        let control_socket = zestbay_ctl::socket_path(Some(&session::root_dir()));
+        if zestbay_ctl::is_running(&control_socket) {
+            cli::hand_over(&cli, &control_socket);
+        }
     }
 
     color_scheme::start();
 
-    if let Err(e) = session::init(cli.session_choice()) {
+    let choice = match managed {
+        Some(nsm) => {
+            if cli.session.is_some() || cli.session_path.is_some() {
+                log::warn!("Started by a session manager: ignoring --session and --session-path");
+            }
+            session::Choice::Path(nsm.path.clone())
+        }
+        None => cli.session_choice(),
+    };
+    if let Err(e) = session::init(choice) {
+        if let Some(nsm) = managed {
+            nsm.error("/nsm/client/open", nsm::ERR_CREATE_FAILED, &e);
+        }
         eprintln!("zestbay: {e}");
         exit_now(2);
+    }
+    if let Some(nsm) = managed {
+        nsm.reply("/nsm/client/open", &format!("ZestBay opened {}", nsm.path.display()));
     }
     session::adopt_stray_plugin_state();
 
@@ -109,7 +136,13 @@ fn main() {
     if cli.no_rules {
         log::warn!("--no-rules: patchbay rules are off for this run");
     }
-    cli::set_options(cli.options());
+    let mut options = cli.options();
+    if let Some(nsm) = managed {
+        let visible = nsm::gui_visible(&session::dir());
+        options.start_hidden = Some(!visible);
+        nsm.report_gui(visible);
+    }
+    cli::set_options(options);
 
     log::info!("Starting ZestBay");
 

@@ -9,15 +9,21 @@ impl qobject::AppController {
             log::info!("Window visible state updated to {}", visible);
             tray.refresh();
         }
+        if let Some(nsm) = crate::nsm::get() {
+            nsm.report_gui(visible);
+        }
     }
 
     pub fn start_hidden(self: Pin<&mut Self>) -> bool {
         let options = crate::cli::options();
+        if crate::nsm::active() {
+            return options.start_hidden.unwrap_or(true);
+        }
         !options.no_tray && options.start_hidden.unwrap_or(self.rust().prefs.start_minimized)
     }
 
     pub fn close_to_tray(self: Pin<&mut Self>) -> bool {
-        !crate::cli::options().no_tray && self.rust().prefs.close_to_tray
+        crate::nsm::active() || (!crate::cli::options().no_tray && self.rust().prefs.close_to_tray)
     }
 
     pub fn tray_available(self: Pin<&mut Self>) -> bool {

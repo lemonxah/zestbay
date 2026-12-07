@@ -918,6 +918,9 @@ impl qobject::AppController {
             }
             Request::Quit => Ok((json!({ "quitting": true }), false)),
             Request::Restart => {
+                if let Some(manager) = self.session_manager_name() {
+                    return Err(format!("ZestBay was started by {manager}; restart it from there."));
+                }
                 let name = crate::session::current_name();
                 crate::restart::spawn_replacement(
                     name.as_deref(),
@@ -973,6 +976,8 @@ impl qobject::AppController {
                 "readOnly": crate::session::read_only(),
                 "osc": self.rust().osc.is_some(),
                 "switchingSession": self.rust().session_swap.is_some(),
+                "sessionManager": self.session_manager_name(),
+                "nsmClientId": crate::nsm::get().map(|n| n.client_id.clone()),
             }),
             false,
         ))
