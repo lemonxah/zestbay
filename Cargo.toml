@@ -42,6 +42,8 @@ rtrb = "0.3"
 
 rosc = "0.10"
 alsa = "0.12"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+clap_complete = "4.6.12"
 
 [workspace]
 members = [".", "crates/ui-bridge", "crates/zestbay-core"]

@@ -146,7 +146,7 @@ pub fn classify_lv2_ports(
 }
 
 pub fn scan_plugins() -> Vec<Lv2PluginInfo> {
-    let world = World::with_load_all();
+    let world = crate::lv2::load_world();
     scan_plugins_with_world(&world)
 }
 

@@ -54,6 +54,7 @@ impl qobject::AppController {
             || self.rust().plugins_rescanning
             || self.rust().plugin_scan_rx.is_some()
         {
+            self.as_mut().rust_mut().rescan_pending = true;
             return;
         }
         match crate::plugin::scan::start() {

@@ -357,12 +357,87 @@ function calculateNodeHeight(graph, node) {
     return graph.nodeLayout(node).height;
 }
 
+function textWidth(graph, ctx, font, text) {
+    var key = font + "\u0001" + text;
+    var cached = graph.textWidthCache[key];
+    if (cached !== undefined)
+        return cached;
+    if (graph.textWidthCacheSize > 4000) {
+        graph.textWidthCache = {};
+        graph.textWidthCacheSize = 0;
+    }
+    ctx.font = font;
+    var w = ctx.measureText(text).width;
+    graph.textWidthCache[key] = w;
+    graph.textWidthCacheSize++;
+    return w;
+}
+
+function headerNeed(graph, ctx, node) {
+    var t = graph.theme;
+    var isMeter = graph.isMeterNode(node);
+    var tagFont = graph.fontSpec(500, t.sizeNodeTag, true);
+    var tag = function (text) {
+        return textWidth(graph, ctx, tagFont, text) + 8 + 6;
+    };
+    var need = 10 + t.nodeChip + 8 + 2;
+    need += textWidth(graph, ctx, graph.fontSpec(600, t.sizeNodeTitle, false), graph.nodeTitle(node));
+    need += 8 + 18 + 4;
+    if (node.layoutKey && !isMeter)
+        need += 16;
+    if (node.type === "Plugin" && node.pluginFormat && !isMeter)
+        need += tag(node.pluginFormat);
+    if (node.type === "Subgraph") {
+        var present = (node.memberCount || 0) - (node.missing || 0);
+        need += tag(node.missing > 0 ? present + "/" + node.memberCount : "" + (node.memberCount || 0));
+        if (node.asSink || node.asSource)
+            need += tag("DEV");
+    }
+    if (graph.defaultNodeKey !== "" && node.layoutKey === graph.defaultNodeKey)
+        need += textWidth(graph, ctx, tagFont, "default") + 17 + 6;
+    return need;
+}
+
+function portsNeed(graph, ctx, node) {
+    if (graph.isMeterNode(node))
+        return 0;
+    var lay = graph.nodeLayout(node);
+    var font = graph.fontSpec(400, graph.theme.sizeMono, true);
+    var widest = function (ports) {
+        var w = 0;
+        for (var i = 0; i < ports.length; i++)
+            w = Math.max(w, textWidth(graph, ctx, font, ports[i].name || ""));
+        return w;
+    };
+    var inW = widest(lay.inputs);
+    var outW = widest(lay.outputs);
+    var pad = 2 * graph.theme.nodePadX + 2;
+    if (lay.inputs.length > 0 && lay.outputs.length > 0)
+        return pad + 8 + 2 * Math.max(inW, outW);
+    return pad + Math.max(inW, outW);
+}
+
+function fittedNodeWidth(graph, ctx, node, base) {
+    var max = Math.max(base, graph.nodeMaxWidth);
+    if (!ctx || max <= base)
+        return base;
+    var need = Math.max(headerNeed(graph, ctx, node), portsNeed(graph, ctx, node));
+    return Math.min(max, Math.max(base, Math.ceil(need)));
+}
+
 function calculateNodeWidths(graph) {
+    var canvas = graph.elements.canvas;
+    var ctx = canvas && canvas.available ? canvas.getContext("2d") : null;
+    if (ctx)
+        ctx.save();
     var newWidths = {};
     for (var ni = 0; ni < graph.nodes.length; ni++) {
         var node = graph.nodes[ni];
-        newWidths[node.id] = node.type === "Plugin" || node.type === "Subgraph" ? graph.theme.nodeWidthPlugin : graph.theme.nodeWidth;
+        var base = node.type === "Plugin" || node.type === "Subgraph" ? graph.theme.nodeWidthPlugin : graph.theme.nodeWidth;
+        newWidths[node.id] = fittedNodeWidth(graph, ctx, node, base);
     }
+    if (ctx)
+        ctx.restore();
     graph.nodeWidths = newWidths;
 }
 

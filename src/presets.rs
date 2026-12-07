@@ -6,9 +6,7 @@ use crate::lv2::state::StateEntry;
 
 fn preset_files_dir(plugin_uri: &str, name: &str) -> PathBuf {
     let encoded: String = name.bytes().map(|b| format!("{b:02x}")).collect();
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("~/.config"))
-        .join("zestbay")
+    crate::session::root_dir()
         .join("preset-files")
         .join(crate::lv2::state::sanitize_uri(plugin_uri))
         .join(encoded)

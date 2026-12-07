@@ -51,6 +51,9 @@ install -Dm755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
 install -Dm755 target/release/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge
 install -Dm755 target/release/zestbay-plugin-host %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
 install -Dm644 zestbay.desktop %{buildroot}%{_datadir}/applications/zestbay.desktop
+target/release/%{name} --completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/%{name}
+target/release/%{name} --completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
+target/release/%{name} --completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
 install -Dm644 images/logo/zestbay-launcher.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 install -Dm644 images/zesticon.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay.png
 install -Dm644 images/zesttray.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay-tray.png
@@ -62,6 +65,9 @@ install -Dm644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %{_prefix}/lib/%{name}/zestbay-ui-bridge
 %{_prefix}/lib/%{name}/zestbay-plugin-host
 %{_datadir}/applications/zestbay.desktop
+%{_datadir}/bash-completion/completions/%{name}
+%{_datadir}/zsh/site-functions/_%{name}
+%{_datadir}/fish/vendor_completions.d/%{name}.fish
 %{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 %{_datadir}/icons/hicolor/256x256/apps/zestbay.png
 %{_datadir}/icons/hicolor/256x256/apps/zestbay-tray.png

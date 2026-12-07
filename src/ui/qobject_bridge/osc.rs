@@ -5,7 +5,11 @@ impl qobject::AppController {
         self.as_mut().rust_mut().osc = None;
         let (enabled, port, all) = {
             let p = &self.rust().prefs;
-            (p.osc_enabled, p.osc_port, p.osc_listen_all)
+            match crate::cli::options().osc {
+                crate::cli::OscOverride::None => (p.osc_enabled, p.osc_port, p.osc_listen_all),
+                crate::cli::OscOverride::Off => (false, p.osc_port, p.osc_listen_all),
+                crate::cli::OscOverride::Port(port) => (true, port, p.osc_listen_all),
+            }
         };
         if !enabled {
             return;

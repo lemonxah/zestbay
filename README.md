@@ -328,7 +328,9 @@ A session is one complete setup: its plugins (with state, presets selection and 
 
   ```sh
   zestbay --session studio                 # ~/.config/zestbay/sessions/studio/, created if missing
-  zestbay --session_path /path/to/folder   # use any folder as the session
+  zestbay --profile studio                 # the same
+  zestbay --session-path /path/to/folder   # use any folder as the session
+  zestbay --list-sessions                  # print the saved sessions
   ```
 
   Without either, ZestBay opens the one you last switched to (remembered in `current_session`), otherwise `default`.
@@ -466,7 +468,7 @@ A file doesn't need ZestBay's names. If it defines a pywal-style set (`--backgro
   Run matugen once, pick "matugen" as the palette, and every later run restyles ZestBay while it is open.
 
 ### System Tray
-- Start minimized (background service mode) and close to tray
+- Start minimized (background service mode) and close to tray; `zestbay --hidden` (or `--daemon`) starts hidden for one run, `--show` forces the window open, `--no-tray` runs without a tray icon
 - Left-click the tray icon to show or hide the window
 - Tray menu: Show/Hide ZestBay, Plugin UIs (open any plugin's UI), Add plugin…, Patchbay rules…, Rules enabled and Exclusive mode toggles, Preferences…, Quit
 
@@ -717,15 +719,30 @@ Or from the project root (for development, so the tray icon theme path resolves)
 cargo run --release
 ```
 
-Command-line options:
+Command-line options (`zestbay --help` lists them too; an unknown option prints an error and the usage):
 
 | Option | Effect |
 |--------|--------|
+| `--session <name>`, `--profile <name>` | Open the named [session](#sessions) for this run (created if it doesn't exist) |
+| `--session-path <folder>` | Use a folder as the session for this run (`--session_path` and `--option=value` also work) |
+| `--config-dir <folder>` | Use another configuration folder instead of `~/.config/zestbay` (also `ZESTBAY_CONFIG_DIR`) |
+| `--no-save`, `--read-only` | Run without saving settings, sessions, rules or layout changes |
 | `--safe-mode` | Start without restoring saved plugins (they stay in `plugins.json`) |
-| `--session <name>` | Open the named [session](#sessions) for this run (created if it doesn't exist) |
-| `--session_path <folder>` | Use a folder as the session for this run (`--session-path` and `--option=value` also work) |
+| `--no-rules` | Start with the patchbay rules turned off for this run |
+| `--hidden`, `--daemon` | Start with the window hidden in the tray |
+| `--show` | Show the window at startup even if *Start minimized to tray* is on |
+| `--no-tray` | No tray icon; closing the window quits |
+| `--osc-port <port>` / `--no-osc` | Turn [OSC](#osc-remote-control) on at this port, or off, for this run |
+| `--log-level <level>` | `off`, `error`, `warn`, `info`, `debug`, `trace`, or a `RUST_LOG`-style filter such as `zestbay=debug` |
+| `-v` / `-q` | Log more (`-v` debug, `-vv` trace) or less (`-q` warn, `-qq` error, `-qqq` off) |
+| `--lv2-path`, `--clap-path`, `--vst3-path`, `--vst2-path`, `--ladspa-path <folder>` | Extra [plugin folder](#plugin-folders) for this run; repeat it or give `a:b:c` |
+| `--no-standard-plugin-paths` | Don't search the standard plugin folders for this run |
+| `--list-sessions` | Print the saved sessions (`*` marks the one that opens by default) and exit |
+| `--list-plugin-paths` | Print the folders searched for each plugin format and exit |
+| `--completions <shell>` | Print a completion script for `bash`, `zsh`, `fish`, `elvish` or `powershell` |
+| `-- <Qt options>` | Everything after `--` is left for Qt, e.g. `zestbay -- -platform xcb` |
 
-`RUST_LOG=debug zestbay` shows detailed logs.
+Options given on the command line apply to that run only and are never saved. `RUST_LOG=debug zestbay` also still works.
 
 ## Installing plugins
 
@@ -773,9 +790,25 @@ ZestBay sees every plugin installed on your system.
 | VST3 | `~/.vst3/` | `/usr/lib/vst3/`, `/usr/local/lib/vst3/`, `/usr/lib64/vst3/` |
 | CLAP | `~/.clap/` | `/usr/lib/clap/`, `/usr/local/lib/clap/`, `/usr/lib64/clap/` |
 
-Other folders can be added with `LADSPA_PATH` (LADSPA) / `VST_PATH` (VST2) / `VST3_PATH` / `CLAP_PATH` (colon-separated,
-searched first). `LV2_PATH` *replaces* the LV2 search path, so include the
-defaults you still want:
+**Your own folders** (for example one folder of plugins per DAW): open
+**Preferences › Plugin folders** and add them per format with **Browse…** or
+by typing the path. Each format also has a switch for its standard folders, so
+ZestBay can search only the folders you list. Changes rescan the plugin list
+right away and are kept in `preferences.json`.
+
+For one run, add folders from the command line instead (they are not saved):
+
+```sh
+zestbay --clap-path ~/audio/bitwig/clap --vst3-path ~/audio/reaper/vst3:/opt/vst3
+zestbay --lv2-path ~/my-lv2 --no-standard-plugin-paths   # only this folder
+zestbay --list-plugin-paths                              # show what is searched
+```
+
+The usual environment variables also work: `LADSPA_PATH` (LADSPA),
+`VST_PATH` (VST2), `VST3_PATH`, `CLAP_PATH` (colon-separated). Folders are
+searched in this order: command line, Preferences, environment variable, then
+the standard folders. `LV2_PATH` *replaces* the standard LV2 folders, so
+include the defaults you still want:
 
 ```sh
 LV2_PATH="$HOME/.lv2:/usr/lib/lv2:/opt/my-plugins/lv2" zestbay

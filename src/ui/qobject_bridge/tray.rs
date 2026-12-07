@@ -10,6 +10,23 @@ impl qobject::AppController {
         }
     }
 
+    pub fn start_hidden(self: Pin<&mut Self>) -> bool {
+        let options = crate::cli::options();
+        !options.no_tray && options.start_hidden.unwrap_or(self.rust().prefs.start_minimized)
+    }
+
+    pub fn close_to_tray(self: Pin<&mut Self>) -> bool {
+        !crate::cli::options().no_tray && self.rust().prefs.close_to_tray
+    }
+
+    pub fn tray_available(self: Pin<&mut Self>) -> bool {
+        !crate::cli::options().no_tray
+    }
+
+    pub fn read_only(self: Pin<&mut Self>) -> bool {
+        crate::session::read_only()
+    }
+
     pub(super) fn sync_tray_flags(self: Pin<&mut Self>) {
         if let Some(ref tray) = self.rust().tray_state {
             use std::sync::atomic::Ordering;

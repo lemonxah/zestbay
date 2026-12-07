@@ -103,9 +103,12 @@ QtObject {
         { id: 10, name: "Pianoteq 9", type: "Plugin", layoutKey: "LV2:Pianoteq 9", pluginFormat: "LV2", pluginHasUi: true, ready: true },
         { id: 12, name: "Firefox", type: "StreamOutput", layoutKey: "StreamOut:Firefox", ready: true, volume: 0.85, muted: false, mediaName: "Lofi Radio - YouTube" },
         { id: 13, name: "Spotify", type: "StreamOutput", layoutKey: "StreamOut:Spotify", ready: true, volume: 0.7, muted: false },
-        { id: 20, name: "Daw Sink", type: "Sink", isVirtual: true, layoutKey: "Sink:Daw Sink", ready: true, volume: 1.0, muted: false },
-        { id: 21, name: "Media Sink", type: "Sink", isVirtual: true, layoutKey: "Sink:Media Sink", ready: true, volume: 0.8, muted: false },
-        { id: 22, name: "Comms Sink", type: "Sink", isVirtual: true, vdevId: "vd-1", layoutKey: "Sink:Comms Sink", ready: true, volume: 0.9, muted: false },
+        { id: 20, name: "Daw Sink", type: "Sink", isVirtual: true, layoutKey: "Sink:Daw Sink", ready: true, volume: 1.0, muted: false, outNodeId: 70 },
+        { id: 21, name: "Media Sink", type: "Sink", isVirtual: true, layoutKey: "Sink:Media Sink", ready: true, volume: 0.8, muted: false, outNodeId: 71 },
+        { id: 22, name: "Comms Sink", type: "Sink", isVirtual: true, vdevId: "vd-1", layoutKey: "Sink:Comms Sink", ready: true, volume: 0.9, muted: false, outNodeId: 72 },
+        { id: 70, name: "Daw Sink", type: "StreamOutput", isVirtual: true, layoutKey: "StreamOut:Daw Sink", ready: true, volume: 0.75, muted: false },
+        { id: 71, name: "Media Sink", type: "StreamOutput", isVirtual: true, layoutKey: "StreamOut:Media Sink", ready: true, volume: 1.0, muted: false },
+        { id: 72, name: "Comms Sink", type: "StreamOutput", isVirtual: true, vdevId: "vd-1", layoutKey: "StreamOut:Comms Sink", ready: true, volume: 0.82, muted: false },
         { id: 30, name: "LSP Mixer x4 Stereo", type: "Plugin", layoutKey: "LV2:LSP Mixer", pluginFormat: "LV2", pluginHasUi: true, ready: true },
         { id: 40, name: "Speakers", type: "Sink", layoutKey: "Sink:Speakers", ready: true, volume: 0.6, muted: false, deviceId: 900, hwVolume: 0.74, hwDb: -12.0, hwMuted: false },
         { id: 41, name: "Headphones", type: "Sink", layoutKey: "Sink:Headphones", ready: true, volume: 0.72, muted: false, deviceId: 901, hwVolume: 0.68, hwDb: -24.0, hwMuted: false },
@@ -270,7 +273,7 @@ QtObject {
     function get_viewport_json() { return JSON.stringify({ panX: 16, panY: 8, zoom: 1 }) }
     function get_layout_json() { return JSON.stringify(layout) }
     function get_default_node() { return "Sink:Speakers" }
-    function get_hidden_json() { return JSON.stringify(["LADSPA:Daw Sink in meter", "LADSPA:Microphone out meter"]) }
+    function get_hidden_json() { return JSON.stringify(["LADSPA:Daw Sink in meter", "LADSPA:Microphone out meter", "StreamOut:Daw Sink", "StreamOut:Media Sink", "StreamOut:Comms Sink"]) }
     function get_docked_meters_json() {
         return JSON.stringify({ "LADSPA:Daw Sink in meter": "dest", "LADSPA:Microphone out meter": "source" })
     }
@@ -369,6 +372,28 @@ QtObject {
     function delete_session(n) { return "" }
     function backup_rules() {}
     function set_window_visible(v) {}
+    function start_hidden() { return false }
+    function close_to_tray() { return false }
+    function tray_available() { return true }
+    function read_only() { return false }
+    function get_plugin_paths_json() {
+        const fmt = (key, label, env, std, extra) => ({
+            key: key, label: label, env_var: env, standard: true, standard_overridden: false,
+            standard_dirs: std.map(p => ({ path: p, exists: p.indexOf("/usr/lib/") === 0 || p.indexOf("/home/user/.") === 0 })),
+            env_dirs: [], cli_dirs: [],
+            extra: extra.map(p => ({ path: p, exists: true }))
+        });
+        return JSON.stringify([
+            fmt("lv2", "LV2", "LV2_PATH", ["/home/user/.lv2", "/usr/local/lib/lv2", "/usr/lib/lv2"], []),
+            fmt("clap", "CLAP", "CLAP_PATH", ["/home/user/.clap", "/usr/lib/clap"], ["/home/user/audio/bitwig/clap"]),
+            fmt("vst3", "VST3", "VST3_PATH", ["/home/user/.vst3", "/usr/lib/vst3"], ["/home/user/audio/reaper/vst3", "/opt/yabridge/vst3"]),
+            fmt("vst2", "VST2", "VST_PATH", ["/home/user/.vst", "/usr/lib/vst"], []),
+            fmt("ladspa", "LADSPA", "LADSPA_PATH", ["/home/user/.ladspa", "/usr/lib/ladspa"], [])
+        ])
+    }
+    function add_plugin_path(f, p) { return "" }
+    function remove_plugin_path(f, p) {}
+    function set_plugin_standard_paths(f, e) {}
     function set_default_node(k) {}
 }
 

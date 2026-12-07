@@ -254,7 +254,14 @@ Item {
     property var activeSnapLines: []
 
     readonly property real minNodeWidth: Theme.nodeWidth
-    readonly property real maxNodeWidth: Theme.nodeWidthPlugin
+    property int nodeMaxWidth: 320
+    onNodeMaxWidthChanged: {
+        widthsDirty = true;
+        applyDensity();
+        canvas.requestPaint();
+    }
+    property var textWidthCache: ({})
+    property int textWidthCacheSize: 0
     readonly property real portRadius: Theme.nodePin / 2
     property var nodeWidths: ({})
 
@@ -335,6 +342,8 @@ Item {
     Connections {
         target: Theme
         function onColorsChanged() {
+            textWidthCache = {};
+            textWidthCacheSize = 0;
             widthsDirty = true;
             canvas.requestPaint();
         }

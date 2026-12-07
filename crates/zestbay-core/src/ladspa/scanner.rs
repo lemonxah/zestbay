@@ -4,14 +4,6 @@ use crate::plugin::types::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-const SEARCH_DIRS: &[&str] = &[
-    "~/.ladspa",
-    "/usr/lib/ladspa",
-    "/usr/local/lib/ladspa",
-    "/usr/lib64/ladspa",
-    "/usr/local/lib64/ladspa",
-];
-
 const SCAN_RATE: f64 = 48000.0;
 
 static CACHE: ScanCache = ScanCache::new();
@@ -24,7 +16,7 @@ pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
 }
 
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
-    let dirs = crate::plugin::paths::search_dirs("LADSPA_PATH", SEARCH_DIRS, "LADSPA");
+    let dirs = crate::plugin::paths::search_dirs(crate::plugin::paths::Format::Ladspa);
     crate::plugin::scan::discover(&dirs, "so", true)
 }
 

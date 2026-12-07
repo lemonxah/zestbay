@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 ZbWindow {
     id: prefsWindow
@@ -20,6 +21,7 @@ ZbWindow {
     signal gridSizeChanged(int px)
     signal nodeSpacingChanged(int px)
     signal cardRowChanged(int px)
+    signal nodeMaxWidthChanged(int px)
     signal wireStyleChanged(string style)
     signal gradientWiresChanged(bool enabled)
 
@@ -41,6 +43,10 @@ ZbWindow {
     }
 
     property var prefs: ({})
+    property var pluginPaths: []
+    property var pluginPathErrors: ({})
+    property string folderPickFormat: ""
+    readonly property bool readOnly: controller.read_only()
     property var sessionInfo: ({ current: "", path: "", sessions: [] })
     property string sessionError: ""
     property string sessionToDelete: ""
@@ -109,6 +115,42 @@ ZbWindow {
         }
     }
 
+    function loadPluginPaths() {
+        try {
+            pluginPaths = JSON.parse(controller.get_plugin_paths_json());
+        } catch (e) {
+            pluginPaths = [];
+        }
+    }
+
+    function setPluginPathError(format, message) {
+        const errors = Object.assign({}, pluginPathErrors);
+        errors[format] = message;
+        pluginPathErrors = errors;
+    }
+
+    function addPluginPath(format, path) {
+        const err = controller.add_plugin_path(format, path);
+        setPluginPathError(format, err);
+        loadPluginPaths();
+        return err === "";
+    }
+
+    function removePluginPath(format, path) {
+        controller.remove_plugin_path(format, path);
+        setPluginPathError(format, "");
+        loadPluginPaths();
+    }
+
+    function setStandardPluginPaths(format, enabled) {
+        controller.set_plugin_standard_paths(format, enabled);
+        loadPluginPaths();
+    }
+
+    function dirLines(dirs) {
+        return dirs.map(d => d.exists ? d.path : d.path + "  (missing)").join("\n");
+    }
+
     function loadSessions() {
         try {
             sessionInfo = JSON.parse(controller.get_sessions_json());
@@ -121,6 +163,8 @@ ZbWindow {
         themesFolder = controller.themes_folder();
         loadPrefs();
         loadSessions();
+        loadPluginPaths();
+        pluginPathErrors = {};
         sessionError = "";
         searchField.text = "";
         prefsWindow.visible = true;
@@ -154,6 +198,9 @@ ZbWindow {
         if (key === "card_row_px") {
             cardRowChanged(value);
         }
+        if (key === "node_max_width_px") {
+            nodeMaxWidthChanged(value);
+        }
         if (key === "gradient_wires") {
             gradientWiresChanged(value);
         }
@@ -172,12 +219,15 @@ ZbWindow {
     function resetToDefaults() {
         controller.reset_preferences();
         loadPrefs();
+        loadPluginPaths();
+        pluginPathErrors = {};
         pollIntervalChanged(pref("poll_interval_ms", 100));
         snapGapChanged(pref("snap_gap_px", 10));
         snapToGridChanged(pref("snap_to_grid", true));
         gridSizeChanged(pref("grid_size_px", 24));
         nodeSpacingChanged(pref("node_spacing_px", 20));
         cardRowChanged(pref("card_row_px", 22));
+        nodeMaxWidthChanged(pref("node_max_width_px", 320));
         wireStyleChanged(pref("wire_style", "bezier"));
         gradientWiresChanged(pref("gradient_wires", false));
         Theme.palette = "zest";
@@ -191,6 +241,12 @@ ZbWindow {
     function formatNumber(n) {
         const s = String(n);
         return s.length > 4 ? s.replace(/\B(?=(\d{3})+(?!\d))/g, " ") : s;
+    }
+
+    FolderDialog {
+        id: pluginFolderDialog
+        title: "Choose a plugin folder"
+        onAccepted: prefsWindow.addPluginPath(prefsWindow.folderPickFormat, String(selectedFolder))
     }
 
     Shortcut {
@@ -730,6 +786,190 @@ ZbWindow {
                     }
 
                     SettingsSection {
+                        label: "Plugin folders"
+                        hint: "LV2, CLAP, VST3, VST2 and LADSPA search paths. Changes rescan right away."
+                        filterRows: false
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.grid * 4
+                            Layout.rightMargin: Theme.grid * 4
+                            Layout.topMargin: Theme.grid * 3
+                            Layout.bottomMargin: Theme.grid * 3
+                            wrapMode: Text.WordWrap
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.sizeCaption
+                            color: Theme.textMuted
+                            text: controller.plugins_rescanning
+                                ? "Rescanning plugins\u2026 " + Math.floor(controller.plugin_rescan_progress * 100) + "%"
+                                : "Folders are searched in this order: command line, your folders, the format's environment variable, then the standard locations. Subfolders are included."
+                        }
+
+                        Repeater {
+                            model: prefsWindow.pluginPaths
+                            delegate: ColumnLayout {
+                                id: formatBlock
+                                required property var modelData
+                                readonly property string formatKey: modelData.key
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                ZbDivider { Layout.fillWidth: true }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.topMargin: Theme.grid * 3
+                                    Layout.bottomMargin: Theme.grid * 2
+                                    spacing: Theme.grid * 4
+
+                                    RowText {
+                                        Layout.fillWidth: true
+                                        title: formatBlock.modelData.label
+                                        description: formatBlock.modelData.standard_overridden
+                                            ? "Standard locations are off for this run (--no-standard-plugin-paths)."
+                                            : formatBlock.modelData.env_replaces_standard
+                                            ? "$" + formatBlock.modelData.env_var + " is set, so it is searched instead of the standard locations."
+                                            : "Also search the standard " + formatBlock.modelData.label + " locations."
+                                    }
+                                    ZbSwitch {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        checked: formatBlock.modelData.standard
+                                        onToggled: {
+                                            prefsWindow.setStandardPluginPaths(formatBlock.formatKey, checked);
+                                            checked = Qt.binding(() => formatBlock.modelData.standard);
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.bottomMargin: Theme.grid * 2
+                                    visible: formatBlock.modelData.standard && !formatBlock.modelData.standard_overridden && !formatBlock.modelData.env_replaces_standard
+                                    wrapMode: Text.WrapAnywhere
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.sizeCaption
+                                    color: Theme.textMuted
+                                    text: prefsWindow.dirLines(formatBlock.modelData.standard_dirs)
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.bottomMargin: Theme.grid * 2
+                                    visible: formatBlock.modelData.env_dirs.length > 0
+                                    wrapMode: Text.WrapAnywhere
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.sizeCaption
+                                    color: Theme.textMuted
+                                    text: "From $" + formatBlock.modelData.env_var + ":\n" + prefsWindow.dirLines(formatBlock.modelData.env_dirs)
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.bottomMargin: Theme.grid * 2
+                                    visible: formatBlock.modelData.cli_dirs.length > 0
+                                    wrapMode: Text.WrapAnywhere
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.sizeCaption
+                                    color: Theme.textMuted
+                                    text: "From the command line (this run only):\n" + prefsWindow.dirLines(formatBlock.modelData.cli_dirs)
+                                }
+
+                                Repeater {
+                                    model: formatBlock.modelData.extra
+                                    delegate: RowLayout {
+                                        id: extraRow
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: Theme.grid * 4
+                                        Layout.rightMargin: Theme.grid * 4
+                                        Layout.bottomMargin: Theme.grid
+                                        spacing: Theme.grid * 3
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: extraRow.modelData.path
+                                            elide: Text.ElideMiddle
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: Theme.sizeCaption
+                                            color: Theme.textPrimary
+                                        }
+                                        Text {
+                                            visible: !extraRow.modelData.exists
+                                            text: "missing"
+                                            font.family: Theme.fontSans
+                                            font.pixelSize: Theme.sizeCaption
+                                            color: Theme.textDestructive
+                                        }
+                                        ZbButton {
+                                            id: removePathButton
+                                            iconName: "trash"
+                                            iconSize: 14
+                                            destructive: true
+                                            onClicked: prefsWindow.removePluginPath(formatBlock.formatKey, extraRow.modelData.path)
+                                            ZbTooltip {
+                                                visible: removePathButton.hovered
+                                                text: "Remove folder"
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.topMargin: Theme.grid
+                                    Layout.bottomMargin: Theme.grid * 3
+                                    spacing: Theme.grid * 3
+                                    ZbTextField {
+                                        id: newPathField
+                                        Layout.fillWidth: true
+                                        placeholderText: "Add a folder, e.g. ~/plugins/" + formatBlock.formatKey
+                                        onAccepted: addPathButton.clicked()
+                                    }
+                                    ZbButton {
+                                        text: "Browse\u2026"
+                                        onClicked: {
+                                            prefsWindow.folderPickFormat = formatBlock.formatKey;
+                                            pluginFolderDialog.open();
+                                        }
+                                    }
+                                    ZbButton {
+                                        id: addPathButton
+                                        text: "Add"
+                                        enabled: newPathField.text.trim().length > 0
+                                        onClicked: {
+                                            if (prefsWindow.addPluginPath(formatBlock.formatKey, newPathField.text))
+                                                newPathField.text = "";
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    readonly property string message: prefsWindow.pluginPathErrors[formatBlock.formatKey] || ""
+                                    visible: message !== ""
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Theme.grid * 4
+                                    Layout.rightMargin: Theme.grid * 4
+                                    Layout.bottomMargin: Theme.grid * 3
+                                    wrapMode: Text.Wrap
+                                    text: message
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: Theme.sizeCaption
+                                    color: Theme.textDestructive
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSection {
                         label: "Remote control (OSC)"
                         hint: "Control plugins over UDP. Links can't be controlled."
 
@@ -1000,6 +1240,17 @@ ZbWindow {
                             fallback: false
                         }
                         ZbDivider { Layout.fillWidth: true }
+                        SliderRow {
+                            title: "Maximum node width"
+                            description: "Nodes widen to fit their names and port names, up to this width (at 100 % zoom). Names that still don't fit end in \u2026 and show in full when you hover the title. At the lowest setting nodes keep a fixed width."
+                            key: "node_max_width_px"
+                            from: 184
+                            to: 640
+                            stepSize: 8
+                            fallback: 320
+                            unit: "px"
+                        }
+                        ZbDivider { Layout.fillWidth: true }
                         ToggleRow {
                             title: "Snap to grid"
                             description: "Keep every node on the grid when dragging, placing and running Auto layout."
@@ -1141,7 +1392,7 @@ ZbWindow {
             }
             Item { Layout.fillWidth: true }
             Text {
-                text: "Changes apply immediately."
+                text: prefsWindow.readOnly ? "Started with --no-save: changes apply but won't be saved." : "Changes apply immediately."
                 font.family: Theme.fontSans
                 font.pixelSize: Theme.sizeCaption
                 color: Theme.textMuted

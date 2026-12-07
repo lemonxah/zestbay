@@ -5,19 +5,6 @@ use crate::plugin::types::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-const SEARCH_DIRS: &[&str] = &[
-    "~/.vst",
-    "~/.vst2",
-    "/usr/lib/vst",
-    "/usr/local/lib/vst",
-    "/usr/lib64/vst",
-    "/usr/local/lib64/vst",
-    "/usr/lib/vst2",
-    "/usr/local/lib/vst2",
-    "/usr/lib64/vst2",
-    "/usr/local/lib64/vst2",
-];
-
 static CACHE: ScanCache = ScanCache::new();
 
 pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
@@ -25,7 +12,7 @@ pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
 }
 
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
-    let dirs = crate::plugin::paths::search_dirs("VST_PATH", SEARCH_DIRS, "VST2");
+    let dirs = crate::plugin::paths::search_dirs(crate::plugin::paths::Format::Vst2);
     crate::plugin::scan::discover(&dirs, "so", true)
 }
 

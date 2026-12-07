@@ -16,6 +16,18 @@ mod tests;
 
 pub use types::*;
 
+const LILV_OPTION_LV2_PATH: &str = "http://drobilla.net/ns/lilv#lv2-path";
+
+pub fn load_world() -> lilv::World {
+    let world = lilv::World::new();
+    if crate::plugin::paths::is_customized(crate::plugin::paths::Format::Lv2) {
+        let path = crate::plugin::paths::joined(crate::plugin::paths::Format::Lv2);
+        world.set_option(LILV_OPTION_LV2_PATH, &world.new_string(&path));
+    }
+    world.load_all();
+    world
+}
+
 thread_local! {
     static THREAD_WORLD: std::cell::RefCell<Option<std::rc::Rc<lilv::World>>> =
         const { std::cell::RefCell::new(None) };
@@ -42,13 +54,13 @@ pub fn use_bundle_world(bundle_uri: &str) {
 pub fn thread_world() -> std::rc::Rc<lilv::World> {
     THREAD_WORLD.with(|w| {
         w.borrow_mut()
-            .get_or_insert_with(|| std::rc::Rc::new(lilv::World::with_load_all()))
+            .get_or_insert_with(|| std::rc::Rc::new(load_world()))
             .clone()
     })
 }
 
 pub fn reload_thread_world() -> std::rc::Rc<lilv::World> {
-    let world = std::rc::Rc::new(lilv::World::with_load_all());
+    let world = std::rc::Rc::new(load_world());
     THREAD_WORLD.with(|w| *w.borrow_mut() = Some(world.clone()));
     PARTIAL_WORLD.with(|p| p.set(false));
     world

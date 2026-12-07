@@ -23,6 +23,7 @@ impl qobject::AppController {
             prefs.pw_tick_interval_ms,
             prefs.pw_operation_cooldown_ms,
         );
+        crate::plugin::paths::set_config(prefs.plugin_paths.clone());
         self.as_mut().rust_mut().prefs = prefs;
         self.as_mut().restart_osc();
 
@@ -60,17 +61,24 @@ impl qobject::AppController {
         self.as_mut().rust_mut().cmd_tx = Some(cmd_tx);
         self.as_mut().rust_mut().patchbay = Some(patchbay);
         self.as_mut().rust_mut().plugin_manager = Some(plugin_manager);
+        if crate::cli::options().no_rules {
+            self.as_mut().toggle_patchbay(false);
+        }
 
         self.as_mut().begin_session_restore();
 
-        let tray_state = crate::tray::spawn_tray();
-        if self.rust().prefs.start_minimized {
-            tray_state
-                .window_visible
-                .store(false, std::sync::atomic::Ordering::Release);
+        if crate::cli::options().no_tray {
+            log::info!("--no-tray: not showing a tray icon");
+        } else {
+            let tray_state = crate::tray::spawn_tray();
+            if self.as_mut().start_hidden() {
+                tray_state
+                    .window_visible
+                    .store(false, std::sync::atomic::Ordering::Release);
+            }
+            self.as_mut().rust_mut().tray_state = Some(tray_state);
+            self.as_mut().sync_tray_flags();
         }
-        self.as_mut().rust_mut().tray_state = Some(tray_state);
-        self.as_mut().sync_tray_flags();
 
         self.as_mut().finish_plugin_startup();
 
@@ -310,6 +318,9 @@ impl qobject::AppController {
                     self.as_mut().set_plugin_rescan_progress(1.0);
                     self.as_mut().set_plugins_rescanning(false);
                     self.as_mut().end_plugin_discovery();
+                    if std::mem::take(&mut self.as_mut().rust_mut().rescan_pending) {
+                        self.as_mut().rescan_plugins();
+                    }
                     return;
                 }
                 Err(TryRecvError::Empty) => return,

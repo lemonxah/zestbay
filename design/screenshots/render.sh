@@ -46,6 +46,7 @@ shot dark  main-sessions sessions         "$DARK"
 shot dark  main-portmenu port-menu        "$DARK"
 [ -f "$OUT/sessions.png" ] && magick "$OUT/sessions.png" -crop 1180x430+0+0 +repage "$OUT/sessions-crop.png"
 [ -f "$OUT/port-menu.png" ] && magick "$OUT/port-menu.png" -crop 700x640+1700+300 +repage "$OUT/port-menu-crop.png"
+shot dark  main-mixer     mixer            "$DARK" 48
 shot dark  main-metermenu  meter-menu     "$DARK"
 shot dark  main-nodemeters node-meters    "$DARK"
 [ -f "$OUT/main-dark.png" ] && magick "$OUT/main-dark.png" -crop 1500x1150+110+195 +repage "$OUT/meters-crop.png"

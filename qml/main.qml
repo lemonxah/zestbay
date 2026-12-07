@@ -42,6 +42,8 @@ ZbWindow {
                 graphView.nodeSpacing = prefs.node_spacing_px;
             if (prefs.card_row_px !== undefined)
                 graphView.cardRow = prefs.card_row_px;
+            if (prefs.node_max_width_px !== undefined)
+                graphView.nodeMaxWidth = prefs.node_max_width_px;
             if (prefs.wire_style)
                 graphView.wireStyle = prefs.wire_style;
             if (prefs.gradient_wires !== undefined)
@@ -51,7 +53,7 @@ ZbWindow {
                 Theme.palette = prefs.palette;
             if (prefs.rule_settle_ms !== undefined)
                 graphView.settleWindowMs = Math.max(8000, prefs.rule_settle_ms + 4000);
-            if (prefs.start_minimized) {
+            if (controller.start_hidden()) {
                 controller.set_window_visible(false);
                 return;
             }
@@ -60,15 +62,12 @@ ZbWindow {
     }
 
     onClosing: function (close) {
-        try {
-            var prefs = JSON.parse(controller.get_preferences_json());
-            if (prefs.close_to_tray) {
-                close.accepted = false;
-                mainWindow.visible = false;
-                controller.set_window_visible(false);
-                return;
-            }
-        } catch (e) {}
+        if (controller.close_to_tray()) {
+            close.accepted = false;
+            mainWindow.visible = false;
+            controller.set_window_visible(false);
+            return;
+        }
         controller.request_quit();
     }
 
@@ -1337,6 +1336,7 @@ ZbWindow {
         onWheelModeChanged: mode => mainWindow.setWheelMode(mode)
         onNodeSpacingChanged: px => graphView.nodeSpacing = px
         onCardRowChanged: px => graphView.cardRow = px
+        onNodeMaxWidthChanged: px => graphView.nodeMaxWidth = px
         onWireStyleChanged: style => graphView.wireStyle = style
         onGradientWiresChanged: enabled => graphView.gradientWires = enabled
     }

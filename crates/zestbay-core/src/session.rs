@@ -40,18 +40,65 @@ static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
 
 static WRITES_SUSPENDED: AtomicBool = AtomicBool::new(false);
 
+static READ_ONLY: AtomicBool = AtomicBool::new(false);
+
+static ROOT_OVERRIDE: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+pub const CONFIG_DIR_ENV: &str = "ZESTBAY_CONFIG_DIR";
+
+pub const SESSION_DIR_ENV: &str = "ZESTBAY_SESSION_DIR";
+
 pub fn suspend_writes(on: bool) {
     WRITES_SUSPENDED.store(on, Ordering::SeqCst);
 }
 
 pub fn writes_suspended() -> bool {
-    WRITES_SUSPENDED.load(Ordering::SeqCst)
+    WRITES_SUSPENDED.load(Ordering::SeqCst) || read_only()
 }
 
-pub fn root_dir() -> PathBuf {
+pub fn set_read_only(on: bool) {
+    READ_ONLY.store(on, Ordering::SeqCst);
+}
+
+pub fn read_only() -> bool {
+    READ_ONLY.load(Ordering::SeqCst)
+}
+
+pub fn default_root_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("~/.config"))
         .join("zestbay")
+}
+
+pub fn set_root_dir(dir: PathBuf) {
+    let dir = std::path::absolute(&dir).unwrap_or(dir);
+    if let Ok(mut slot) = ROOT_OVERRIDE.write() {
+        *slot = Some(dir);
+    }
+}
+
+pub fn root_dir() -> PathBuf {
+    ROOT_OVERRIDE
+        .read()
+        .ok()
+        .and_then(|r| r.clone())
+        .unwrap_or_else(default_root_dir)
+}
+
+pub fn adopt_from_env() {
+    if let Some(root) = std::env::var_os(CONFIG_DIR_ENV).filter(|v| !v.is_empty()) {
+        set_root_dir(PathBuf::from(root));
+    }
+    if let Some(dir) = std::env::var_os(SESSION_DIR_ENV).filter(|v| !v.is_empty()) {
+        set_active(Active {
+            dir: PathBuf::from(dir),
+            name: None,
+        });
+    }
+}
+
+pub fn apply_to_child(cmd: &mut std::process::Command) {
+    cmd.env(CONFIG_DIR_ENV, root_dir()).env(SESSION_DIR_ENV, dir());
 }
 
 pub fn sessions_dir() -> PathBuf {
@@ -113,6 +160,9 @@ pub fn list() -> Vec<String> {
 }
 
 pub fn create(name: &str) -> Result<(), String> {
+    if read_only() {
+        return Err("ZestBay was started with --no-save, so sessions can't be created.".into());
+    }
     if !valid_name(name) {
         return Err("Use a plain name without slashes, and not starting with a dot.".into());
     }
@@ -124,6 +174,9 @@ pub fn create(name: &str) -> Result<(), String> {
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
+    if read_only() {
+        return Err("ZestBay was started with --no-save, so sessions can't be deleted.".into());
+    }
     if !valid_name(name) {
         return Err("That is not a session name.".into());
     }
@@ -152,6 +205,50 @@ fn remove_session_directory(dir: &Path, active: &Path) -> Result<(), String> {
     std::fs::remove_dir_all(dir).map_err(|e| format!("Could not delete the session: {e}"))
 }
 
+pub fn adopt_stray_plugin_state() {
+    if read_only() {
+        return;
+    }
+    let stray = root_dir().join("plugin-state");
+    let session = dir();
+    if !stray.is_dir() || session == root_dir() || current_name().is_none() {
+        return;
+    }
+    match merge_missing(&stray, &session.join("plugin-state")) {
+        Ok(()) => {
+            let parked = root_dir().join(format!("plugin-state.moved-{}", uuid::Uuid::new_v4()));
+            if let Err(e) = std::fs::rename(&stray, &parked) {
+                log::warn!("Could not set aside {}: {e}", stray.display());
+            } else {
+                log::info!(
+                    "Moved plugin state saved outside the session into {}",
+                    session.display()
+                );
+            }
+        }
+        Err(e) => log::warn!("Could not move plugin state into the session: {e}"),
+    }
+}
+
+fn merge_missing(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if target.exists() {
+                merge_missing(&entry.path(), &target)?;
+            } else {
+                copy_dir(&entry.path(), &target)?;
+            }
+        } else if kind.is_file() && !target.exists() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 fn remembered_path() -> PathBuf {
     root_dir().join("current_session")
 }
@@ -164,7 +261,14 @@ fn remembered() -> String {
         .unwrap_or_else(|| DEFAULT_NAME.to_string())
 }
 
+pub fn remembered_name() -> String {
+    remembered()
+}
+
 pub fn remember(name: &str) -> std::io::Result<()> {
+    if read_only() {
+        return Ok(());
+    }
     std::fs::create_dir_all(root_dir())?;
     std::fs::write(remembered_path(), name)
 }
@@ -288,54 +392,9 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn parse_args(args: &[String]) -> Result<Choice, String> {
-    let mut choice = None;
-    let mut i = 0;
-    while i < args.len() {
-        let (flag, inline) = match args[i].split_once('=') {
-            Some((f, v)) => (f, Some(v.to_string())),
-            None => (args[i].as_str(), None),
-        };
-        let is_path = match flag {
-            "--session" => false,
-            "--session_path" | "--session-path" => true,
-            _ => {
-                i += 1;
-                continue;
-            }
-        };
-        let value = match inline {
-            Some(v) => v,
-            None => {
-                i += 1;
-                args.get(i)
-                    .cloned()
-                    .ok_or_else(|| format!("{flag} needs a value"))?
-            }
-        };
-        if value.is_empty() {
-            return Err(format!("{flag} needs a value"));
-        }
-        if choice.is_some() {
-            return Err("Give only one of --session and --session_path, once.".into());
-        }
-        choice = Some(if is_path {
-            Choice::Path(PathBuf::from(value))
-        } else {
-            Choice::Name(value)
-        });
-        i += 1;
-    }
-    Ok(choice.unwrap_or(Choice::Remembered))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
 
     struct Directory(PathBuf);
 
@@ -457,29 +516,5 @@ mod tests {
         for bad in ["", " x", "x ", ".hidden", "a/b", "..", "a\\b", "a\nb"] {
             assert!(!valid_name(bad), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn command_line() {
-        assert_eq!(parse_args(&args(&[])), Ok(Choice::Remembered));
-        assert_eq!(
-            parse_args(&args(&["--session", "studio"])),
-            Ok(Choice::Name("studio".into()))
-        );
-        assert_eq!(
-            parse_args(&args(&["--safe-mode", "--session=live"])),
-            Ok(Choice::Name("live".into()))
-        );
-        assert_eq!(
-            parse_args(&args(&["--session_path", "/tmp/x"])),
-            Ok(Choice::Path("/tmp/x".into()))
-        );
-        assert_eq!(
-            parse_args(&args(&["--session-path=/tmp/y"])),
-            Ok(Choice::Path("/tmp/y".into()))
-        );
-        assert!(parse_args(&args(&["--session"])).is_err());
-        assert!(parse_args(&args(&["--session="])).is_err());
-        assert!(parse_args(&args(&["--session", "a", "--session_path", "/b"])).is_err());
     }
 }

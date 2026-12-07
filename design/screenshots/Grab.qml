@@ -38,6 +38,11 @@ Item {
             menuShot.start()
             return
         }
+        if (target === "main-mixer") {
+            mixerShot.win = w
+            mixerShot.start()
+            return
+        }
         if (target === "main-presets" || target === "main-profile") {
             presetShot.win = w
             presetShot.kind = target
@@ -238,6 +243,30 @@ Item {
             grab.win = win
             grab.interval = 500
             grab.start()
+        }
+    }
+
+    Timer {
+        id: mixerShot
+        property var win
+        property var panel: null
+        interval: 2500
+        onTriggered: {
+            if (!panel) {
+                var graph = root.findByFunction(win.contentItem, "openPresetMenu")
+                if (!graph) { console.warn("no graph view found"); Qt.quit(); return }
+                graph.mixerOpen = true
+                panel = root.findByFunction(win.contentItem, "fadersFor")
+                if (!panel) { console.warn("no mixer found"); Qt.quit(); return }
+                panel.maxWidth = 4000
+                interval = 800
+                start()
+                return
+            }
+            panel.grabToImage(function(r) {
+                r.saveToFile(root.out + ".0.png")
+                Qt.quit()
+            })
         }
     }
 

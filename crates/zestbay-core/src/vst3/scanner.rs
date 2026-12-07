@@ -5,14 +5,6 @@ use vst3::Steinberg::*;
 
 use crate::plugin::types::*;
 
-const VST3_SEARCH_DIRS: &[&str] = &[
-    "~/.vst3",
-    "/usr/lib/vst3",
-    "/usr/local/lib/vst3",
-    "/usr/lib64/vst3",
-    "/usr/local/lib64/vst3",
-];
-
 static CACHE: crate::clap::scanner::ScanCache = crate::clap::scanner::ScanCache::new();
 
 pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
@@ -32,7 +24,7 @@ pub(crate) fn scan_discovered(paths: &[PathBuf], progress: &(impl Fn() + Sync)) 
 }
 
 fn expand_search_dirs() -> Vec<PathBuf> {
-    crate::plugin::paths::search_dirs("VST3_PATH", VST3_SEARCH_DIRS, "VST3")
+    crate::plugin::paths::search_dirs(crate::plugin::paths::Format::Vst3)
 }
 
 const ARCH_DIRS: &[&str] = &["x86_64-linux", "aarch64-linux", "i386-linux", "armv7l-linux"];

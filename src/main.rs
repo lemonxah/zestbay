@@ -1,3 +1,4 @@
+mod cli;
 mod color_scheme;
 mod layout;
 mod osc;
@@ -38,28 +39,64 @@ fn main() {
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
         plugin::host_process::run_host_main(&args[2..]);
     }
+
+    let cli = <cli::Cli as clap::Parser>::parse();
+    if let Some(shell) = cli.completions {
+        cli::print_completions(shell);
+        exit_now(0);
+    }
+
+    let log_filter = cli.log_filter();
+    if let Some(filter) = &log_filter {
+        unsafe { std::env::set_var("RUST_LOG", filter) };
+    }
     unsafe { std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Basic") };
 
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    color_scheme::start();
-
-    let args: Vec<String> = std::env::args().collect();
-
-
-    match session::parse_args(&args[1..]).and_then(session::init) {
-        Ok(()) => {}
-        Err(e) => {
-            eprintln!("zestbay: {e}");
-            eprintln!("Usage: zestbay [--session <name> | --session_path <folder>]");
-            std::process::exit(2);
+    match &log_filter {
+        Some(filter) => env_logger::Builder::new().parse_filters(filter).init(),
+        None => {
+            env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+                .init()
         }
     }
 
-    if args.iter().any(|a| a == "--safe-mode") {
+    if let Some(dir) = &cli.config_dir {
+        session::set_root_dir(dir.clone());
+    }
+    if cli.no_save {
+        session::set_read_only(true);
+    }
+    plugin::paths::set_overrides(cli.plugin_path_overrides(), cli.no_standard_plugin_paths);
+
+    if cli.list_sessions {
+        cli::print_sessions();
+        exit_now(0);
+    }
+    if cli.list_plugin_paths {
+        plugin::paths::set_config(cli::load_saved_plugin_paths());
+        cli::print_plugin_paths();
+        exit_now(0);
+    }
+
+    color_scheme::start();
+
+    if let Err(e) = session::init(cli.session_choice()) {
+        eprintln!("zestbay: {e}");
+        exit_now(2);
+    }
+    session::adopt_stray_plugin_state();
+
+    if cli.no_save {
+        log::warn!("--no-save: changes made during this run will not be saved");
+    }
+    if cli.safe_mode {
         log::warn!("Safe mode enabled via --safe-mode flag: skipping plugin restoration");
         SAFE_MODE.store(true, Ordering::SeqCst);
     }
-
+    if cli.no_rules {
+        log::warn!("--no-rules: patchbay rules are off for this run");
+    }
+    cli::set_options(cli.options());
 
     log::info!("Starting ZestBay");
 

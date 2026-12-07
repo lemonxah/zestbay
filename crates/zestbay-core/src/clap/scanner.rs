@@ -6,14 +6,6 @@ use std::time::Instant;
 
 use crate::plugin::types::*;
 
-const CLAP_SEARCH_DIRS: &[&str] = &[
-    "~/.clap",
-    "/usr/lib/clap",
-    "/usr/local/lib/clap",
-    "/usr/lib64/clap",
-    "/usr/local/lib64/clap",
-];
-
 pub(crate) struct ScanCache {
     inner: Mutex<Option<(HashMap<String, PluginInfo>, Instant)>>,
 }
@@ -55,7 +47,7 @@ pub(crate) fn scan_discovered(paths: &[PathBuf], progress: &(impl Fn() + Sync)) 
 }
 
 fn expand_search_dirs() -> Vec<PathBuf> {
-    crate::plugin::paths::search_dirs("CLAP_PATH", CLAP_SEARCH_DIRS, "CLAP")
+    crate::plugin::paths::search_dirs(crate::plugin::paths::Format::Clap)
 }
 
 pub(crate) fn scan_clap_file(path: &Path, plugins: &mut Vec<PluginInfo>) {

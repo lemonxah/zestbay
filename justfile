@@ -26,6 +26,9 @@ install: build
     sudo install -Dm755 target/release/zestbay-ui-bridge /usr/bin/zestbay-ui-bridge
     sudo install -Dm755 target/release/zestbay-plugin-host /usr/bin/zestbay-plugin-host
     sudo install -Dm644 zestbay.desktop /usr/share/applications/zestbay.desktop
+    target/release/zestbay --completions bash | sudo install -Dm644 /dev/stdin /usr/share/bash-completion/completions/zestbay
+    target/release/zestbay --completions zsh | sudo install -Dm644 /dev/stdin /usr/share/zsh/site-functions/_zestbay
+    target/release/zestbay --completions fish | sudo install -Dm644 /dev/stdin /usr/share/fish/vendor_completions.d/zestbay.fish
     sudo install -Dm644 images/logo/zestbay-launcher.svg /usr/share/icons/hicolor/scalable/apps/zestbay.svg
     sudo install -Dm644 images/zesticon.png /usr/share/icons/hicolor/256x256/apps/zestbay.png
     sudo install -Dm644 images/zesttray.png /usr/share/icons/hicolor/256x256/apps/zestbay-tray.png

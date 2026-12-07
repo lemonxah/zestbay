@@ -157,6 +157,11 @@ impl qobject::AppController {
                     self.as_mut().rust_mut().prefs.card_row_px = v.clamp(16, 32);
                 }
             }
+            "node_max_width_px" => {
+                if let Ok(v) = val_str.parse::<u32>() {
+                    self.as_mut().rust_mut().prefs.node_max_width_px = v.clamp(160, 640);
+                }
+            }
             "wire_style" => {
                 if matches!(
                     val_str.as_str(),
@@ -250,6 +255,10 @@ impl qobject::AppController {
         self.as_mut().set_patchbay_hide_unnamed(hide_unnamed);
         let media_names = self.rust().prefs.media_names;
         self.as_mut().apply_media_names(media_names);
+        self.as_mut().restart_osc();
+        if crate::plugin::paths::config() != self.rust().prefs.plugin_paths {
+            self.as_mut().plugin_paths_changed();
+        }
         log::info!("Preferences reset to defaults");
     }
 
@@ -320,6 +329,9 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_card_row_px")]
     pub card_row_px: u32,
 
+    #[serde(default = "Preferences::default_node_max_width_px")]
+    pub node_max_width_px: u32,
+
     #[serde(default = "Preferences::default_wheel_mode")]
     pub wheel_mode: String,
 
@@ -355,6 +367,9 @@ pub(super) struct Preferences {
 
     #[serde(default)]
     pub hidden_hw_volume: Vec<String>,
+
+    #[serde(default)]
+    pub plugin_paths: crate::plugin::paths::PluginPaths,
 }
 
 impl Preferences {
@@ -406,6 +421,9 @@ impl Preferences {
     pub(super) fn default_card_row_px() -> u32 {
         22
     }
+    pub(super) fn default_node_max_width_px() -> u32 {
+        320
+    }
     pub(super) fn default_wheel_mode() -> String {
         "zoom".to_string()
     }
@@ -442,6 +460,7 @@ impl Default for Preferences {
             grid_size_px: Self::default_grid_size_px(),
             node_spacing_px: Self::default_node_spacing_px(),
             card_row_px: Self::default_card_row_px(),
+            node_max_width_px: Self::default_node_max_width_px(),
             wheel_mode: Self::default_wheel_mode(),
             wire_style: Self::default_wire_style(),
             gradient_wires: false,
@@ -454,6 +473,7 @@ impl Default for Preferences {
             osc_port: Self::default_osc_port(),
             osc_listen_all: false,
             hidden_hw_volume: Vec::new(),
+            plugin_paths: crate::plugin::paths::PluginPaths::default(),
         }
     }
 }

@@ -92,12 +92,17 @@ fn host_command() -> std::io::Result<Command> {
         Some(std::path::PathBuf::from("/usr/lib/zestbay").join(HOST_BINARY)),
         Some(std::path::PathBuf::from("/usr/local/lib/zestbay").join(HOST_BINARY)),
     ];
-    if let Some(host) = candidates.into_iter().flatten().find(|p| p.is_file()) {
-        return Ok(Command::new(host));
-    }
-    log::warn!("{} not found; hosting plugins with the main binary", HOST_BINARY);
-    let mut cmd = Command::new(exe);
-    cmd.arg("--host-plugin");
+    let mut cmd = match candidates.into_iter().flatten().find(|p| p.is_file()) {
+        Some(host) => Command::new(host),
+        None => {
+            log::warn!("{} not found; hosting plugins with the main binary", HOST_BINARY);
+            let mut cmd = Command::new(exe);
+            cmd.arg("--host-plugin");
+            cmd
+        }
+    };
+    crate::session::apply_to_child(&mut cmd);
+    crate::plugin::paths::apply_to_child(&mut cmd);
     Ok(cmd)
 }
 
@@ -217,6 +222,7 @@ pub fn run_host_main(args: &[String]) -> ! {
             libc::_exit(1);
         }
     }
+    crate::session::adopt_from_env();
     let out_fd = unsafe { libc::fcntl(libc::STDOUT_FILENO, libc::F_DUPFD_CLOEXEC, 3) };
     if out_fd < 0 || unsafe { libc::dup2(libc::STDERR_FILENO, libc::STDOUT_FILENO) } < 0 {
         crate::exit_now(1);

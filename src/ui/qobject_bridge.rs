@@ -355,6 +355,30 @@ pub mod qobject {
         fn set_window_visible(self: Pin<&mut Self>, visible: bool);
 
         #[qinvokable]
+        fn start_hidden(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
+        fn close_to_tray(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
+        fn tray_available(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
+        fn get_plugin_paths_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn add_plugin_path(self: Pin<&mut Self>, format: QString, path: QString) -> QString;
+
+        #[qinvokable]
+        fn remove_plugin_path(self: Pin<&mut Self>, format: QString, path: QString);
+
+        #[qinvokable]
+        fn set_plugin_standard_paths(self: Pin<&mut Self>, format: QString, enabled: bool);
+
+        #[qinvokable]
+        fn read_only(self: Pin<&mut Self>) -> bool;
+
+        #[qinvokable]
         fn get_cpu_history(self: Pin<&mut Self>) -> QString;
 
         #[qinvokable]
@@ -581,6 +605,7 @@ pub struct AppControllerRust {
     plugin_rescan_progress: f64,
     last_plugin_scan: Option<Instant>,
     plugin_scan_rx: Option<Receiver<crate::plugin::scan::ScanEvent>>,
+    rescan_pending: bool,
     pending_plugin_adds: Vec<PwCommand>,
     stashed_events: std::collections::VecDeque<PwEvent>,
 
@@ -711,6 +736,7 @@ impl Default for AppControllerRust {
             plugin_rescan_progress: 0.0,
             last_plugin_scan: None,
             plugin_scan_rx: None,
+            rescan_pending: false,
             pending_plugin_adds: Vec::new(),
             stashed_events: std::collections::VecDeque::new(),
             prev_cpu_ticks: 0,
@@ -738,6 +764,7 @@ mod midi;
 mod osc;
 mod parameters;
 mod patchbay_rules;
+mod plugin_paths;
 mod plugin_state;
 mod plugins;
 mod preferences;
