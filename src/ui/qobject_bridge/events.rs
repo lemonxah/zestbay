@@ -39,6 +39,7 @@ impl qobject::AppController {
         self.as_mut().poll_plugin_scan();
         self.as_mut().poll_osc();
         self.as_mut().poll_control();
+        self.as_mut().poll_shortcuts();
         self.as_mut().poll_session_swap();
         if !self.rust().rules_loaded {
             self.as_mut().rust_mut().rules_loaded = true;
@@ -664,6 +665,10 @@ impl qobject::AppController {
                         self.as_mut().toggle_patchbay_exclusive(on);
                         None
                     }
+                    other => {
+                        self.as_mut().handle_volume_tray_action(other);
+                        None
+                    }
                 };
                 if let Some(name) = ui_action {
                     tray.window_visible.store(true, Ordering::Release);
@@ -708,10 +713,18 @@ impl qobject::AppController {
             self.as_mut().graph_changed();
         }
 
+        let volume_param_moved = !changed
+            && param_updates
+                .iter()
+                .any(|(id, port, _)| self.is_volume_param(*id, *port as usize));
         for (instance_id, port_index, value) in param_updates {
             self.as_mut()
                 .plugin_parameter_changed(instance_id, port_index, value);
         }
+        if volume_param_moved {
+            self.as_mut().graph_changed();
+        }
+        self.as_mut().sync_volume_tray();
 
         let mut prev_ticks = self.rust().prev_cpu_ticks;
         let mut prev_time = self.rust().prev_cpu_time;

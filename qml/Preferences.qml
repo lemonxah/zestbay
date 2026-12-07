@@ -975,6 +975,49 @@ ZbWindow {
                     }
 
                     SettingsSection {
+                        id: volumeSection
+                        label: "Master volume"
+                        hint: "Mark a node as the master volume from its right-click menu. Without one, the default node is used."
+                        property string shortcutStatus: "off"
+
+                        Timer {
+                            interval: 1000
+                            repeat: true
+                            running: prefsWindow.visible
+                            triggeredOnStart: true
+                            onTriggered: volumeSection.shortcutStatus = prefsWindow.controller.volume_shortcuts_status()
+                        }
+
+                        ToggleRow {
+                            title: "Global volume shortcuts"
+                            description: "Ask the desktop for system-wide Master volume up, down and mute shortcuts. Your desktop may already use the volume keys: assign them to ZestBay in its shortcut settings."
+                            key: "volume_shortcuts"
+                            fallback: false
+                        }
+                        Text {
+                            visible: volumeSection.shortcutStatus !== "off"
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.grid * 4
+                            Layout.rightMargin: Theme.grid * 4
+                            Layout.bottomMargin: Theme.grid * 2
+                            wrapMode: Text.Wrap
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.sizeCaption
+                            color: volumeSection.shortcutStatus.indexOf("unavailable") === 0 ? Theme.textDestructive : Theme.textMuted
+                            text: volumeSection.shortcutStatus === "active" ? "Registered with the desktop."
+                                : volumeSection.shortcutStatus === "starting" ? "Waiting for the desktop…"
+                                : "Not available: " + volumeSection.shortcutStatus.replace(/^unavailable: /, "") + ". Bind your volume keys to zbctl master +5%, zbctl master -5% and zbctl master --mute instead."
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        NumberRow {
+                            title: "Volume step (%)"
+                            description: "How much one scroll notch, shortcut press or tray step changes the volume. 1–25."
+                            key: "volume_step_percent"
+                            fallback: 5
+                        }
+                    }
+
+                    SettingsSection {
                         label: "Remote control (OSC)"
                         hint: "Control plugins over UDP. Links can't be controlled."
 

@@ -112,6 +112,7 @@ impl qobject::AppController {
                     if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
                         val["outNodeId"] = serde_json::json!(out_id);
                     }
+                    self.decorate_volume(n, &mut val);
                     json_nodes.push(val);
                 }
             }

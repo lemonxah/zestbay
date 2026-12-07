@@ -13,6 +13,7 @@ const SESSION_ENTRIES: &[&str] = &[
     "subgraphs.json",
     "virtual_devices.json",
     "midi_mappings.json",
+    "volume.json",
     "default_node.txt",
     "layout.json",
     "hidden.json",

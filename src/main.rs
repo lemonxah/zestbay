@@ -2,6 +2,7 @@ mod cli;
 mod color_scheme;
 mod control;
 mod restart;
+mod shortcuts;
 mod layout;
 mod osc;
 mod patchbay;
@@ -10,6 +11,7 @@ mod subgraph;
 mod theme_css;
 mod tray;
 mod ui;
+mod volume;
 
 use zestbay_core::{exit_now, ladspa, lv2, midi, pipewire, plugin, session, vst3};
 

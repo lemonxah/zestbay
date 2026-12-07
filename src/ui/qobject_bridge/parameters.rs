@@ -67,18 +67,11 @@ impl qobject::AppController {
     }
 
     pub fn set_node_volume(self: Pin<&mut Self>, node_id: u32, volume: f64) {
-        if let Some(ref tx) = self.rust().cmd_tx {
-            let _ = tx.send(PwCommand::SetNodeVolume {
-                node_id,
-                volume: volume.clamp(0.0, 1.0) as f32,
-            });
-        }
+        self.set_target_level(node_id, volume);
     }
 
     pub fn set_node_mute(self: Pin<&mut Self>, node_id: u32, mute: bool) {
-        if let Some(ref tx) = self.rust().cmd_tx {
-            let _ = tx.send(PwCommand::SetNodeMute { node_id, mute });
-        }
+        self.set_target_muted(node_id, mute);
     }
 
     pub fn set_node_hw_volume(self: Pin<&mut Self>, node_id: u32, volume: f64) {

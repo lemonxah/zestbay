@@ -219,6 +219,17 @@ impl qobject::AppController {
                     return;
                 }
             }
+            "volume_shortcuts" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.volume_shortcuts = v;
+                    self.as_mut().restart_shortcuts();
+                }
+            }
+            "volume_step_percent" => {
+                if let Ok(v) = val_str.parse::<u32>() {
+                    self.as_mut().rust_mut().prefs.volume_step_percent = v.clamp(1, 25);
+                }
+            }
             "pw_operation_cooldown_ms" => {
                 if let Ok(v) = val_str.parse::<u64>() {
                     self.as_mut().rust_mut().prefs.pw_operation_cooldown_ms = v.clamp(10, 1000);
@@ -264,6 +275,7 @@ impl qobject::AppController {
         let media_names = self.rust().prefs.media_names;
         self.as_mut().apply_media_names(media_names);
         self.as_mut().restart_osc();
+        self.as_mut().restart_shortcuts();
         if crate::plugin::paths::config() != self.rust().prefs.plugin_paths {
             self.as_mut().plugin_paths_changed();
         }
@@ -381,6 +393,12 @@ pub(super) struct Preferences {
 
     #[serde(default)]
     pub plugin_paths: crate::plugin::paths::PluginPaths,
+
+    #[serde(default)]
+    pub volume_shortcuts: bool,
+
+    #[serde(default = "Preferences::default_volume_step_percent")]
+    pub volume_step_percent: u32,
 }
 
 impl Preferences {
@@ -453,6 +471,9 @@ impl Preferences {
     pub(super) fn default_osc_port() -> u16 {
         crate::osc::DEFAULT_PORT
     }
+    pub(super) fn default_volume_step_percent() -> u32 {
+        5
+    }
 }
 
 impl Default for Preferences {
@@ -489,6 +510,8 @@ impl Default for Preferences {
             osc_listen_all: false,
             hidden_hw_volume: Vec::new(),
             plugin_paths: crate::plugin::paths::PluginPaths::default(),
+            volume_shortcuts: false,
+            volume_step_percent: Self::default_volume_step_percent(),
         }
     }
 }

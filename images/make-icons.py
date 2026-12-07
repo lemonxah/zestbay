@@ -45,6 +45,50 @@ def write_argb(png: Path, out: Path) -> None:
     out.write_bytes(bytes(data))
 
 
+ZEST_ORANGE = "#f48d11"
+ZEST_LIME = "#96dc2e"
+VOLUME_STATES = ("muted", "low", "medium", "high")
+
+
+def wave(radius: float, cx: float = 30.0, cy: float = 32.0) -> str:
+    dx = radius * 0.7071
+    return (
+        f'  <path d="M{cx + dx:.2f} {cy - dx:.2f} A{radius} {radius} 0 0 1 {cx + dx:.2f} {cy + dx:.2f}" '
+        f'fill="none" stroke="{ZEST_LIME}" stroke-width="5.5" stroke-linecap="round"/>\n'
+    )
+
+
+def volume_svg(state: str) -> str:
+    body = (
+        f'  <path d="M7 24 H17 L30 12 V52 L17 40 H7 Z" fill="{ZEST_ORANGE}" '
+        f'stroke="{ZEST_ORANGE}" stroke-width="4" stroke-linejoin="round"/>\n'
+    )
+    if state == "muted":
+        marks = (
+            f'  <path d="M41 23 L57 41 M57 23 L41 41" fill="none" stroke="{ZEST_ORANGE}" '
+            f'stroke-width="5.5" stroke-linecap="round"/>\n'
+        )
+    else:
+        count = VOLUME_STATES.index(state)
+        marks = "".join(wave(r) for r in (10.0, 19.0, 28.0)[:count])
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">\n'
+        f"{body}{marks}"
+        "</svg>\n"
+    )
+
+
+def make_volume_icons(tmp: Path) -> None:
+    for state in VOLUME_STATES:
+        svg = Path(tmp) / f"volume-{state}.svg"
+        svg.write_text(volume_svg(state))
+        render(svg, 256, ROOT / f"images/zestvol-{state}.png")
+        for size in (22, 32, 64):
+            png = Path(tmp) / f"volume-{state}-{size}.png"
+            render(svg, size, png)
+            write_argb(png, ROOT / f"images/zestvol-{state}-{size}.argb")
+
+
 def main() -> None:
     logo = ROOT / "images/logo"
     launcher = logo / "zestbay-launcher.svg"
@@ -62,6 +106,7 @@ def main() -> None:
             png = Path(tmp) / f"tray{size}.png"
             render(tray, size, png)
             write_argb(png, ROOT / f"images/zesttray-{size}.argb")
+        make_volume_icons(Path(tmp))
 
 
 if __name__ == "__main__":

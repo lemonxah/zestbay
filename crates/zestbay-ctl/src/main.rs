@@ -88,7 +88,10 @@ enum Command {
         #[arg(value_name = "PORT|NODE")]
         to: Option<String>,
     },
-    #[command(about = "Show or set a node's volume: 50%, 0.5, +5% or -5%")]
+    #[command(
+        about = "Show or set a node's volume: 50%, 0.5, +5%, -5%, +2dB, -2dB or =-6dB",
+        long_about = "Show or set a node's volume.\n\nVALUE: 50% or 0.5 (absolute), +5% or -5% (relative), +2dB or -2dB (relative, in decibels), =-6dB or 0dB (absolute, in decibels).\n\nA plugin has a volume once one of its parameters is picked as its volume (zbctl plugin volume)."
+    )]
     Volume {
         node: String,
         #[arg(allow_hyphen_values = true)]
@@ -103,6 +106,33 @@ enum Command {
         state: Option<SwitchArg>,
         #[arg(long, help = "Use the device's hardware mute")]
         hw: bool,
+    },
+    #[command(
+        about = "Show or change the master volume, the one global volume keys should drive",
+        long_about = "Show or change the master volume: the node marked for global volume control, or the default node when none is marked.\n\nVALUE works like zbctl volume: 50%, +5%, -5%, +2dB, -2dB or =-6dB.\n\nBind your desktop's volume keys to \"zbctl master +5%\", \"zbctl master -5%\" and \"zbctl master --mute\" to make them drive this node."
+    )]
+    Master {
+        #[arg(allow_hyphen_values = true, conflicts_with_all = ["mute", "set", "clear"])]
+        value: Option<String>,
+        #[arg(
+            long,
+            value_enum,
+            num_args = 0..=1,
+            default_missing_value = "toggle",
+            conflicts_with_all = ["set", "clear"],
+            help = "Mute, unmute or toggle the master volume (toggle when no state is given)"
+        )]
+        mute: Option<SwitchArg>,
+        #[arg(long, value_name = "NODE", conflicts_with = "clear", help = "Make NODE the master volume")]
+        set: Option<String>,
+        #[arg(long, help = "Stop marking a node; the default node is used again")]
+        clear: bool,
+    },
+    #[command(about = "List the nodes with a volume icon in the tray, or add or remove one")]
+    Tray {
+        node: Option<String>,
+        #[arg(value_enum, requires = "node")]
+        state: Option<SwitchArg>,
     },
     #[command(about = "Show or set the default node new streams are routed to")]
     Default {
@@ -218,6 +248,18 @@ enum PluginCommand {
     Unbypass { plugin: String },
     #[command(about = "Open a plugin's own window")]
     Ui { plugin: String },
+    #[command(
+        about = "Show or pick the parameter that acts as a plugin's volume",
+        long_about = "Show or pick the parameter that acts as a plugin's volume. Once picked, zbctl volume, zbctl mute, the mixer, the tray and the master volume drive that parameter.\n\nSCALE: db (the parameter is in decibels; 100% is 0 dB), gain (a linear gain; 100% is 1.0) or range (0% to 100% covers the whole range). It is guessed from the parameter when not given."
+    )]
+    Volume {
+        plugin: String,
+        param: Option<String>,
+        #[arg(long, value_name = "SCALE", value_parser = ["db", "gain", "range"])]
+        scale: Option<String>,
+        #[arg(long, conflicts_with_all = ["param", "scale"], help = "Stop using a parameter as the volume")]
+        clear: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -306,6 +348,13 @@ fn request_for(command: Command) -> Result<Request, String> {
             state: state.map(Switch::from).unwrap_or(Switch::Toggle),
             hw,
         },
+        Command::Master { value, mute, set, clear } => match (mute, set) {
+            (Some(state), _) => Request::MasterMute { state: state.into() },
+            (None, Some(node)) => Request::MasterTarget { node: Some(node), clear: false },
+            (None, None) if clear => Request::MasterTarget { node: None, clear: true },
+            (None, None) => Request::Master { value },
+        },
+        Command::Tray { node, state } => Request::Tray { node, state: state.map(Switch::from) },
         Command::Default { node, clear } => Request::Default { node, clear },
         Command::Plugins { action } => match action.unwrap_or(PluginsCommand::List) {
             PluginsCommand::List => Request::Plugins,
@@ -322,6 +371,7 @@ fn request_for(command: Command) -> Result<Request, String> {
             PluginCommand::Bypass { plugin } => Request::PluginState { plugin, action: PluginAction::Bypass },
             PluginCommand::Unbypass { plugin } => Request::PluginState { plugin, action: PluginAction::Unbypass },
             PluginCommand::Ui { plugin } => Request::PluginUi { plugin },
+            PluginCommand::Volume { plugin, param, scale, clear } => Request::PluginVolume { plugin, param, scale, clear },
         },
         Command::Param { plugin, param, value } => match param {
             None => Request::Params { plugin },
@@ -527,12 +577,52 @@ fn print_human(request: &Request, data: &Value) {
                 println!("Disconnected {} -> {}", port_text(&l["output"]), port_text(&l["input"]));
             }
         }
-        Request::Volume { .. } => println!(
-            "{}{}: {}",
-            s(data, "node"),
-            if b(data, "hw") { " (hardware)" } else { "" },
-            pct(f(data, "volume").unwrap_or(0.0))
-        ),
+        Request::Volume { .. } | Request::Master { .. } | Request::MasterMute { .. } => println!("{}", level_text(data)),
+        Request::MasterTarget { .. } => {
+            let node = s(data, "node");
+            let state = if f(data, "volume").is_some() { format!(" ({})", level_only(data)) } else { String::new() };
+            match (b(data, "fallback"), node.is_empty()) {
+                (false, false) => println!("Master volume: {node}{state}"),
+                (false, true) => println!("Master volume: {} (not here right now)", s(data, "key")),
+                (true, false) => println!("Master volume: {node}{state}, the default node (none marked)"),
+                (true, true) => println!("No master volume: none marked and no default node"),
+            }
+        }
+        Request::PluginVolume { .. } => {
+            let p = &data["param"];
+            if p.is_null() {
+                println!("{}: no volume parameter", s(data, "plugin"));
+            } else {
+                let name = s(p, "name");
+                println!(
+                    "{}: volume is {}{} ({} scale){}",
+                    s(data, "plugin"),
+                    s(p, "symbol"),
+                    if name.is_empty() { String::new() } else { format!(" \"{name}\"") },
+                    s(p, "scale"),
+                    if f(data, "volume").is_some() { format!(", now {}", level_only(data)) } else { String::new() }
+                );
+            }
+        }
+        Request::Tray { node: None, .. } => {
+            for n in data["nodes"].as_array().into_iter().flatten() {
+                let name = s(n, "node");
+                println!(
+                    "{}  ({})",
+                    if name.is_empty() { "not here right now".into() } else { name },
+                    s(n, "key")
+                );
+            }
+            if !b(data, "trayAvailable") {
+                eprintln!("ZestBay was started with --no-tray, so these icons are not shown.");
+            }
+        }
+        Request::Tray { .. } => {
+            println!("{}: {}", s(data, "node"), if b(data, "tray") { "in the tray" } else { "not in the tray" });
+            if b(data, "tray") && !b(data, "trayAvailable") {
+                eprintln!("ZestBay was started with --no-tray, so the icon is not shown.");
+            }
+        }
         Request::Mute { .. } => println!(
             "{}{}: {}",
             s(data, "node"),
@@ -701,6 +791,28 @@ fn print_human(request: &Request, data: &Value) {
     }
 }
 
+fn level_only(data: &Value) -> String {
+    let mut text = pct(f(data, "volume").unwrap_or(0.0));
+    if let Some(db) = f(data, "db") {
+        text = format!("{text} ({} dB)", num(db));
+    }
+    if b(data, "muted") {
+        text = format!("{text}, muted");
+    }
+    text
+}
+
+fn level_text(data: &Value) -> String {
+    let param = s(data, "param");
+    format!(
+        "{}{}{}: {}",
+        s(data, "node"),
+        if b(data, "hw") { " (hardware)" } else { "" },
+        if param.is_empty() { String::new() } else { format!(" [{param}]") },
+        level_only(data)
+    )
+}
+
 fn print_params(params: &Value) {
     for p in params.as_array().into_iter().flatten() {
         println!(
@@ -723,6 +835,7 @@ fn empty_note(request: &Request, data: &Value) -> Option<&'static str> {
         Request::Plugins if empty(data) => Some("No plugins loaded"),
         Request::Catalog { .. } if empty(&data["plugins"]) => Some("No plugins match"),
         Request::Vdevs if empty(data) => Some("No virtual devices"),
+        Request::Tray { node: None, .. } if empty(&data["nodes"]) => Some("No volume icons in the tray"),
         Request::Presets { .. } if empty(&data["presets"]) => Some("No presets"),
         Request::Params { .. } if empty(&data["params"]) => Some("No parameters"),
         Request::Sessions if empty(&data["sessions"]) && !data["current"].is_null() => Some("No sessions"),
@@ -841,6 +954,29 @@ mod tests {
             Request::VdevAdd { name: "Mic Chain".into(), kind: VdevKind::Source, channels: 1 }
         );
         assert_eq!(parse(&["toggle"]).unwrap(), Request::Window { action: WindowAction::Toggle });
+        assert_eq!(parse(&["master"]).unwrap(), Request::Master { value: None });
+        assert_eq!(parse(&["master", "-5%"]).unwrap(), Request::Master { value: Some("-5%".into()) });
+        assert_eq!(parse(&["master", "+2dB"]).unwrap(), Request::Master { value: Some("+2dB".into()) });
+        assert_eq!(parse(&["master", "--mute"]).unwrap(), Request::MasterMute { state: Switch::Toggle });
+        assert_eq!(parse(&["master", "--mute", "on"]).unwrap(), Request::MasterMute { state: Switch::On });
+        assert_eq!(
+            parse(&["master", "--set", "Loudness"]).unwrap(),
+            Request::MasterTarget { node: Some("Loudness".into()), clear: false }
+        );
+        assert_eq!(parse(&["master", "--clear"]).unwrap(), Request::MasterTarget { node: None, clear: true });
+        assert_eq!(parse(&["tray"]).unwrap(), Request::Tray { node: None, state: None });
+        assert_eq!(
+            parse(&["tray", "Speakers", "on"]).unwrap(),
+            Request::Tray { node: Some("Speakers".into()), state: Some(Switch::On) }
+        );
+        assert_eq!(
+            parse(&["plugin", "volume", "loud", "volume", "--scale", "db"]).unwrap(),
+            Request::PluginVolume { plugin: "loud".into(), param: Some("volume".into()), scale: Some("db".into()), clear: false }
+        );
+        assert_eq!(
+            parse(&["plugin", "volume", "loud", "--clear"]).unwrap(),
+            Request::PluginVolume { plugin: "loud".into(), param: None, scale: None, clear: true }
+        );
         assert_eq!(parse(&["restart", "--no-wait"]).unwrap(), Request::Restart);
     }
 
@@ -852,6 +988,10 @@ mod tests {
         assert!(parse(&["preset", "eq", "--save"]).is_err());
         assert!(parse(&["vdev", "add", "X", "--channels", "0"]).is_err());
         assert!(parse(&["frobnicate"]).is_err());
+        assert!(parse(&["master", "+5%", "--mute"]).is_err());
+        assert!(parse(&["master", "--set", "x", "--clear"]).is_err());
+        assert!(parse(&["plugin", "volume", "x", "gain", "--clear"]).is_err());
+        assert!(parse(&["plugin", "volume", "x", "gain", "--scale", "loud"]).is_err());
     }
 
     #[test]

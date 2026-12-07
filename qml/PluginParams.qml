@@ -31,6 +31,13 @@ ZbWindow {
 
     property string filterText: ""
 
+    property int volumePort: -1
+    property string volumeParamName: ""
+    property string volumeScale: "db"
+    property bool volumeTray: false
+    property bool volumeMaster: false
+    readonly property var volumeScales: ["db", "gain", "range"]
+
     ListModel {
         id: paramModel
     }
@@ -117,6 +124,7 @@ ZbWindow {
                 }
             }
             if (!data || !data.parameters) return
+            loadVolume()
             pluginName = data.displayName || ""
             pluginUri = data.pluginUri || ""
             pluginBypassed = data.bypassed || false
@@ -154,6 +162,33 @@ ZbWindow {
             paramModel.clear()
             paramPorts = []
         }
+    }
+
+    function loadVolume() {
+        if (pluginNodeId < 0) return
+        var info = {}
+        try {
+            info = JSON.parse(controller.get_volume_info_json(pluginNodeId))
+        } catch (e) {
+            info = {}
+        }
+        volumePort = info.param ? info.param.portIndex : -1
+        volumeParamName = info.param ? (info.param.name || info.param.symbol || "") : ""
+        volumeScale = info.param ? info.param.scale : "db"
+        volumeTray = !!info.tray
+        volumeMaster = !!info.master
+    }
+
+    function toggleVolumeParam(portIndex) {
+        if (pluginNodeId < 0 || portIndex === undefined) return
+        controller.set_volume_param(pluginNodeId, portIndex === volumePort ? -1 : portIndex, "")
+        loadVolume()
+    }
+
+    function setVolumeScale(scale) {
+        if (pluginNodeId < 0 || volumePort < 0) return
+        controller.set_volume_param(pluginNodeId, volumePort, scale)
+        loadVolume()
     }
 
     function setParam(portIndex, value) {
@@ -432,6 +467,73 @@ ZbWindow {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            visible: paramModel.count > 0
+
+            ZbIcon {
+                Layout.alignment: Qt.AlignVCenter
+                name: "speaker"
+                size: 14
+                color: pluginParams.volumePort >= 0 ? Theme.accent : Theme.textMuted
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: pluginParams.volumePort >= 0
+                      ? "Volume: " + pluginParams.volumeParamName
+                      : "No volume. Press VOL on a parameter to use it as this plugin's volume."
+                elide: Text.ElideRight
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.sizeCaption
+                color: pluginParams.volumePort >= 0 ? Theme.textPrimary : Theme.textMuted
+            }
+
+            ZbSegmented {
+                visible: pluginParams.volumePort >= 0
+                Layout.alignment: Qt.AlignVCenter
+                model: ["dB", "Gain", "Range"]
+                currentIndex: Math.max(0, pluginParams.volumeScales.indexOf(pluginParams.volumeScale))
+                onActivated: index => pluginParams.setVolumeScale(pluginParams.volumeScales[index])
+                ZbTooltip {
+                    visible: volumeScaleHover.hovered
+                    text: "dB: the parameter is in decibels, 100% is 0 dB\nGain: a linear gain, 100% is 1.0\nRange: 0% to 100% covers the whole range"
+                }
+                HoverHandler { id: volumeScaleHover }
+            }
+
+            ZbSwitch {
+                visible: pluginParams.volumePort >= 0 && pluginParams.controller.tray_available()
+                compact: true
+                text: "Tray"
+                checked: pluginParams.volumeTray
+                onToggled: {
+                    pluginParams.controller.set_tray_volume(pluginParams.pluginNodeId, checked)
+                    pluginParams.loadVolume()
+                }
+                ZbTooltip {
+                    visible: parent.hovered
+                    text: "Show a tray icon you can scroll to change this volume"
+                }
+            }
+
+            ZbSwitch {
+                visible: pluginParams.volumePort >= 0
+                compact: true
+                text: "Master"
+                checked: pluginParams.volumeMaster
+                onToggled: {
+                    pluginParams.controller.set_master_volume(pluginParams.pluginNodeId, checked)
+                    pluginParams.loadVolume()
+                }
+                ZbTooltip {
+                    visible: parent.hovered
+                    text: "Make this the master volume: scrolling on the ZestBay tray icon, the global volume shortcuts and zbctl master change it"
+                }
+            }
+        }
+
         ZbCard {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -591,6 +693,22 @@ ZbWindow {
                                     function cancelEdit() {
                                         text = pluginParams.formatNumber(current)
                                         paramList.forceActiveFocus()
+                                    }
+                                }
+
+                                ZbButton {
+                                    readonly property bool isVolume: paramDelegate.param.portIndex === pluginParams.volumePort
+                                    visible: !paramDelegate.param.isToggle
+                                    compact: true
+                                    text: "VOL"
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.sizeBadge
+                                    textColor: isVolume ? Theme.accent : Theme.textSecondary
+                                    onClicked: pluginParams.toggleVolumeParam(paramDelegate.param.portIndex)
+                                    ZbTooltip {
+                                        visible: parent.hovered
+                                        text: parent.isVolume ? "Stop using this parameter as the plugin's volume"
+                                            : "Use this parameter as the plugin's volume (mixer, tray, master volume and zbctl volume)"
                                     }
                                 }
 

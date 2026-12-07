@@ -445,6 +445,24 @@ pub mod qobject {
         fn reassign_midi_mapping(self: Pin<&mut Self>) -> bool;
 
         #[qinvokable]
+        fn get_volume_info_json(self: Pin<&mut Self>, node_id: u32) -> QString;
+
+        #[qinvokable]
+        fn set_volume_param(self: Pin<&mut Self>, node_id: u32, port_index: i32, scale: QString);
+
+        #[qinvokable]
+        fn guess_volume_scale(self: Pin<&mut Self>, node_id: u32, port_index: u32) -> QString;
+
+        #[qinvokable]
+        fn set_tray_volume(self: Pin<&mut Self>, node_id: u32, on: bool);
+
+        #[qinvokable]
+        fn set_master_volume(self: Pin<&mut Self>, node_id: u32, on: bool);
+
+        #[qinvokable]
+        fn volume_shortcuts_status(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
         fn dismiss_midi_conflict(self: Pin<&mut Self>);
     }
 
@@ -675,6 +693,10 @@ pub struct AppControllerRust {
     default_node_key: Option<String>,
     window_shown: bool,
 
+    volumes: crate::volume::VolumeConfig,
+    volume_pending: HashMap<u32, (Option<f64>, Option<bool>, Instant)>,
+    shortcuts: Option<crate::shortcuts::Shortcuts>,
+
     session_swap: Option<SessionSwap>,
 }
 
@@ -755,6 +777,9 @@ impl Default for AppControllerRust {
             control: None,
             default_node_key: None,
             window_shown: true,
+            volumes: crate::volume::VolumeConfig::default(),
+            volume_pending: HashMap::new(),
+            shortcuts: None,
             session_swap: None,
         }
     }
@@ -783,6 +808,7 @@ mod sessions;
 mod startup;
 mod stats;
 mod tray;
+mod volume;
 
 use config::*;
 use graph_model::*;

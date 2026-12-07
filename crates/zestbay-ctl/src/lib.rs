@@ -80,6 +80,26 @@ pub enum Request {
         state: Switch,
         hw: bool,
     },
+    Master {
+        value: Option<String>,
+    },
+    MasterMute {
+        state: Switch,
+    },
+    MasterTarget {
+        node: Option<String>,
+        clear: bool,
+    },
+    PluginVolume {
+        plugin: String,
+        param: Option<String>,
+        scale: Option<String>,
+        clear: bool,
+    },
+    Tray {
+        node: Option<String>,
+        state: Option<Switch>,
+    },
     Default {
         node: Option<String>,
         clear: bool,
@@ -191,6 +211,18 @@ impl Request {
                 | Request::Sessions
                 | Request::Vdevs
                 | Request::Volume { value: None, .. }
+                | Request::Master { value: None }
+                | Request::MasterTarget {
+                    node: None,
+                    clear: false
+                }
+                | Request::PluginVolume {
+                    param: None,
+                    scale: None,
+                    clear: false,
+                    ..
+                }
+                | Request::Tray { state: None, .. }
                 | Request::Param { value: None, .. }
                 | Request::Exclusive { state: None }
                 | Request::Default {
@@ -387,5 +419,19 @@ mod tests {
             .is_read_only()
         );
         assert!(!Request::Quit.is_read_only());
+        assert!(Request::Master { value: None }.is_read_only());
+        assert!(!Request::Master { value: Some("+5%".into()) }.is_read_only());
+        assert!(!Request::MasterMute { state: Switch::Toggle }.is_read_only());
+        assert!(Request::MasterTarget { node: None, clear: false }.is_read_only());
+        assert!(!Request::MasterTarget { node: None, clear: true }.is_read_only());
+        assert!(
+            Request::PluginVolume { plugin: "x".into(), param: None, scale: None, clear: false }.is_read_only()
+        );
+        assert!(
+            !Request::PluginVolume { plugin: "x".into(), param: None, scale: Some("db".into()), clear: false }
+                .is_read_only()
+        );
+        assert!(Request::Tray { node: None, state: None }.is_read_only());
+        assert!(!Request::Tray { node: Some("x".into()), state: Some(Switch::On) }.is_read_only());
     }
 }

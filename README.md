@@ -283,6 +283,15 @@ Presets are kept per plugin, so a preset made for one plugin never shows up on a
 - RT-safe processing: MIDI is parsed and applied to parameter atomics directly in the PipeWire audio callback with no locks on the audio path
 - Mappings persisted across sessions; mappings for an unplugged controller wait until it returns
 
+### Volume Control
+Any node with a volume can be driven from the mixer, the tray, the keyboard and `zbctl`, and that includes plugins.
+
+- **A plugin's volume:** in a plugin's parameter window, press **VOL** on the parameter that should act as its volume (for example the Output volume of LSP Loudness Compensator). Pick how the 0–100% volume maps onto it: **dB** (100% is 0 dB, with the same curve PipeWire uses for its own volumes), **Gain** (a linear gain, 100% is 1.0) or **Range** (0–100% covers the whole range). ZestBay guesses the scale from the parameter. The plugin then gets a volume row on its node and a fader in the mixer, and mute sets the parameter to its lowest value and puts it back afterwards.
+- **Master volume:** right-click any node with a volume and choose **Master volume** (or use the Master switch in a plugin's parameter window). Scrolling on the ZestBay tray icon changes it, middle-click mutes it, and the tray tooltip and menu show it. When no node is marked, the [default node](#patchbay-rules) is used.
+- **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon: an orange ZestBay speaker whose lime waves show the level (one, two or three) and that shows a cross when muted. Its title and tooltip carry the node's name and level. Scroll it to change the volume, middle-click to mute, left-click to show ZestBay, and use its menu to remove it.
+- **Global volume keys:** turn on Preferences › Master volume › Global volume shortcuts. ZestBay asks the desktop (through the XDG GlobalShortcuts portal) for Master volume up, down and mute shortcuts and suggests the volume keys. Plasma already uses those keys for its own volume, so assign them to ZestBay in System Settings › Shortcuts. On desktops without the portal, bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead.
+- The step for a scroll notch or key press is set in Preferences (5% by default). The marked nodes and plugin volumes are saved with the session in `volume.json`.
+
 ### Supported LV2 Extensions
 ZestBay provides a comprehensive set of LV2 host features, allowing it to load the vast majority of LV2 plugins:
 
@@ -399,8 +408,11 @@ zbctl connect "Firefox" "Media Sink"           # node to node: channels paired i
 zbctl connect "Firefox:output_FL" "Media Sink:playback_FL"
 zbctl disconnect "Firefox" "Media Sink"        # everything between them (or a link id, or one node)
 
-zbctl volume "Media Sink" 40%                  # also 0.4, +5%, -5%; --hw for the device's own volume
+zbctl volume "Media Sink" 40%                  # also 0.4, +5%, -5%, +2dB, -2dB, =-6dB; --hw for the device's own volume
 zbctl mute Speakers                            # toggles; or: on / off
+zbctl plugin volume "LSP Loudness" volume      # use a plugin parameter as the plugin's volume; --scale db|gain|range, --clear
+zbctl master +5%                               # the master volume; -5%, +2dB, --mute [on|off], --set NODE, --clear
+zbctl tray "Media Sink" on                     # a volume icon in the tray for that node; zbctl tray lists them
 zbctl default "Sink:Speakers"                  # where new streams go; --clear to unset
 
 zbctl plugins                                  # loaded plugins with their OSC keys
@@ -513,7 +525,8 @@ A file doesn't need ZestBay's names. If it defines a pywal-style set (`--backgro
 
 ### System Tray
 - Start minimized (background service mode) and close to tray; `zestbay --hidden` (or `--daemon`) starts hidden for one run, `--show` forces the window open, `--no-tray` runs without a tray icon
-- Left-click the tray icon to show or hide the window
+- Left-click the tray icon to show or hide the window; scroll on it to change the [master volume](#volume-control) and middle-click to mute it
+- Nodes marked for the tray get their own volume icon (see [Volume Control](#volume-control))
 - Tray menu: Show/Hide ZestBay, Plugin UIs (open any plugin's UI), Add plugin…, Patchbay rules…, Rules enabled and Exclusive mode toggles, Preferences…, Quit
 
 ### Keyboard Shortcuts
@@ -594,6 +607,7 @@ Everything is saved to `~/.config/zestbay/` as JSON. Settings and libraries sit 
 | `subgraphs.json` | Subgraphs: settings, member plugins, view |
 | `virtual_devices.json` | Virtual sinks and sources |
 | `midi_mappings.json` | MIDI CC/note-to-parameter mappings |
+| `volume.json` | Plugin parameters used as volumes, the master volume node and the nodes with a tray volume icon |
 | `layout.json` | Node positions in the graph view |
 | `pinned.json`, `hidden.json` | Pinned and hidden nodes |
 | `docked-meters.json` | Meters snapped onto a port, and to which side |

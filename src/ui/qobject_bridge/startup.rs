@@ -27,6 +27,7 @@ impl qobject::AppController {
         self.as_mut().rust_mut().prefs = prefs;
         self.as_mut().restart_osc();
         self.as_mut().start_control();
+        self.as_mut().restart_shortcuts();
 
         let graph = GraphState::new();
 
@@ -87,6 +88,7 @@ impl qobject::AppController {
     }
 
     pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) {
+        self.as_mut().load_volumes();
         let saved_links = load_saved_links();
         if !saved_links.is_empty() {
             log::info!(

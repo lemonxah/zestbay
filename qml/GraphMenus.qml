@@ -98,6 +98,36 @@ Item {
         }
 
         ZbMenuItem {
+            readonly property bool hasVolume: graph.contextNode !== null && typeof graph.contextNode.volume === "number"
+            text: "Volume icon in tray"
+            checkable: true
+            checked: graph.contextNode !== null && graph.contextNode.trayVolume === true
+            visible: hasVolume && !graph.contextIsMeter && graph.controller.tray_available()
+            height: visible ? implicitHeight : 0
+            onToggled: graph.controller.set_tray_volume(graph.contextNode.id, graph.contextNode.trayVolume !== true)
+        }
+
+        ZbMenuItem {
+            readonly property bool hasVolume: graph.contextNode !== null && typeof graph.contextNode.volume === "number"
+            text: "Master volume"
+            checkable: true
+            checked: graph.contextNode !== null && graph.contextNode.masterVolume === true
+            visible: hasVolume && !graph.contextIsMeter
+            height: visible ? implicitHeight : 0
+            onToggled: graph.controller.set_master_volume(graph.contextNode.id, graph.contextNode.masterVolume !== true)
+        }
+
+        ZbMenuItem {
+            text: graph.contextNode && graph.contextNode.volumeParam ? "Volume: " + graph.contextNode.volumeParam + "…" : "Choose volume parameter…"
+            visible: graph.contextIsPlugin && !graph.contextIsMeter
+            height: visible ? implicitHeight : 0
+            onTriggered: {
+                if (graph.contextNodeId >= 0)
+                    graph.openPluginParams(graph.contextNodeId);
+            }
+        }
+
+        ZbMenuItem {
             text: "Hide"
             onTriggered: {
                 if (graph.contextNode && graph.contextNode.layoutKey) {

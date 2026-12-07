@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
+use crate::volume::{self as vol, parse_level};
 use zestbay_ctl::{PluginAction, Request, Response, VdevKind, WindowAction};
 
 type Reply = Result<(Value, bool), String>;
@@ -79,31 +80,6 @@ fn sorted_ports(mut ports: Vec<Port>) -> Vec<Port> {
             .then(a.id.cmp(&b.id))
     });
     ports
-}
-
-fn parse_level(text: &str, current: f64) -> Result<f64, String> {
-    let t = text.trim();
-    let (relative, sign, body) = match t.as_bytes().first() {
-        Some(b'+') => (true, 1.0, &t[1..]),
-        Some(b'-') => (true, -1.0, &t[1..]),
-        _ => (false, 1.0, t),
-    };
-    let (body, percent) = match body.strip_suffix('%') {
-        Some(b) => (b, true),
-        None => (body, false),
-    };
-    let mut n: f64 = body
-        .trim()
-        .parse()
-        .map_err(|_| format!("\"{text}\" is not a volume: use 50%, 0.5, +5% or -5%"))?;
-    if !n.is_finite() {
-        return Err(format!("\"{text}\" is not a volume"));
-    }
-    if percent {
-        n /= 100.0;
-    }
-    let value = if relative { current + sign * n } else { n };
-    Ok(value.clamp(0.0, 1.0))
 }
 
 fn parse_param(text: &str, p: &crate::plugin::ParameterValue) -> Result<f32, String> {
@@ -423,9 +399,16 @@ impl qobject::AppController {
             "virtual": n.is_virtual,
             "default": !default_key.is_empty() && key == default_key,
         });
-        if let Some(ref vol) = n.volume {
-            v["volume"] = json!(vol.level());
-            v["muted"] = json!(vol.mute);
+        if let Some((level, muted)) = self.volume_state(n) {
+            v["volume"] = json!(level);
+            v["muted"] = json!(muted);
+        }
+        let vkey = self.volume_key(n);
+        if self.rust().volumes.is_master(&vkey) {
+            v["master"] = json!(true);
+        }
+        if self.rust().volumes.in_tray(&vkey) {
+            v["tray"] = json!(true);
         }
         if let Some(ref hw) = n.hw_volume {
             v["hwVolume"] = json!(hw.level);
@@ -579,42 +562,82 @@ impl qobject::AppController {
             Request::Volume { node, value, hw } => {
                 let graph = self.graph_state()?;
                 let n = self.resolve_node(&graph, &node)?;
-                let current = if hw {
-                    n.hw_volume.as_ref().map(|h| h.level as f64)
-                } else {
-                    n.volume.as_ref().map(|v| v.level() as f64)
+                if !hw {
+                    let (current, muted) = self.volume_state(&n).ok_or_else(|| self.no_volume_reason(&n))?;
+                    let level = match value {
+                        None => return Ok((self.level_json(&n, current, muted), false)),
+                        Some(text) => parse_level(&text, current)?,
+                    };
+                    self.as_mut().set_target_level(n.id, level);
+                    return Ok((self.level_json(&n, level, muted), true));
                 }
-                .ok_or_else(|| format!("{} has no {}volume", n.display_name(), if hw { "hardware " } else { "" }))?;
+                let current = n
+                    .hw_volume
+                    .as_ref()
+                    .map(|h| h.level as f64)
+                    .ok_or_else(|| format!("{} has no hardware volume", n.display_name()))?;
                 match value {
-                    None => Ok((json!({ "node": n.display_name(), "id": n.id, "volume": current, "hw": hw }), false)),
+                    None => Ok((json!({ "node": n.display_name(), "id": n.id, "volume": current, "hw": true }), false)),
                     Some(text) => {
                         let level = parse_level(&text, current)?;
-                        if hw {
-                            self.as_mut().set_node_hw_volume(n.id, level);
-                        } else {
-                            self.as_mut().set_node_volume(n.id, level);
-                        }
-                        Ok((json!({ "node": n.display_name(), "id": n.id, "volume": level, "hw": hw }), true))
+                        self.as_mut().set_node_hw_volume(n.id, level);
+                        Ok((json!({ "node": n.display_name(), "id": n.id, "volume": level, "hw": true }), true))
                     }
                 }
             }
             Request::Mute { node, state, hw } => {
                 let graph = self.graph_state()?;
                 let n = self.resolve_node(&graph, &node)?;
-                let current = if hw {
-                    n.hw_volume.as_ref().and_then(|h| h.mute)
-                } else {
-                    n.volume.as_ref().map(|v| v.mute)
+                if !hw {
+                    let (_, current) = self.volume_state(&n).ok_or_else(|| format!("{} can't be muted", n.display_name()))?;
+                    let muted = state.apply(current);
+                    self.as_mut().set_target_muted(n.id, muted);
+                    return Ok((json!({ "node": n.display_name(), "id": n.id, "muted": muted, "hw": false }), true));
                 }
-                .ok_or_else(|| format!("{} can't be {}muted", n.display_name(), if hw { "hardware-" } else { "" }))?;
+                let current = n
+                    .hw_volume
+                    .as_ref()
+                    .and_then(|h| h.mute)
+                    .ok_or_else(|| format!("{} can't be hardware-muted", n.display_name()))?;
                 let muted = state.apply(current);
-                if hw {
-                    self.as_mut().set_node_hw_mute(n.id, muted);
-                } else {
-                    self.as_mut().set_node_mute(n.id, muted);
-                }
-                Ok((json!({ "node": n.display_name(), "id": n.id, "muted": muted, "hw": hw }), true))
+                self.as_mut().set_node_hw_mute(n.id, muted);
+                Ok((json!({ "node": n.display_name(), "id": n.id, "muted": muted, "hw": true }), true))
             }
+            Request::Master { value } => {
+                let n = self.master_node().ok_or_else(|| self.no_master_reason())?;
+                let (current, muted) = self.volume_state(&n).ok_or_else(|| self.no_master_reason())?;
+                match value {
+                    None => Ok((self.level_json(&n, current, muted), false)),
+                    Some(text) => {
+                        let level = parse_level(&text, current)?;
+                        self.as_mut().set_target_level(n.id, level);
+                        Ok((self.level_json(&n, level, muted), true))
+                    }
+                }
+            }
+            Request::MasterMute { state } => {
+                let n = self.master_node().ok_or_else(|| self.no_master_reason())?;
+                let (level, current) = self.volume_state(&n).ok_or_else(|| self.no_master_reason())?;
+                let muted = state.apply(current);
+                self.as_mut().set_target_muted(n.id, muted);
+                Ok((self.level_json(&n, level, muted), true))
+            }
+            Request::MasterTarget { node, clear } => {
+                if clear {
+                    self.as_mut().set_master_key(None);
+                } else if let Some(q) = node {
+                    let graph = self.graph_state()?;
+                    let n = self.resolve_node(&graph, &q)?;
+                    if self.volume_state(&n).is_none() {
+                        return Err(self.no_volume_reason(&n));
+                    }
+                    let key = self.volume_key(&n);
+                    self.as_mut().set_master_key(Some(key));
+                }
+                Ok((self.master_target_json(), clear))
+            }
+            Request::PluginVolume { plugin, param, scale, clear } => self.as_mut().control_plugin_volume(&plugin, param.as_deref(), scale.as_deref(), clear),
+            Request::Tray { node, state } => self.as_mut().control_tray(node.as_deref(), state),
             Request::Default { node, clear } => {
                 if clear {
                     self.as_mut().set_default_node(QString::from(""));
@@ -725,17 +748,7 @@ impl qobject::AppController {
             Request::Param { plugin, param, value } => {
                 let id = self.resolve_plugin(&plugin)?;
                 let info = self.plugin_info(id)?;
-                let want = crate::osc::slug(&param);
-                let p = info
-                    .parameters
-                    .iter()
-                    .find(|p| p.symbol == param)
-                    .or_else(|| info.parameters.iter().find(|p| p.symbol.eq_ignore_ascii_case(&param)))
-                    .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && p.name.eq_ignore_ascii_case(&param)))
-                    .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && crate::osc::slug(&p.name) == want))
-                    .or_else(|| param.parse::<usize>().ok().and_then(|i| info.parameters.iter().find(|p| p.port_index == i)))
-                    .cloned()
-                    .ok_or_else(|| format!("{} has no parameter \"{param}\"", info.display_name))?;
+                let p = find_param(&info, &param)?;
                 match value {
                     None => Ok((json!({ "plugin": info.display_name, "param": param_json(&p) }), false)),
                     Some(text) => {
@@ -1076,6 +1089,158 @@ impl qobject::AppController {
         Ok((json!({ "disconnected": rows }), true))
     }
 
+    fn level_json(&self, n: &Node, level: f64, muted: bool) -> Value {
+        let key = self.volume_key(n);
+        let mut v = json!({
+            "node": self.volume_name(n),
+            "id": n.id,
+            "key": key,
+            "volume": level,
+            "db": db_json(level),
+            "muted": muted,
+            "hw": false,
+        });
+        if let Some(s) = self.plugin_volume(n.id) {
+            v["param"] = json!(if s.param.name.is_empty() { s.param.symbol.clone() } else { s.param.name.clone() });
+        }
+        v
+    }
+
+    fn no_volume_reason(&self, n: &Node) -> String {
+        if n.node_type == Some(NodeType::Plugin) {
+            format!(
+                "{} has no volume yet; pick one of its parameters with: zbctl plugin volume \"{}\" PARAM",
+                self.volume_name(n),
+                self.volume_name(n)
+            )
+        } else {
+            format!("{} has no volume", n.display_name())
+        }
+    }
+
+    fn no_master_reason(&self) -> String {
+        match self.rust().volumes.master.as_deref() {
+            Some(key) => format!("The master volume node ({key}) isn't here right now, or has no volume."),
+            None => "No master volume: mark a node with zbctl master --set NODE, or set a default node.".into(),
+        }
+    }
+
+    fn master_target_json(&self) -> Value {
+        let explicit = self.rust().volumes.master.clone();
+        let node = self.master_node();
+        let state = node.as_ref().and_then(|n| self.volume_state(n));
+        json!({
+            "key": explicit,
+            "fallback": explicit.is_none(),
+            "node": node.as_ref().map(|n| self.volume_name(n)),
+            "id": node.as_ref().map(|n| n.id),
+            "volume": state.map(|s| s.0),
+            "muted": state.map(|s| s.1),
+        })
+    }
+
+    fn plugin_volume_json(&self, id: u64) -> Result<Value, String> {
+        let info = self.plugin_info(id)?;
+        let mut v = json!({ "plugin": info.display_name, "param": Value::Null });
+        if let Some(node_id) = info.pw_node_id
+            && let Some(s) = self.plugin_volume(node_id)
+        {
+            v["param"] = json!({
+                "index": s.param.port_index,
+                "symbol": s.param.symbol,
+                "name": s.param.name,
+                "scale": s.mapping.scale.as_str(),
+                "value": s.param.value,
+                "min": s.param.min,
+                "max": s.param.max,
+            });
+            if let Some(n) = self.rust().graph.as_ref().and_then(|g| g.get_node(node_id))
+                && let Some((level, muted)) = self.volume_state(&n)
+            {
+                v["volume"] = json!(level);
+                v["db"] = db_json(level);
+                v["muted"] = json!(muted);
+            }
+        } else if let Some(m) = self.rust().volumes.plugin(&info.stable_id) {
+            v["param"] = json!({ "index": m.port_index, "symbol": m.symbol, "scale": m.scale.as_str() });
+        }
+        Ok(v)
+    }
+
+    fn control_plugin_volume(
+        mut self: Pin<&mut Self>,
+        plugin: &str,
+        param: Option<&str>,
+        scale: Option<&str>,
+        clear: bool,
+    ) -> Reply {
+        let id = self.resolve_plugin(plugin)?;
+        let info = self.plugin_info(id)?;
+        let scale = match scale {
+            Some(text) => Some(
+                vol::Scale::parse(text).ok_or_else(|| format!("\"{text}\" is not a scale: use db, gain or range"))?,
+            ),
+            None => None,
+        };
+        if clear {
+            self.as_mut().map_plugin_volume(id, None, None)?;
+            return Ok((self.plugin_volume_json(id)?, true));
+        }
+        let port = match param {
+            Some(text) => Some(find_param(&info, text)?.port_index),
+            None if scale.is_some() => Some(
+                self.rust()
+                    .volumes
+                    .plugin(&info.stable_id)
+                    .map(|m| m.find_param(&info.parameters).map(|p| p.port_index).unwrap_or(m.port_index))
+                    .ok_or_else(|| format!("{} has no volume parameter yet; name one first", info.display_name))?,
+            ),
+            None => return Ok((self.plugin_volume_json(id)?, false)),
+        };
+        self.as_mut().map_plugin_volume(id, port, scale)?;
+        Ok((self.plugin_volume_json(id)?, true))
+    }
+
+    fn control_tray(mut self: Pin<&mut Self>, node: Option<&str>, state: Option<zestbay_ctl::Switch>) -> Reply {
+        let available = self.rust().tray_state.is_some();
+        let Some(q) = node else {
+            let keys = self.rust().volumes.tray.clone();
+            let rows: Vec<Value> = keys
+                .iter()
+                .map(|key| {
+                    let n = self.node_by_volume_key(key);
+                    let state = n.as_ref().and_then(|n| self.volume_state(n));
+                    json!({
+                        "key": key,
+                        "node": n.as_ref().map(|n| self.volume_name(n)),
+                        "id": n.as_ref().map(|n| n.id),
+                        "volume": state.map(|s| s.0),
+                        "muted": state.map(|s| s.1),
+                    })
+                })
+                .collect();
+            return Ok((json!({ "trayAvailable": available, "nodes": rows }), false));
+        };
+        let graph = self.graph_state()?;
+        let n = self.resolve_node(&graph, q)?;
+        let key = self.volume_key(&n);
+        let current = self.rust().volumes.in_tray(&key);
+        let on = match state {
+            None => current,
+            Some(s) => s.apply(current),
+        };
+        if on && !current && self.volume_state(&n).is_none() {
+            return Err(self.no_volume_reason(&n));
+        }
+        if on != current {
+            self.as_mut().set_tray_key(&key, on);
+        }
+        Ok((
+            json!({ "node": self.volume_name(&n), "id": n.id, "key": key, "tray": on, "trayAvailable": available }),
+            false,
+        ))
+    }
+
     fn control_add_plugin(mut self: Pin<&mut Self>, query: &str, format: Option<&str>) -> Reply {
         let (uri, name, fmt) = {
             let mgr = self.rust().plugin_manager.as_ref().ok_or("ZestBay is still starting up.")?;
@@ -1111,6 +1276,24 @@ impl qobject::AppController {
     }
 }
 
+fn find_param(info: &crate::plugin::PluginInstanceInfo, param: &str) -> Result<crate::plugin::ParameterValue, String> {
+    let want = crate::osc::slug(param);
+    info.parameters
+        .iter()
+        .find(|p| p.symbol == param)
+        .or_else(|| info.parameters.iter().find(|p| p.symbol.eq_ignore_ascii_case(param)))
+        .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && p.name.eq_ignore_ascii_case(param)))
+        .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && crate::osc::slug(&p.name) == want))
+        .or_else(|| param.parse::<usize>().ok().and_then(|i| info.parameters.iter().find(|p| p.port_index == i)))
+        .cloned()
+        .ok_or_else(|| format!("{} has no parameter \"{param}\"", info.display_name))
+}
+
+fn db_json(level: f64) -> Value {
+    let db = vol::level_to_db(level);
+    if db.is_finite() { json!((db * 10.0).round() / 10.0) } else { Value::Null }
+}
+
 fn param_json(p: &crate::plugin::ParameterValue) -> Value {
     json!({
         "index": p.port_index,
@@ -1139,18 +1322,6 @@ mod tests {
             default: 0.0,
             is_toggle: false,
         }
-    }
-
-    #[test]
-    fn volume_levels() {
-        assert_eq!(parse_level("50%", 0.2).unwrap(), 0.5);
-        assert_eq!(parse_level("0.25", 0.2).unwrap(), 0.25);
-        assert!((parse_level("+5%", 0.5).unwrap() - 0.55).abs() < 1e-9);
-        assert!((parse_level("-10%", 0.5).unwrap() - 0.4).abs() < 1e-9);
-        assert_eq!(parse_level("150%", 0.0).unwrap(), 1.0);
-        assert_eq!(parse_level("-50%", 0.2).unwrap(), 0.0);
-        assert!(parse_level("loud", 0.5).is_err());
-        assert!(parse_level("nan", 0.5).is_err());
     }
 
     #[test]
