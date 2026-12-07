@@ -98,23 +98,31 @@ Item {
         }
 
         ZbMenuItem {
-            readonly property bool hasVolume: graph.contextNode !== null && typeof graph.contextNode.volume === "number"
+            readonly property var liveNode: {
+                graph.nodes;
+                return graph.contextNode !== null ? graph.findNodeData(graph.contextNode.id) : null;
+            }
+            readonly property bool hasVolume: liveNode !== null && typeof liveNode.volume === "number"
             text: "Volume icon in tray"
             checkable: true
-            checked: graph.contextNode !== null && graph.contextNode.trayVolume === true
+            checked: liveNode !== null && liveNode.trayVolume === true
             visible: hasVolume && !graph.contextIsMeter && graph.controller.tray_available()
             height: visible ? implicitHeight : 0
-            onToggled: graph.controller.set_tray_volume(graph.contextNode.id, graph.contextNode.trayVolume !== true)
+            onToggled: graph.controller.set_tray_volume(liveNode.id, !checked)
         }
 
         ZbMenuItem {
-            readonly property bool hasVolume: graph.contextNode !== null && typeof graph.contextNode.volume === "number"
+            readonly property var liveNode: {
+                graph.nodes;
+                return graph.contextNode !== null ? graph.findNodeData(graph.contextNode.id) : null;
+            }
+            readonly property bool hasVolume: liveNode !== null && typeof liveNode.volume === "number"
             text: "Master volume"
             checkable: true
-            checked: graph.contextNode !== null && graph.contextNode.masterVolume === true
+            checked: liveNode !== null && liveNode.masterVolume === true
             visible: hasVolume && !graph.contextIsMeter
             height: visible ? implicitHeight : 0
-            onToggled: graph.controller.set_master_volume(graph.contextNode.id, graph.contextNode.masterVolume !== true)
+            onToggled: graph.controller.set_master_volume(liveNode.id, !checked)
         }
 
         ZbMenuItem {

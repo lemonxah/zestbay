@@ -289,8 +289,17 @@ Any node with a volume can be driven from the mixer, the tray, the keyboard and 
 - **A plugin's volume:** in a plugin's parameter window, press **VOL** on the parameter that should act as its volume (for example the Output volume of LSP Loudness Compensator). Pick how the 0–100% volume maps onto it: **dB** (100% is 0 dB, with the same curve PipeWire uses for its own volumes), **Gain** (a linear gain, 100% is 1.0) or **Range** (0–100% covers the whole range). ZestBay guesses the scale from the parameter. The plugin then gets a volume row on its node and a fader in the mixer, and mute sets the parameter to its lowest value and puts it back afterwards.
 - **Master volume:** right-click any node with a volume and choose **Master volume** (or use the Master switch in a plugin's parameter window). Scrolling on the ZestBay tray icon changes it, middle-click mutes it, and the tray tooltip and menu show it. When no node is marked, the [default node](#patchbay-rules) is used.
 - **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon: an orange ZestBay speaker whose lime waves show the level (one, two or three) and that shows a cross when muted. Its title and tooltip carry the node's name and level. Scroll it to change the volume, middle-click to mute, left-click to show ZestBay, and use its menu to remove it.
-- **Global volume keys:** turn on Preferences › Master volume › Global volume shortcuts. ZestBay asks the desktop (through the XDG GlobalShortcuts portal) for Master volume up, down and mute shortcuts and suggests the volume keys. Plasma already uses those keys for its own volume, so assign them to ZestBay in System Settings › Shortcuts. On desktops without the portal, bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead.
-- The step for a scroll notch or key press is set in Preferences (5% by default). The marked nodes and plugin volumes are saved with the session in `volume.json`.
+- **Global volume keys:** turn on Preferences › Master volume › Global volume shortcuts. ZestBay asks the desktop (through the XDG GlobalShortcuts portal) for Master volume up, down and mute shortcuts and suggests the volume keys. Plasma already uses those keys for its own volume, so assign them to ZestBay in System Settings › Shortcuts. On Hyprland the shortcuts show up in `hyprctl globalshortcuts`, and you bind them in `hyprland.conf`:
+
+  ```
+  bindl = , XF86AudioRaiseVolume, global, zestbay:master-volume-up
+  bindl = , XF86AudioLowerVolume, global, zestbay:master-volume-down
+  bindl = , XF86AudioMute, global, zestbay:master-volume-mute
+  ```
+
+  On desktops without the portal (or if you want the key to repeat while held), bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead, for example `bindel = , XF86AudioRaiseVolume, exec, zbctl master +5%` on Hyprland.
+- **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows a notification with the node's name, its new level as a bar and the speaker icon. It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
+- The step for a scroll notch or key press is set in Preferences (5% by default). Tray hosts disagree on which way is up: ZestBay follows KDE's convention on Plasma and LXQt and the GTK one everywhere else (Waybar, swaybar, GNOME). If scrolling feels backwards, turn on Preferences › Master volume › Reverse tray scroll. The marked nodes and plugin volumes are saved with the session in `volume.json`.
 
 ### Supported LV2 Extensions
 ZestBay provides a comprehensive set of LV2 host features, allowing it to load the vast majority of LV2 plugins:

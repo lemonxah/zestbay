@@ -892,21 +892,37 @@ function pointerReleased(graph, mouse) {
 function pointerWheel(graph, wheel) {
         takeFocusFromPointer(graph);
         var ctrl = !!(wheel.modifiers & Qt.ControlModifier);
-        var wheelHit = graph.findButtonAt(wheel.x, wheel.y);
-        if (wheelHit && wheelHit.kind && wheel.angleDelta.y !== 0) {
-            var wn = graph.findNodeData(wheelHit.nodeId);
-            if (wn) {
-                var step = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
-                graph.setVolume(wn.id, Math.round((graph.nodeVolume(wn, wheelHit.kind) + step) * 20) / 20, true, wheelHit.kind);
+        var shift = !!(wheel.modifiers & Qt.ShiftModifier);
+        var now = Date.now();
+        var mods = (ctrl ? 1 : 0) | (shift ? 2 : 0);
+        var burst = graph.wheelBurst;
+        var continuing = !!burst && burst.mods === mods && now - burst.t < 250;
+        if (!continuing) {
+            burst = {
+                mods: mods,
+                kind: "",
+                nodeId: -1,
+                volumeKind: "",
+                rest: 0
+            };
+            var wheelHit = graph.findButtonAt(wheel.x, wheel.y);
+            if (wheelHit && wheelHit.kind && wheel.angleDelta.y !== 0) {
+                burst.kind = "volume";
+                burst.nodeId = wheelHit.nodeId;
+                burst.volumeKind = wheelHit.kind;
+            } else {
+                var panByDefault = graph.wheelMode === "pan" || wheelFromTouchpad(wheel);
+                burst.kind = shift || (panByDefault ? !ctrl : ctrl) ? "pan" : "zoom";
             }
+        }
+        burst.t = now;
+        graph.wheelBurst = burst;
+        if (burst.kind === "volume") {
+            wheelVolume(graph, burst, wheel.angleDelta.y);
             return;
         }
-        var shift = !!(wheel.modifiers & Qt.ShiftModifier);
-        var touchpad = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0;
         var sideways = wheel.angleDelta.y === 0 && wheel.pixelDelta.y === 0;
-        var panByDefault = graph.wheelMode === "pan" || touchpad;
-        var pan = shift || sideways || (panByDefault ? !ctrl : ctrl);
-        if (pan) {
+        if (burst.kind === "pan" || sideways) {
             graph.panByWheel(wheel);
             return;
         }
@@ -914,6 +930,29 @@ function pointerWheel(graph, wheel) {
             return;
         graph.zoomAt(wheel.x, wheel.y, graph.zoom * Math.pow(1.1, wheel.angleDelta.y / 120));
     }
+
+function wheelVolume(graph, burst, delta) {
+        var wn = graph.findNodeData(burst.nodeId);
+        if (!wn || delta === 0)
+            return;
+        if (burst.rest !== 0 && (burst.rest > 0) !== (delta > 0))
+            burst.rest = 0;
+        burst.rest += delta;
+        var notches = burst.rest > 0 ? Math.floor(burst.rest / 120) : Math.ceil(burst.rest / 120);
+        if (notches === 0)
+            return;
+        burst.rest -= notches * 120;
+        var level = graph.nodeVolume(wn, burst.volumeKind) + notches * 0.05;
+        graph.setVolume(wn.id, Math.round(level * 20) / 20, true, burst.volumeKind);
+}
+
+function wheelFromTouchpad(wheel) {
+        if (wheel.phase !== Qt.NoScrollPhase)
+            return true;
+        if (Qt.platform.pluginName === "xcb")
+            return !!wheel.device && wheel.device.type === PointerDevice.TouchPad;
+        return false;
+}
 
 function panByWheel(graph, wheel) {
         var step = Qt.styleHints.wheelScrollLines * 20;

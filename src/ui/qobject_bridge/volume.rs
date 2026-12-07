@@ -238,10 +238,17 @@ impl qobject::AppController {
         Some(!muted)
     }
 
+    pub(super) fn show_volume_osd(&self, n: &Node) {
+        if let Some(entry) = self.volume_entry(n, self.volume_key(n)) {
+            crate::osd::show(entry);
+        }
+    }
+
     pub(super) fn step_master(mut self: Pin<&mut Self>, steps: i32) {
         match self.master_node() {
             Some(n) => {
                 self.as_mut().step_volume(&n, steps);
+                self.show_volume_osd(&n);
             }
             None => log::info!("Master volume step ignored: no master volume node"),
         }
@@ -251,6 +258,7 @@ impl qobject::AppController {
         match self.master_node() {
             Some(n) => {
                 self.as_mut().toggle_volume_mute(&n);
+                self.show_volume_osd(&n);
             }
             None => log::info!("Master mute ignored: no master volume node"),
         }
@@ -395,11 +403,13 @@ impl qobject::AppController {
             TrayAction::NodeStep(key, steps) => {
                 if let Some(n) = self.node_by_volume_key(&key) {
                     self.as_mut().step_volume(&n, steps);
+                    self.show_volume_osd(&n);
                 }
             }
             TrayAction::NodeMute(key) => {
                 if let Some(n) = self.node_by_volume_key(&key) {
                     self.as_mut().toggle_volume_mute(&n);
+                    self.show_volume_osd(&n);
                 }
             }
             TrayAction::RemoveFromTray(key) => self.as_mut().set_tray_key(&key, false),

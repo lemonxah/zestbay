@@ -168,6 +168,7 @@ Item {
     property bool groupDragging: false
 
     property string wheelMode: "zoom"
+    property var wheelBurst: null
     property string dragAction: "pan"
     onDragActionChanged: updateCursor()
     readonly property var hostWindow: Window.window

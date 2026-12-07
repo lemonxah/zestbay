@@ -5,6 +5,7 @@ mod restart;
 mod shortcuts;
 mod layout;
 mod osc;
+mod osd;
 mod patchbay;
 mod presets;
 mod subgraph;

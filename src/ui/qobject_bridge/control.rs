@@ -611,6 +611,7 @@ impl qobject::AppController {
                     Some(text) => {
                         let level = parse_level(&text, current)?;
                         self.as_mut().set_target_level(n.id, level);
+                        self.show_volume_osd(&n);
                         Ok((self.level_json(&n, level, muted), true))
                     }
                 }
@@ -620,6 +621,7 @@ impl qobject::AppController {
                 let (level, current) = self.volume_state(&n).ok_or_else(|| self.no_master_reason())?;
                 let muted = state.apply(current);
                 self.as_mut().set_target_muted(n.id, muted);
+                self.show_volume_osd(&n);
                 Ok((self.level_json(&n, level, muted), true))
             }
             Request::MasterTarget { node, clear } => {

@@ -1009,6 +1009,20 @@ ZbWindow {
                                 : "Not available: " + volumeSection.shortcutStatus.replace(/^unavailable: /, "") + ". Bind your volume keys to zbctl master +5%, zbctl master -5% and zbctl master --mute instead."
                         }
                         ZbDivider { Layout.fillWidth: true }
+                        ToggleRow {
+                            title: "Volume pop-up"
+                            description: "Show a notification with the new level when the tray icons, the volume shortcuts or zbctl master change a volume."
+                            key: "volume_osd"
+                            fallback: true
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        ToggleRow {
+                            title: "Reverse tray scroll"
+                            description: "Swap which way scrolling on the tray icons changes the volume. Trays disagree on the direction; ZestBay guesses from your desktop."
+                            key: "tray_scroll_reverse"
+                            fallback: false
+                        }
+                        ZbDivider { Layout.fillWidth: true }
                         NumberRow {
                             title: "Volume step (%)"
                             description: "How much one scroll notch, shortcut press or tray step changes the volume. 1–25."

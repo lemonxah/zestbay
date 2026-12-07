@@ -24,6 +24,8 @@ impl qobject::AppController {
             prefs.pw_operation_cooldown_ms,
         );
         crate::plugin::paths::set_config(prefs.plugin_paths.clone());
+        crate::tray::set_reverse_scroll(prefs.tray_scroll_reverse);
+        crate::osd::set_enabled(prefs.volume_osd);
         self.as_mut().rust_mut().prefs = prefs;
         self.as_mut().restart_osc();
         self.as_mut().start_control();

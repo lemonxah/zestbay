@@ -47,7 +47,7 @@ impl VolumeEntry {
         }
     }
 
-    fn state(&self) -> usize {
+    pub fn state(&self) -> usize {
         if self.muted || self.level <= 0.0 {
             0
         } else if self.level < 0.34 {
@@ -92,6 +92,10 @@ const VOLUME_PIXMAPS: [[(i32, &[u8]); 3]; 4] = [
     volume_pixmaps!("high"),
 ];
 
+pub fn volume_png(state: usize) -> &'static [u8] {
+    VOLUME_PNGS[state.min(VOLUME_PNGS.len() - 1)]
+}
+
 const VOLUME_PNGS: [&[u8]; 4] = [
     include_bytes!("../images/zestvol-muted.png"),
     include_bytes!("../images/zestvol-low.png"),
@@ -112,6 +116,24 @@ const _: () = {
     }
 };
 
+static REVERSE_SCROLL: AtomicBool = AtomicBool::new(false);
+
+pub fn set_reverse_scroll(reverse: bool) {
+    REVERSE_SCROLL.store(reverse, Ordering::Relaxed);
+}
+
+fn host_counts_up_as_positive(desktop: &str) -> bool {
+    desktop
+        .split(':')
+        .any(|d| d.eq_ignore_ascii_case("KDE") || d.eq_ignore_ascii_case("LXQt"))
+}
+
+fn up_steps(steps: i32) -> i32 {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let up_positive = host_counts_up_as_positive(&desktop) != REVERSE_SCROLL.load(Ordering::Relaxed);
+    if up_positive { steps } else { -steps }
+}
+
 #[derive(Default)]
 struct ScrollSteps {
     rest: i32,
@@ -120,9 +142,13 @@ struct ScrollSteps {
 impl ScrollSteps {
     fn add(&mut self, delta: i32) -> i32 {
         const NOTCH: i32 = 120;
-        if delta.abs() == 1 {
+        const UNIT_LIMIT: i32 = 10;
+        if delta == 0 {
+            return 0;
+        }
+        if delta.abs() <= UNIT_LIMIT {
             self.rest = 0;
-            return delta;
+            return delta.signum();
         }
         if self.rest.signum() * delta.signum() < 0 {
             self.rest = 0;
@@ -289,7 +315,7 @@ impl ksni::Tray for ZestBayTray {
     }
 
     fn scroll(&mut self, delta: i32, _orientation: ksni::Orientation) {
-        let steps = self.scroll.add(delta);
+        let steps = up_steps(self.scroll.add(delta));
         if steps != 0 {
             self.state.push_action(TrayAction::MasterStep(steps));
         }
@@ -539,7 +565,7 @@ impl ksni::Tray for VolumeIcon {
     }
 
     fn scroll(&mut self, delta: i32, _orientation: ksni::Orientation) {
-        let steps = self.scroll.add(delta);
+        let steps = up_steps(self.scroll.add(delta));
         if steps != 0 {
             self.state.push_action(TrayAction::NodeStep(self.entry.key.clone(), steps));
         }
@@ -663,6 +689,20 @@ mod tests {
         let mut t = ScrollSteps::default();
         assert_eq!(t.add(1), 1);
         assert_eq!(t.add(-1), -1);
+        assert_eq!(t.add(2), 1);
+        assert_eq!(t.add(-2), -1);
+        assert_eq!(t.add(0), 0);
+        assert_eq!(t.add(15), 0);
+    }
+
+    #[test]
+    fn scroll_direction_follows_the_tray_host() {
+        assert!(host_counts_up_as_positive("KDE"));
+        assert!(host_counts_up_as_positive("lxqt"));
+        assert!(host_counts_up_as_positive("ubuntu:KDE"));
+        assert!(!host_counts_up_as_positive("Hyprland"));
+        assert!(!host_counts_up_as_positive("ubuntu:GNOME"));
+        assert!(!host_counts_up_as_positive(""));
     }
 
     #[test]
