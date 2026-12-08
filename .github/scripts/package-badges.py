@@ -1,7 +1,11 @@
+import functools
+import io
 import json
 import os
 import re
+import subprocess
 import sys
+import tarfile
 import urllib.parse
 import urllib.request
 
@@ -9,7 +13,10 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "lemonxah/zestbay")
 AGENT = f"zestbay-package-badges (+https://github.com/{REPO})"
 LAUNCHPAD = "https://api.launchpad.net/1.0/~lemonxah/+archive/ubuntu/tools"
 COPR = "https://copr.fedorainfracloud.org/api_3/package/"
-REPOLOGY = "https://repology.org/api/v1/project/zestbay"
+ARCH = "https://archlinux.org/packages/search/json/?name=zestbay"
+CACHYOS = "https://mirror.cachyos.org/repo/x86_64_v3/cachyos-extra-v3/cachyos-extra-v3.db"
+MANJARO = "https://repo.manjaro.org/repo/{}/extra/x86_64/extra.db"
+ZSTD = b"\x28\xb5\x2f\xfd"
 
 CURRENT = "96dc2e"
 BEHIND = "e05d44"
@@ -116,9 +123,40 @@ def ppa(series):
     return max(versions, key=lambda v: numbers(v) or (), default=None)
 
 
-def repology(repo):
-    rows = [r for r in fetch(REPOLOGY) if r.get("repo") == repo]
-    return max((r["version"] for r in rows), key=lambda v: numbers(v) or (), default=None)
+@functools.cache
+def arch():
+    rows = [r for r in fetch(ARCH).get("results", []) if r.get("pkgname") == "zestbay"]
+    return max((r["pkgver"] for r in rows), key=lambda v: numbers(v) or (), default=None)
+
+
+def download(url):
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        return response.read()
+
+
+def desc(text):
+    fields = {}
+    for block in text.split("\n\n"):
+        lines = block.strip().split("\n")
+        if lines[0].startswith("%"):
+            fields[lines[0]] = lines[1:]
+    return fields
+
+
+def pacman_db(url):
+    data = download(url)
+    if data.startswith(ZSTD):
+        data = subprocess.run(["zstd", "-dcq"], input=data, capture_output=True, check=True).stdout
+    versions = []
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as db:
+        for member in db:
+            if not (member.isfile() and member.name.startswith("zestbay-") and member.name.endswith("/desc")):
+                continue
+            fields = desc(db.extractfile(member).read().decode())
+            if fields.get("%NAME%") == ["zestbay"] and fields.get("%VERSION%"):
+                versions.append(fields["%VERSION%"][0].split(":", 1)[-1])
+    return max(versions, key=lambda v: numbers(v) or (), default=None)
 
 
 def audinux():
@@ -166,8 +204,11 @@ def main():
         "release": lambda: latest,
         "ubuntu-24.04": lambda: ppa("noble"),
         "ubuntu-26.04": lambda: ppa("resolute"),
-        "arch": lambda: repology("arch"),
-        "manjaro": lambda: repology("manjaro_stable"),
+        "arch": arch,
+        "cachyos": lambda: pacman_db(CACHYOS),
+        "endeavouros": arch,
+        "manjaro-stable": lambda: pacman_db(MANJARO.format("stable")),
+        "manjaro-unstable": lambda: pacman_db(MANJARO.format("unstable")),
         "fedora-audinux": audinux,
     }
     for name, get in sources.items():
