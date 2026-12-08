@@ -183,6 +183,49 @@ function hasVolume(graph, n) {
     return !!n && typeof n.volume === "number";
 }
 
+function volumeHasDb(graph, n) {
+    return !!n && n.volumeScale !== "range";
+}
+
+function volumeInDb(graph, n) {
+    return graph.volumeDb && volumeHasDb(graph, n);
+}
+
+function stepVolumeLevel(graph, n, kind, level, notches) {
+    if (notches === 0)
+        return level;
+    if (kind === "hw" || !volumeInDb(graph, n)) {
+        var pct = Math.max(1, graph.volumeStepPercent) / 100;
+        var stepped = Math.round((level + notches * pct) / pct) * pct;
+        return Math.max(0, Math.min(1, stepped));
+    }
+    var floor = -60;
+    var step = Math.max(1, graph.volumeStepDb);
+    var offset = volumeDbOffset(graph, n);
+    if (level <= 0) {
+        if (notches < 0)
+            return 0;
+        var first = Math.ceil((floor + offset) / step) * step;
+        return Math.pow(10, Math.min(0, first + (notches - 1) * step - offset) / 60);
+    }
+    var db = 60 * Math.log(Math.min(1, level)) / Math.LN10 + offset;
+    var grid = notches > 0 ? Math.floor(db / step + 1e-9) : Math.ceil(db / step - 1e-9);
+    var target = (grid + notches) * step - offset;
+    if (target < floor)
+        return 0;
+    return Math.pow(10, Math.min(0, target) / 60);
+}
+
+function volumeDbOffset(graph, n) {
+    return n && typeof n.volumeDbOffset === "number" ? n.volumeDbOffset : 0;
+}
+
+function volumeDbText(graph, level, offset) {
+    if (level <= 0.001)
+        return "-\u221e dB";
+    return (60 * Math.log(level) / Math.LN10 + (offset || 0)).toFixed(1) + " dB";
+}
+
 function hasHwVolume(graph, n) {
     return !!n && typeof n.hwVolume === "number";
 }

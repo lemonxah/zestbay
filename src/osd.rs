@@ -63,11 +63,10 @@ fn icon_paths() -> Vec<String> {
 }
 
 pub fn body_text(entry: &VolumeEntry) -> String {
-    let percent = (entry.level * 100.0).round() as i32;
     if entry.muted {
-        format!("Muted ({percent}%)")
+        format!("Muted ({})", entry.level_text())
     } else {
-        format!("{percent}%")
+        entry.level_text()
     }
 }
 
@@ -136,9 +135,14 @@ mod tests {
 
     #[test]
     fn body_shows_percent_and_mute() {
-        let mut e = VolumeEntry { key: "k".into(), name: "Headphones".into(), level: 0.456, muted: false };
+        let mut e = VolumeEntry { key: "k".into(), name: "Headphones".into(), level: 0.456, muted: false, db: false, db_offset: 0.0 };
         assert_eq!(body_text(&e), "46%");
         e.muted = true;
         assert_eq!(body_text(&e), "Muted (46%)");
+        e.db = true;
+        assert_eq!(body_text(&e), "Muted (-20.5 dB)");
+        e.muted = false;
+        e.level = 0.0;
+        assert_eq!(body_text(&e), "-\u{221e} dB");
     }
 }

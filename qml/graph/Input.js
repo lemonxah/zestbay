@@ -942,8 +942,7 @@ function wheelVolume(graph, burst, delta) {
         if (notches === 0)
             return;
         burst.rest -= notches * 120;
-        var level = graph.nodeVolume(wn, burst.volumeKind) + notches * 0.05;
-        graph.setVolume(wn.id, Math.round(level * 20) / 20, true, burst.volumeKind);
+        graph.setVolume(wn.id, graph.stepVolumeLevel(wn, burst.volumeKind, graph.nodeVolume(wn, burst.volumeKind), notches), true, burst.volumeKind);
 }
 
 function wheelFromTouchpad(wheel) {

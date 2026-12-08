@@ -566,7 +566,7 @@ impl qobject::AppController {
                     let (current, muted) = self.volume_state(&n).ok_or_else(|| self.no_volume_reason(&n))?;
                     let level = match value {
                         None => return Ok((self.level_json(&n, current, muted), false)),
-                        Some(text) => parse_level(&text, current)?,
+                        Some(text) => parse_level(&text, current, self.volume_db_offset(&n))?,
                     };
                     self.as_mut().set_target_level(n.id, level);
                     return Ok((self.level_json(&n, level, muted), true));
@@ -579,7 +579,7 @@ impl qobject::AppController {
                 match value {
                     None => Ok((json!({ "node": n.display_name(), "id": n.id, "volume": current, "hw": true }), false)),
                     Some(text) => {
-                        let level = parse_level(&text, current)?;
+                        let level = parse_level(&text, current, self.volume_db_offset(&n))?;
                         self.as_mut().set_node_hw_volume(n.id, level);
                         Ok((json!({ "node": n.display_name(), "id": n.id, "volume": level, "hw": true }), true))
                     }
@@ -609,7 +609,7 @@ impl qobject::AppController {
                 match value {
                     None => Ok((self.level_json(&n, current, muted), false)),
                     Some(text) => {
-                        let level = parse_level(&text, current)?;
+                        let level = parse_level(&text, current, self.volume_db_offset(&n))?;
                         self.as_mut().set_target_level(n.id, level);
                         self.show_volume_osd(&n);
                         Ok((self.level_json(&n, level, muted), true))
@@ -638,7 +638,9 @@ impl qobject::AppController {
                 }
                 Ok((self.master_target_json(), clear))
             }
-            Request::PluginVolume { plugin, param, scale, clear } => self.as_mut().control_plugin_volume(&plugin, param.as_deref(), scale.as_deref(), clear),
+            Request::PluginVolume { plugin, param, scale, clear, options } => {
+                self.as_mut().control_plugin_volume(&plugin, param.as_deref(), scale.as_deref(), clear, &options)
+            }
             Request::Tray { node, state } => self.as_mut().control_tray(node.as_deref(), state),
             Request::Default { node, clear } => {
                 if clear {
@@ -1103,7 +1105,7 @@ impl qobject::AppController {
             "id": n.id,
             "key": key,
             "volume": level,
-            "db": db_json(level),
+            "db": db_json(level, self.volume_db_offset(n)),
             "muted": muted,
             "hw": false,
         });
@@ -1160,12 +1162,16 @@ impl qobject::AppController {
                 "value": s.param.value,
                 "min": s.param.min,
                 "max": s.param.max,
+                "ceiling": s.mapping.ceiling,
+                "top": vol::top_value(&s.param, s.mapping.scale, s.mapping.ceiling),
             });
+            v["mute"] = json!(s.mapping.mute.as_str());
+            v["muteSwitch"] = json!(s.mapping.mute_switch);
             if let Some(n) = self.rust().graph.as_ref().and_then(|g| g.get_node(node_id))
                 && let Some((level, muted)) = self.volume_state(&n)
             {
                 v["volume"] = json!(level);
-                v["db"] = db_json(level);
+                v["db"] = db_json(level, s.mapping.db_offset(&s.param).unwrap_or(0.0));
                 v["muted"] = json!(muted);
             }
         } else if let Some(m) = self.rust().volumes.plugin(&info.stable_id) {
@@ -1180,9 +1186,27 @@ impl qobject::AppController {
         param: Option<&str>,
         scale: Option<&str>,
         clear: bool,
+        options: &zestbay_ctl::VolumeOptions,
     ) -> Reply {
         let id = self.resolve_plugin(plugin)?;
         let info = self.plugin_info(id)?;
+        let mute = match options.mute.as_deref() {
+            Some(text) => Some(vol::MuteMode::parse(text).ok_or_else(|| format!("\"{text}\" is not a mute mode: use lower, off or both"))?),
+            None => None,
+        };
+        let switch = match options.mute_switch.as_deref() {
+            Some("none") | Some("") => Some(None),
+            Some(text) => Some(Some(find_param(&info, text)?.symbol.clone())),
+            None => None,
+        };
+        let max = match options.max.as_deref() {
+            Some("default") | Some("") => Some(None),
+            Some(text) => {
+                let t = text.trim().trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace());
+                Some(Some(t.parse::<f32>().map_err(|_| format!("\"{text}\" is not a number; use a value or default"))?))
+            }
+            None => None,
+        };
         let scale = match scale {
             Some(text) => Some(
                 vol::Scale::parse(text).ok_or_else(|| format!("\"{text}\" is not a scale: use db, gain or range"))?,
@@ -1202,10 +1226,22 @@ impl qobject::AppController {
                     .map(|m| m.find_param(&info.parameters).map(|p| p.port_index).unwrap_or(m.port_index))
                     .ok_or_else(|| format!("{} has no volume parameter yet; name one first", info.display_name))?,
             ),
-            None => return Ok((self.plugin_volume_json(id)?, false)),
+            None => None,
         };
-        self.as_mut().map_plugin_volume(id, port, scale)?;
-        Ok((self.plugin_volume_json(id)?, true))
+        let mut changed = false;
+        if port.is_some() {
+            self.as_mut().map_plugin_volume(id, port, scale)?;
+            changed = true;
+        }
+        if let Some(max) = max {
+            self.as_mut().set_plugin_volume_ceiling(id, max)?;
+            changed = true;
+        }
+        if mute.is_some() || switch.is_some() {
+            self.as_mut().set_plugin_volume_mute(id, mute, switch)?;
+            changed = true;
+        }
+        Ok((self.plugin_volume_json(id)?, changed))
     }
 
     fn control_tray(mut self: Pin<&mut Self>, node: Option<&str>, state: Option<zestbay_ctl::Switch>) -> Reply {
@@ -1296,8 +1332,8 @@ fn find_param(info: &crate::plugin::PluginInstanceInfo, param: &str) -> Result<c
         .ok_or_else(|| format!("{} has no parameter \"{param}\"", info.display_name))
 }
 
-fn db_json(level: f64) -> Value {
-    let db = vol::level_to_db(level);
+fn db_json(level: f64, offset: f64) -> Value {
+    let db = vol::level_to_db(level) + offset;
     if db.is_finite() { json!((db * 10.0).round() / 10.0) } else { Value::Null }
 }
 

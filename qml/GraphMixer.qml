@@ -361,7 +361,7 @@ Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.top: kindTag.bottom
                                     anchors.topMargin: 2
-                                    text: Math.round(slider.value * 100) + "%"
+                                    text: fader.kind === "hw" ? (mixer.graph.volumeDb && fader.node && typeof fader.node.hwDb === "number" && !slider.pressed ? (fader.node.hwDb <= -99 ? "-\u221e" : fader.node.hwDb.toFixed(1)) + " dB" : Math.round(slider.value * 100) + "%") : mixer.graph.volumeInDb(fader.node) ? mixer.graph.volumeDbText(slider.value, fader.node) : Math.round(slider.value * 100) + "%"
                                     font.family: Theme.fontMono
                                     font.pixelSize: Theme.sizeBadge
                                     color: fader.muted ? Theme.textDisabled : Theme.textSecondary
@@ -380,13 +380,33 @@ Rectangle {
                                     to: 1
                                     stepSize: 0.05
                                     snapMode: Slider.NoSnap
-                                    wheelEnabled: true
+                                    wheelEnabled: false
                                     hoverEnabled: true
                                     focusPolicy: Qt.NoFocus
                                     padding: 0
                                     topPadding: 7
                                     bottomPadding: 7
                                     Accessible.name: strip.title + (fader.tag === "" ? "" : " " + fader.tag) + " volume"
+
+                                    property real wheelRest: 0
+
+                                    WheelHandler {
+                                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                        onWheel: event => {
+                                            var d = event.angleDelta.y !== 0 ? event.angleDelta.y : -event.angleDelta.x;
+                                            if (event.inverted)
+                                                d = -d;
+                                            if (slider.wheelRest !== 0 && (slider.wheelRest > 0) !== (d > 0))
+                                                slider.wheelRest = 0;
+                                            slider.wheelRest += d;
+                                            var notches = slider.wheelRest > 0 ? Math.floor(slider.wheelRest / 120) : Math.ceil(slider.wheelRest / 120);
+                                            event.accepted = true;
+                                            if (notches === 0 || !fader.node)
+                                                return;
+                                            slider.wheelRest -= notches * 120;
+                                            mixer.graph.setVolume(fader.nodeId, mixer.graph.stepVolumeLevel(fader.node, fader.kind, fader.level, notches), true, fader.kind);
+                                        }
+                                    }
 
                                     onMoved: mixer.graph.setVolume(fader.nodeId, value, false, fader.kind)
                                     onPressedChanged: if (!pressed)
@@ -431,7 +451,7 @@ Rectangle {
 
                                     ZbTooltip {
                                         visible: slider.hovered && !slider.pressed
-                                        text: strip.title + (fader.kind === "hw" ? " (hardware)" : fader.tag === "" ? "" : " (" + fader.tag.toLowerCase() + ")") + ": " + Math.round(slider.value * 100) + "%" + (fader.kind === "hw" && fader.node && typeof fader.node.hwDb === "number" ? ", " + fader.node.hwDb.toFixed(1) + " dB" : "")
+                                        text: strip.title + (fader.kind === "hw" ? " (hardware)" : fader.tag === "" ? "" : " (" + fader.tag.toLowerCase() + ")") + ": " + Math.round(slider.value * 100) + "%" + (fader.kind === "hw" && fader.node && typeof fader.node.hwDb === "number" ? ", " + fader.node.hwDb.toFixed(1) + " dB" : fader.kind !== "hw" && mixer.graph.volumeHasDb(fader.node) ? ", " + mixer.graph.volumeDbText(slider.value, fader.node) : "")
                                     }
                                 }
 

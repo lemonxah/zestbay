@@ -52,6 +52,23 @@ pub enum VdevKind {
     Source,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct VolumeOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mute: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mute_switch: Option<String>,
+}
+
+impl VolumeOptions {
+    pub fn is_empty(&self) -> bool {
+        self.max.is_none() && self.mute.is_none() && self.mute_switch.is_none()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
 pub enum Request {
@@ -95,6 +112,8 @@ pub enum Request {
         param: Option<String>,
         scale: Option<String>,
         clear: bool,
+        #[serde(default)]
+        options: VolumeOptions,
     },
     Tray {
         node: Option<String>,
@@ -216,12 +235,6 @@ impl Request {
                     node: None,
                     clear: false
                 }
-                | Request::PluginVolume {
-                    param: None,
-                    scale: None,
-                    clear: false,
-                    ..
-                }
                 | Request::Tray { state: None, .. }
                 | Request::Param { value: None, .. }
                 | Request::Exclusive { state: None }
@@ -229,6 +242,15 @@ impl Request {
                     node: None,
                     clear: false
                 }
+        ) || matches!(
+            self,
+            Request::PluginVolume {
+                param: None,
+                scale: None,
+                clear: false,
+                options,
+                ..
+            } if options.is_empty()
         )
     }
 }
@@ -425,11 +447,28 @@ mod tests {
         assert!(Request::MasterTarget { node: None, clear: false }.is_read_only());
         assert!(!Request::MasterTarget { node: None, clear: true }.is_read_only());
         assert!(
-            Request::PluginVolume { plugin: "x".into(), param: None, scale: None, clear: false }.is_read_only()
+            Request::PluginVolume { plugin: "x".into(), param: None, scale: None, clear: false, options: VolumeOptions::default() }
+                .is_read_only()
         );
         assert!(
-            !Request::PluginVolume { plugin: "x".into(), param: None, scale: Some("db".into()), clear: false }
-                .is_read_only()
+            !Request::PluginVolume {
+                plugin: "x".into(),
+                param: None,
+                scale: Some("db".into()),
+                clear: false,
+                options: VolumeOptions::default()
+            }
+            .is_read_only()
+        );
+        assert!(
+            !Request::PluginVolume {
+                plugin: "x".into(),
+                param: None,
+                scale: None,
+                clear: false,
+                options: VolumeOptions { max: Some("-12".into()), ..Default::default() }
+            }
+            .is_read_only()
         );
         assert!(Request::Tray { node: None, state: None }.is_read_only());
         assert!(!Request::Tray { node: Some("x".into()), state: Some(Switch::On) }.is_read_only());

@@ -32,18 +32,24 @@ pub struct VolumeEntry {
     pub name: String,
     pub level: f64,
     pub muted: bool,
+    pub db: bool,
+    pub db_offset: f64,
 }
 
 impl VolumeEntry {
-    fn percent(&self) -> String {
-        format!("{:.0}%", self.level * 100.0)
+    pub fn level_text(&self) -> String {
+        if self.db {
+            crate::volume::db_text(self.level, self.db_offset)
+        } else {
+            format!("{:.0}%", self.level * 100.0)
+        }
     }
 
     fn summary(&self) -> String {
         if self.muted {
-            format!("{} \u{2014} muted ({})", self.name, self.percent())
+            format!("{} \u{2014} muted ({})", self.name, self.level_text())
         } else {
-            format!("{} \u{2014} {}", self.name, self.percent())
+            format!("{} \u{2014} {}", self.name, self.level_text())
         }
     }
 
@@ -576,8 +582,7 @@ impl ksni::Tray for VolumeIcon {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        self.state.window_visible.store(true, Ordering::Release);
-        self.state.show_requested.store(true, Ordering::Release);
+        self.state.push_action(TrayAction::NodeMute(self.entry.key.clone()));
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -603,7 +608,10 @@ impl ksni::Tray for VolumeIcon {
             StandardItem {
                 label: "Show ZestBay".into(),
                 icon_name: "window-restore".into(),
-                activate: Box::new(|icon: &mut Self| icon.activate(0, 0)),
+                activate: Box::new(|icon: &mut Self| {
+                    icon.state.window_visible.store(true, Ordering::Release);
+                    icon.state.show_requested.store(true, Ordering::Release);
+                }),
                 ..Default::default()
             }
             .into(),
@@ -707,7 +715,7 @@ mod tests {
 
     #[test]
     fn icons_follow_level() {
-        let mut e = VolumeEntry { key: "k".into(), name: "n".into(), level: 0.9, muted: false };
+        let mut e = VolumeEntry { key: "k".into(), name: "n".into(), level: 0.9, muted: false, db: false, db_offset: 0.0 };
         assert_eq!(e.state(), 3);
         e.level = 0.5;
         assert_eq!(e.state(), 2);

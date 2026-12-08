@@ -236,6 +236,10 @@ Item {
     onWireStyleChanged: canvas.requestPaint()
     property bool gradientWires: false
     onGradientWiresChanged: canvas.requestPaint()
+    property bool volumeDb: false
+    onVolumeDbChanged: canvas.requestPaint()
+    property int volumeStepPercent: 5
+    property int volumeStepDb: 2
     property var wireLanes: ({})
     property var wireRoutes: ({})
     property var wireObstacleCache: []
@@ -1143,6 +1147,22 @@ Item {
 
     function hasHwVolume(n) {
         return Nodes.hasHwVolume(graphView, n);
+    }
+
+    function stepVolumeLevel(n, kind, level, notches) {
+        return Nodes.stepVolumeLevel(graphView, n, kind, level, notches);
+    }
+
+    function volumeHasDb(n) {
+        return Nodes.volumeHasDb(graphView, n);
+    }
+
+    function volumeInDb(n) {
+        return Nodes.volumeInDb(graphView, n);
+    }
+
+    function volumeDbText(level, n) {
+        return Nodes.volumeDbText(graphView, level, Nodes.volumeDbOffset(graphView, n));
     }
 
     function volumeKinds(n) {

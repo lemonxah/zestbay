@@ -231,6 +231,12 @@ impl qobject::AppController {
                     crate::osd::set_enabled(v);
                 }
             }
+            "volume_in_db" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.volume_in_db = v;
+                    self.as_mut().sync_volume_tray();
+                }
+            }
             "tray_scroll_reverse" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.tray_scroll_reverse = v;
@@ -240,6 +246,11 @@ impl qobject::AppController {
             "volume_step_percent" => {
                 if let Ok(v) = val_str.parse::<u32>() {
                     self.as_mut().rust_mut().prefs.volume_step_percent = v.clamp(1, 25);
+                }
+            }
+            "volume_step_db" => {
+                if let Ok(v) = val_str.parse::<u32>() {
+                    self.as_mut().rust_mut().prefs.volume_step_db = v.clamp(1, 12);
                 }
             }
             "pw_operation_cooldown_ms" => {
@@ -290,6 +301,7 @@ impl qobject::AppController {
         self.as_mut().restart_shortcuts();
         crate::tray::set_reverse_scroll(self.rust().prefs.tray_scroll_reverse);
         crate::osd::set_enabled(self.rust().prefs.volume_osd);
+        self.as_mut().sync_volume_tray();
         if crate::plugin::paths::config() != self.rust().prefs.plugin_paths {
             self.as_mut().plugin_paths_changed();
         }
@@ -419,6 +431,12 @@ pub(super) struct Preferences {
 
     #[serde(default = "Preferences::default_volume_osd")]
     pub volume_osd: bool,
+
+    #[serde(default)]
+    pub volume_in_db: bool,
+
+    #[serde(default = "Preferences::default_volume_step_db")]
+    pub volume_step_db: u32,
 }
 
 impl Preferences {
@@ -494,6 +512,9 @@ impl Preferences {
     pub(super) fn default_volume_step_percent() -> u32 {
         5
     }
+    pub(super) fn default_volume_step_db() -> u32 {
+        2
+    }
     pub(super) fn default_volume_osd() -> bool {
         true
     }
@@ -537,6 +558,8 @@ impl Default for Preferences {
             volume_step_percent: Self::default_volume_step_percent(),
             tray_scroll_reverse: false,
             volume_osd: Self::default_volume_osd(),
+            volume_in_db: false,
+            volume_step_db: Self::default_volume_step_db(),
         }
     }
 }

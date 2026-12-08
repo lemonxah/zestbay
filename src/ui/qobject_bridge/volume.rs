@@ -1,6 +1,6 @@
 use super::*;
 use crate::tray::VolumeEntry;
-use crate::volume::{self as vol, PluginVolume, Scale, VolumeConfig};
+use crate::volume::{self as vol, MuteMode, PluginVolume, Scale, VolumeConfig};
 
 pub(super) struct PluginVolumeState {
     pub instance_id: u64,
@@ -53,8 +53,9 @@ impl qobject::AppController {
     pub(super) fn plugin_volume(&self, node_id: u32) -> Option<PluginVolumeState> {
         let mgr = self.rust().plugin_manager.as_ref()?;
         let (id, info) = mgr.active_instances().iter().find(|(_, i)| i.pw_node_id == Some(node_id))?;
-        let mapping = self.rust().volumes.plugin(&info.stable_id)?.clone();
+        let mut mapping = self.rust().volumes.plugin(&info.stable_id)?.clone();
         let param = mapping.find_param(&info.parameters)?.clone();
+        mapping.scale = mapping.scale.fit(&param);
         Some(PluginVolumeState {
             instance_id: *id,
             mapping,
@@ -86,7 +87,7 @@ impl qobject::AppController {
             {
                 shown.value = restore;
             }
-            return Some((vol::level_of(&shown, s.mapping.scale), s.mapping.muted));
+            return Some((s.mapping.level(&shown), s.mapping.muted));
         }
         let v = n.volume.as_ref()?;
         let mut level = v.level() as f64;
@@ -123,8 +124,8 @@ impl qobject::AppController {
         let Some(s) = self.plugin_volume(node_id) else {
             return false;
         };
-        let value = vol::value_for(&s.param, s.mapping.scale, level);
-        if s.mapping.muted {
+        let value = s.mapping.value(&s.param, level);
+        if s.mapping.muted && s.mapping.restore.is_some() {
             if let Some(m) = self.as_mut().rust_mut().volumes.plugin_mut(&s.mapping.stable_id) {
                 m.restore = Some(value);
             }
@@ -142,18 +143,163 @@ impl qobject::AppController {
         if s.mapping.muted == muted {
             return true;
         }
-        let value = if muted {
-            vol::silent_value(&s.param, s.mapping.scale)
-        } else {
-            s.mapping.restore.unwrap_or(s.param.value)
+        let Some(info) = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|m| m.get_instance(s.instance_id))
+            .cloned()
+        else {
+            return false;
         };
+        let mut next = s.mapping.clone();
+        next.muted = muted;
+        let mut params: Vec<(usize, f32)> = Vec::new();
+        let mut enabled = None;
+        if muted {
+            if s.mapping.mute.lowers() {
+                next.restore = Some(s.param.value);
+                params.push((s.param.port_index, s.mapping.silent(&s.param)));
+            }
+            if s.mapping.mute.turns_off() {
+                next.enabled_restore = Some(info.enabled);
+                enabled = Some(false);
+            }
+            if let Some(sw) = s.mapping.find_switch(&info.parameters) {
+                next.switch_restore = Some(sw.value);
+                params.push((sw.port_index, vol::flipped(sw)));
+            }
+        } else {
+            if let Some(value) = next.restore.take() {
+                params.push((s.param.port_index, value));
+            }
+            if let Some(on) = next.enabled_restore.take() {
+                enabled = Some(on);
+            }
+            if let Some(value) = next.switch_restore.take()
+                && let Some(sw) = s.mapping.find_switch(&info.parameters)
+            {
+                params.push((sw.port_index, value));
+            }
+        }
+        next.scale = self
+            .rust()
+            .volumes
+            .plugin(&s.mapping.stable_id)
+            .map(|m| m.scale)
+            .unwrap_or(next.scale);
         if let Some(m) = self.as_mut().rust_mut().volumes.plugin_mut(&s.mapping.stable_id) {
-            m.muted = muted;
-            m.restore = if muted { Some(s.param.value) } else { None };
+            *m = next;
         }
         self.persist_volumes();
-        self.as_mut().apply_plugin_param(s.instance_id, s.param.port_index, value);
+        for (port, value) in params {
+            self.as_mut().apply_plugin_param(s.instance_id, port, value);
+        }
+        if let Some(on) = enabled {
+            self.as_mut().set_instance_enabled(s.instance_id, on);
+        }
         true
+    }
+
+    pub(super) fn set_plugin_volume_ceiling(
+        mut self: Pin<&mut Self>,
+        instance_id: u64,
+        ceiling: Option<f32>,
+    ) -> Result<(), String> {
+        let (stable_id, param, scale) = self.mapped_volume(instance_id)?;
+        if let Some(c) = ceiling {
+            vol::check_ceiling(&param, scale, c)?;
+        }
+        let mapping = {
+            let mut rust = self.as_mut().rust_mut();
+            let Some(m) = rust.volumes.plugin_mut(&stable_id) else {
+                return Err("This plugin has no volume parameter yet".into());
+            };
+            m.ceiling = ceiling;
+            m.clone()
+        };
+        let top = vol::top_value(&param, scale, ceiling) as f32;
+        let over = if param.min <= param.max { param.value > top } else { param.value < top };
+        if mapping.muted {
+            if let Some(r) = mapping.restore
+                && ((param.min <= param.max && r > top) || (param.min > param.max && r < top))
+                && let Some(m) = self.as_mut().rust_mut().volumes.plugin_mut(&stable_id)
+            {
+                m.restore = Some(top);
+            }
+        } else if over {
+            self.as_mut().apply_plugin_param(instance_id, param.port_index, top);
+        }
+        self.persist_volumes();
+        self.as_mut().graph_changed();
+        Ok(())
+    }
+
+    pub(super) fn set_plugin_volume_mute(
+        mut self: Pin<&mut Self>,
+        instance_id: u64,
+        mode: Option<MuteMode>,
+        switch: Option<Option<String>>,
+    ) -> Result<(), String> {
+        let (stable_id, _, _) = self.mapped_volume(instance_id)?;
+        if let Some(Some(symbol)) = switch.as_ref() {
+            let info = self
+                .rust()
+                .plugin_manager
+                .as_ref()
+                .and_then(|m| m.get_instance(instance_id))
+                .ok_or_else(|| "That plugin is gone.".to_string())?;
+            let p = info
+                .parameters
+                .iter()
+                .find(|p| &p.symbol == symbol)
+                .ok_or_else(|| format!("{} has no parameter \"{symbol}\"", info.display_name))?;
+            if !p.is_toggle {
+                return Err(format!("{} is not an on/off switch", if p.name.is_empty() { &p.symbol } else { &p.name }));
+            }
+        }
+        let was_muted = self.rust().volumes.plugin(&stable_id).is_some_and(|m| m.muted);
+        let node_id = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|m| m.get_instance(instance_id))
+            .and_then(|i| i.pw_node_id);
+        if was_muted && let Some(id) = node_id {
+            self.as_mut().set_plugin_muted(id, false);
+        }
+        if let Some(m) = self.as_mut().rust_mut().volumes.plugin_mut(&stable_id) {
+            if let Some(mode) = mode {
+                m.mute = mode;
+            }
+            if let Some(sw) = switch {
+                m.mute_switch = sw;
+            }
+        }
+        if was_muted && let Some(id) = node_id {
+            self.as_mut().set_plugin_muted(id, true);
+        }
+        self.persist_volumes();
+        self.as_mut().graph_changed();
+        Ok(())
+    }
+
+    fn mapped_volume(&self, instance_id: u64) -> Result<(String, crate::plugin::ParameterValue, Scale), String> {
+        let info = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|m| m.get_instance(instance_id))
+            .ok_or_else(|| "That plugin is gone.".to_string())?;
+        let m = self
+            .rust()
+            .volumes
+            .plugin(&info.stable_id)
+            .ok_or_else(|| format!("{} has no volume parameter yet; pick one first", info.display_name))?;
+        let p = m
+            .find_param(&info.parameters)
+            .ok_or_else(|| format!("{} no longer has its volume parameter", info.display_name))?;
+        Ok((info.stable_id.clone(), p.clone(), m.scale.fit(p)))
     }
 
     pub(super) fn set_target_level(mut self: Pin<&mut Self>, node_id: u32, level: f64) {
@@ -227,7 +373,13 @@ impl qobject::AppController {
 
     pub(super) fn step_volume(mut self: Pin<&mut Self>, node: &Node, steps: i32) -> Option<f64> {
         let (level, _) = self.volume_state(node)?;
-        let next = vol::step(level, steps, self.rust().prefs.volume_step_percent);
+        let range = self.plugin_volume(node.id).is_some_and(|s| s.mapping.scale == Scale::Range);
+        let prefs = &self.rust().prefs;
+        let next = if prefs.volume_in_db && !range {
+            vol::step_db(level, steps, prefs.volume_step_db, self.volume_db_offset(node))
+        } else {
+            vol::step(level, steps, prefs.volume_step_percent)
+        };
         self.as_mut().set_target_level(node.id, next);
         Some(next)
     }
@@ -328,9 +480,15 @@ impl qobject::AppController {
             symbol: param.symbol.clone(),
             scale: scale
                 .or_else(|| previous.as_ref().filter(|_| same_param).map(|p| p.scale))
-                .unwrap_or_else(|| Scale::guess(&param)),
+                .unwrap_or_else(|| Scale::guess(&param))
+                .fit(&param),
             muted: same_param && previous.as_ref().is_some_and(|p| p.muted),
             restore: if same_param { previous.as_ref().and_then(|p| p.restore) } else { None },
+            ceiling: if same_param { previous.as_ref().and_then(|p| p.ceiling) } else { None },
+            mute: previous.as_ref().map(|p| p.mute).unwrap_or_default(),
+            mute_switch: previous.as_ref().and_then(|p| p.mute_switch.clone()),
+            switch_restore: if same_param { previous.as_ref().and_then(|p| p.switch_restore) } else { None },
+            enabled_restore: if same_param { previous.as_ref().and_then(|p| p.enabled_restore) } else { None },
         };
         let volumes = &mut self.as_mut().rust_mut().volumes;
         volumes.plugins.retain(|p| p.stable_id != info.stable_id);
@@ -349,6 +507,9 @@ impl qobject::AppController {
             }
             val["volumeParam"] = serde_json::json!(if s.param.name.is_empty() { &s.param.symbol } else { &s.param.name });
             val["volumeScale"] = serde_json::json!(s.mapping.scale.as_str());
+            if let Some(offset) = s.mapping.db_offset(&s.param) {
+                val["volumeDbOffset"] = serde_json::json!(offset);
+            }
         } else if let Some((level, muted)) = self.volume_state(n) {
             val["volume"] = serde_json::json!(level);
             val["muted"] = serde_json::json!(muted);
@@ -364,12 +525,19 @@ impl qobject::AppController {
 
     fn volume_entry(&self, n: &Node, key: String) -> Option<VolumeEntry> {
         let (level, muted) = self.volume_state(n)?;
+        let range = self.plugin_volume(n.id).is_some_and(|s| s.mapping.scale == Scale::Range);
         Some(VolumeEntry {
             key,
             name: self.volume_name(n),
             level,
             muted,
+            db: self.rust().prefs.volume_in_db && !range,
+            db_offset: self.volume_db_offset(n),
         })
+    }
+
+    pub(super) fn volume_db_offset(&self, n: &Node) -> f64 {
+        self.plugin_volume(n.id).and_then(|s| s.mapping.db_offset(&s.param)).unwrap_or(0.0)
     }
 
     pub(super) fn sync_volume_tray(self: Pin<&mut Self>) {
@@ -466,9 +634,65 @@ impl qobject::AppController {
                 "symbol": s.param.symbol,
                 "name": s.param.name,
                 "scale": s.mapping.scale.as_str(),
+                "min": s.param.min,
+                "max": s.param.max,
+                "ceiling": s.mapping.ceiling,
+                "top": vol::top_value(&s.param, s.mapping.scale, s.mapping.ceiling),
+                "defaultTop": vol::top_value(&s.param, s.mapping.scale, None),
             });
+            v["mute"] = serde_json::json!(s.mapping.mute.as_str());
+            v["muteSwitch"] = serde_json::json!(s.mapping.mute_switch);
+            let switches: Vec<serde_json::Value> = self
+                .rust()
+                .plugin_manager
+                .as_ref()
+                .and_then(|m| m.get_instance(s.instance_id))
+                .map(|i| {
+                    i.parameters
+                        .iter()
+                        .filter(|p| p.is_toggle)
+                        .map(|p| serde_json::json!({ "symbol": p.symbol, "name": if p.name.is_empty() { &p.symbol } else { &p.name } }))
+                        .collect()
+                })
+                .unwrap_or_default();
+            v["switches"] = serde_json::json!(switches);
         }
         QString::from(&v.to_string())
+    }
+
+    pub fn set_volume_ceiling(mut self: Pin<&mut Self>, node_id: u32, value: QString) {
+        let Some(instance_id) = self.find_instance_id_for_node(node_id) else {
+            return;
+        };
+        let text = value.to_string();
+        let text = text.trim().trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace());
+        let ceiling = if text.is_empty() {
+            None
+        } else {
+            match text.replace('\u{2212}', "-").parse::<f32>() {
+                Ok(v) => Some(v),
+                Err(_) => {
+                    self.as_mut()
+                        .error_occurred(QString::from(&format!("\"{}\" is not a number", value.to_string().trim())));
+                    return;
+                }
+            }
+        };
+        if let Err(e) = self.as_mut().set_plugin_volume_ceiling(instance_id, ceiling) {
+            self.as_mut().error_occurred(QString::from(&e));
+        }
+    }
+
+    pub fn set_volume_mute(mut self: Pin<&mut Self>, node_id: u32, mode: QString, switch_symbol: QString) {
+        let Some(instance_id) = self.find_instance_id_for_node(node_id) else {
+            return;
+        };
+        let mode = MuteMode::parse(&mode.to_string());
+        let symbol = switch_symbol.to_string();
+        let switch = Some(if symbol.is_empty() { None } else { Some(symbol) });
+        if let Err(e) = self.as_mut().set_plugin_volume_mute(instance_id, mode, switch) {
+            self.as_mut().error_occurred(QString::from(&e));
+        }
     }
 
     pub fn set_volume_param(mut self: Pin<&mut Self>, node_id: u32, port_index: i32, scale: QString) {

@@ -482,8 +482,10 @@ function drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, kind) {
     var text;
     if (muted)
         text = "muted";
-    else if (kind === "hw" && typeof node.hwDb === "number" && graph.volumeDragNodeId !== node.id)
+    else if (kind === "hw" && graph.volumeDb && typeof node.hwDb === "number" && graph.volumeDragNodeId !== node.id)
         text = (node.hwDb <= -99 ? "-\u221e" : node.hwDb.toFixed(1)) + " dB";
+    else if (kind !== "hw" && graph.volumeInDb(node))
+        text = graph.volumeDbText(vol, node);
     else
         text = Math.round(vol * 100) + "%";
     ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);

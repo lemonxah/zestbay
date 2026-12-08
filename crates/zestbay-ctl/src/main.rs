@@ -250,14 +250,20 @@ enum PluginCommand {
     Ui { plugin: String },
     #[command(
         about = "Show or pick the parameter that acts as a plugin's volume",
-        long_about = "Show or pick the parameter that acts as a plugin's volume. Once picked, zbctl volume, zbctl mute, the mixer, the tray and the master volume drive that parameter.\n\nSCALE: db (the parameter is in decibels; 100% is 0 dB), gain (a linear gain; 100% is 1.0) or range (0% to 100% covers the whole range). It is guessed from the parameter when not given."
+        long_about = "Show or pick the parameter that acts as a plugin's volume. Once picked, zbctl volume, zbctl mute, the mixer, the tray and the master volume drive that parameter.\n\nSCALE: db (the parameter is in decibels; 100% is 0 dB), gain (a linear gain; 100% is 1.0) or range (0% to 100% covers the whole range). It is guessed from the parameter when not given; db is only used for parameters that go below 0.\n\n--max sets what 100% is, in the parameter's own unit (for example --max -12 for a dB volume), and --max default puts it back.\n\n--mute-mode picks what mute does: lower (set the volume parameter to its lowest value), off (switch the plugin off, which makes it silent) or both. --mute-switch also flips one of the plugin's on/off parameters while muted; none stops that."
     )]
     Volume {
         plugin: String,
         param: Option<String>,
         #[arg(long, value_name = "SCALE", value_parser = ["db", "gain", "range"])]
         scale: Option<String>,
-        #[arg(long, conflicts_with_all = ["param", "scale"], help = "Stop using a parameter as the volume")]
+        #[arg(long, value_name = "VALUE|default", allow_hyphen_values = true, help = "What 100% is, in the parameter's own unit")]
+        max: Option<String>,
+        #[arg(long, value_name = "MODE", value_parser = ["lower", "off", "both"], help = "What mute does: lower, off or both")]
+        mute_mode: Option<String>,
+        #[arg(long, value_name = "PARAM|none", help = "An on/off parameter to flip while muted")]
+        mute_switch: Option<String>,
+        #[arg(long, conflicts_with_all = ["param", "scale", "max", "mute_mode", "mute_switch"], help = "Stop using a parameter as the volume")]
         clear: bool,
     },
 }
@@ -371,7 +377,13 @@ fn request_for(command: Command) -> Result<Request, String> {
             PluginCommand::Bypass { plugin } => Request::PluginState { plugin, action: PluginAction::Bypass },
             PluginCommand::Unbypass { plugin } => Request::PluginState { plugin, action: PluginAction::Unbypass },
             PluginCommand::Ui { plugin } => Request::PluginUi { plugin },
-            PluginCommand::Volume { plugin, param, scale, clear } => Request::PluginVolume { plugin, param, scale, clear },
+            PluginCommand::Volume { plugin, param, scale, max, mute_mode, mute_switch, clear } => Request::PluginVolume {
+                plugin,
+                param,
+                scale,
+                clear,
+                options: zestbay_ctl::VolumeOptions { max, mute: mute_mode, mute_switch },
+            },
         },
         Command::Param { plugin, param, value } => match param {
             None => Request::Params { plugin },
@@ -606,6 +618,25 @@ fn print_human(request: &Request, data: &Value) {
                     s(p, "scale"),
                     if f(data, "volume").is_some() { format!(", now {}", level_only(data)) } else { String::new() }
                 );
+                if let Some(top) = f(p, "top") {
+                    let unit = if s(p, "scale") == "db" { " dB" } else { "" };
+                    let note = if p["ceiling"].is_null() { " (default)" } else { "" };
+                    println!("  100% is {top}{unit}{note}");
+                }
+                let mute = s(data, "mute");
+                if !mute.is_empty() {
+                    let how = match mute.as_str() {
+                        "off" => "switches the plugin off",
+                        "both" => "lowers the volume and switches the plugin off",
+                        _ => "lowers the volume",
+                    };
+                    let switch = s(data, "muteSwitch");
+                    if switch.is_empty() {
+                        println!("  Mute {how}");
+                    } else {
+                        println!("  Mute {how} and flips {switch}");
+                    }
+                }
             }
         }
         Request::Tray { node: None, .. } => {
@@ -975,11 +1006,31 @@ mod tests {
         );
         assert_eq!(
             parse(&["plugin", "volume", "loud", "volume", "--scale", "db"]).unwrap(),
-            Request::PluginVolume { plugin: "loud".into(), param: Some("volume".into()), scale: Some("db".into()), clear: false }
+            Request::PluginVolume {
+                plugin: "loud".into(),
+                param: Some("volume".into()),
+                scale: Some("db".into()),
+                clear: false,
+                options: Default::default()
+            }
         );
         assert_eq!(
             parse(&["plugin", "volume", "loud", "--clear"]).unwrap(),
-            Request::PluginVolume { plugin: "loud".into(), param: None, scale: None, clear: true }
+            Request::PluginVolume { plugin: "loud".into(), param: None, scale: None, clear: true, options: Default::default() }
+        );
+        assert_eq!(
+            parse(&["plugin", "volume", "loud", "--max", "-12", "--mute-mode", "both", "--mute-switch", "enabled"]).unwrap(),
+            Request::PluginVolume {
+                plugin: "loud".into(),
+                param: None,
+                scale: None,
+                clear: false,
+                options: zestbay_ctl::VolumeOptions {
+                    max: Some("-12".into()),
+                    mute: Some("both".into()),
+                    mute_switch: Some("enabled".into())
+                }
+            }
         );
         assert_eq!(parse(&["restart", "--no-wait"]).unwrap(), Request::Restart);
     }

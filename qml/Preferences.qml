@@ -25,6 +25,9 @@ ZbWindow {
     signal nodeMaxWidthChanged(int px)
     signal wireStyleChanged(string style)
     signal gradientWiresChanged(bool enabled)
+    signal volumeDbChanged(bool enabled)
+    signal volumeStepPercentChanged(int percent)
+    signal volumeStepDbChanged(int db)
 
     readonly property var densityPresets: [8, 20, 40]
     readonly property var cardPresets: [18, 22, 26]
@@ -207,6 +210,15 @@ ZbWindow {
         if (key === "gradient_wires") {
             gradientWiresChanged(value);
         }
+        if (key === "volume_in_db") {
+            volumeDbChanged(value);
+        }
+        if (key === "volume_step_percent") {
+            volumeStepPercentChanged(pref("volume_step_percent", 5));
+        }
+        if (key === "volume_step_db") {
+            volumeStepDbChanged(pref("volume_step_db", 2));
+        }
     }
 
     function themeIndex() {
@@ -233,6 +245,9 @@ ZbWindow {
         nodeMaxWidthChanged(pref("node_max_width_px", 320));
         wireStyleChanged(pref("wire_style", "bezier"));
         gradientWiresChanged(pref("gradient_wires", false));
+        volumeDbChanged(pref("volume_in_db", false));
+        volumeStepPercentChanged(pref("volume_step_percent", 5));
+        volumeStepDbChanged(pref("volume_step_db", 2));
         Theme.palette = "zest";
         wireSegmented.currentIndex = Qt.binding(() => prefsWindow.wireStyleIndex());
         wheelModeChanged(pref("wheel_mode", "zoom"));
@@ -1010,6 +1025,13 @@ ZbWindow {
                         }
                         ZbDivider { Layout.fillWidth: true }
                         ToggleRow {
+                            title: "Show volumes in dB"
+                            description: "Show volume levels in decibels instead of percent on nodes, in the mixer, in the tray and in the volume pop-up. 100% is 0 dB. Plugin volumes that aren't a gain stay in percent."
+                            key: "volume_in_db"
+                            fallback: false
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        ToggleRow {
                             title: "Volume pop-up"
                             description: "Show a notification with the new level when the tray icons, the volume shortcuts or zbctl master change a volume."
                             key: "volume_osd"
@@ -1025,9 +1047,16 @@ ZbWindow {
                         ZbDivider { Layout.fillWidth: true }
                         NumberRow {
                             title: "Volume step (%)"
-                            description: "How much one scroll notch, shortcut press or tray step changes the volume. 1–25."
+                            description: "How much one scroll notch, shortcut press or tray step changes the volume in percent. 1–25."
                             key: "volume_step_percent"
                             fallback: 5
+                        }
+                        ZbDivider { Layout.fillWidth: true }
+                        NumberRow {
+                            title: "Volume step (dB)"
+                            description: "The step used instead while volumes show in dB. Stepping below -60 dB goes silent. 1–12."
+                            key: "volume_step_db"
+                            fallback: 2
                         }
                     }
 

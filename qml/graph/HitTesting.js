@@ -281,7 +281,8 @@ function volumeRects(graph, n, nx, ny, nh, kind) {
         h: 20
     };
     var tagW = kind === "hw" ? 22 : 0;
-    var textW = kind === "hw" ? 52 : 34;
+    var inDb = kind === "hw" ? graph.volumeDb : graph.volumeInDb(n);
+    var textW = inDb ? 58 : 34;
     var trackX = mute.x + mute.w + 6 + tagW;
     var trackR = nx + w - pad - textW;
     return {

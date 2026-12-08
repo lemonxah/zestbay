@@ -454,6 +454,12 @@ pub mod qobject {
         fn guess_volume_scale(self: Pin<&mut Self>, node_id: u32, port_index: u32) -> QString;
 
         #[qinvokable]
+        fn set_volume_ceiling(self: Pin<&mut Self>, node_id: u32, value: QString);
+
+        #[qinvokable]
+        fn set_volume_mute(self: Pin<&mut Self>, node_id: u32, mode: QString, switch_symbol: QString);
+
+        #[qinvokable]
         fn set_tray_volume(self: Pin<&mut Self>, node_id: u32, on: bool);
 
         #[qinvokable]

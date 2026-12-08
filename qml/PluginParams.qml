@@ -33,10 +33,16 @@ ZbWindow {
 
     property int volumePort: -1
     property string volumeParamName: ""
-    property string volumeScale: "db"
     property bool volumeTray: false
     property bool volumeMaster: false
-    readonly property var volumeScales: ["db", "gain", "range"]
+    property string volumeScale: ""
+    property var volumeTop: null
+    property var volumeDefaultTop: null
+    property bool volumeCustomTop: false
+    property string volumeMuteMode: "lower"
+    property string volumeMuteSwitch: ""
+    property var volumeSwitches: []
+    readonly property var muteModes: ["lower", "off", "both"]
 
     ListModel {
         id: paramModel
@@ -174,20 +180,44 @@ ZbWindow {
         }
         volumePort = info.param ? info.param.portIndex : -1
         volumeParamName = info.param ? (info.param.name || info.param.symbol || "") : ""
-        volumeScale = info.param ? info.param.scale : "db"
         volumeTray = !!info.tray
         volumeMaster = !!info.master
+        volumeScale = info.param ? info.param.scale : ""
+        volumeTop = info.param ? info.param.top : null
+        volumeDefaultTop = info.param ? info.param.defaultTop : null
+        volumeCustomTop = !!info.param && info.param.ceiling !== null && info.param.ceiling !== undefined
+        volumeMuteMode = info.mute || "lower"
+        volumeMuteSwitch = info.muteSwitch || ""
+        volumeSwitches = info.switches || []
+    }
+
+    function volumeValueText(v) {
+        if (v === null || v === undefined) return ""
+        var t = Math.abs(v - Math.round(v)) < 0.005 ? String(Math.round(v)) : v.toFixed(2)
+        return volumeScale === "db" ? t + " dB" : t
+    }
+
+    function switchLabel(symbol) {
+        for (var i = 0; i < volumeSwitches.length; i++)
+            if (volumeSwitches[i].symbol === symbol) return volumeSwitches[i].name
+        return symbol
+    }
+
+    function setVolumeTop(text) {
+        if (pluginNodeId < 0 || volumePort < 0) return
+        controller.set_volume_ceiling(pluginNodeId, text)
+        loadVolume()
+    }
+
+    function setMute(mode, switchSymbol) {
+        if (pluginNodeId < 0 || volumePort < 0) return
+        controller.set_volume_mute(pluginNodeId, mode, switchSymbol)
+        loadVolume()
     }
 
     function toggleVolumeParam(portIndex) {
         if (pluginNodeId < 0 || portIndex === undefined) return
         controller.set_volume_param(pluginNodeId, portIndex === volumePort ? -1 : portIndex, "")
-        loadVolume()
-    }
-
-    function setVolumeScale(scale) {
-        if (pluginNodeId < 0 || volumePort < 0) return
-        controller.set_volume_param(pluginNodeId, volumePort, scale)
         loadVolume()
     }
 
@@ -490,19 +520,6 @@ ZbWindow {
                 color: pluginParams.volumePort >= 0 ? Theme.textPrimary : Theme.textMuted
             }
 
-            ZbSegmented {
-                visible: pluginParams.volumePort >= 0
-                Layout.alignment: Qt.AlignVCenter
-                model: ["dB", "Gain", "Range"]
-                currentIndex: Math.max(0, pluginParams.volumeScales.indexOf(pluginParams.volumeScale))
-                onActivated: index => pluginParams.setVolumeScale(pluginParams.volumeScales[index])
-                ZbTooltip {
-                    visible: volumeScaleHover.hovered
-                    text: "dB: the parameter is in decibels, 100% is 0 dB\nGain: a linear gain, 100% is 1.0\nRange: 0% to 100% covers the whole range"
-                }
-                HoverHandler { id: volumeScaleHover }
-            }
-
             ZbSwitch {
                 visible: pluginParams.volumePort >= 0 && pluginParams.controller.tray_available()
                 compact: true
@@ -530,6 +547,92 @@ ZbWindow {
                 ZbTooltip {
                     visible: parent.hovered
                     text: "Make this the master volume: scrolling on the ZestBay tray icon, the global volume shortcuts and zbctl master change it"
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            visible: paramModel.count > 0 && pluginParams.volumePort >= 0
+
+            Text {
+                text: "100% is"
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.sizeCaption
+                color: Theme.textSecondary
+            }
+
+            ZbTextField {
+                id: volumeTopField
+                Layout.preferredWidth: 84
+                horizontalAlignment: TextInput.AlignRight
+                text: pluginParams.volumeValueText(pluginParams.volumeTop)
+                placeholderText: pluginParams.volumeValueText(pluginParams.volumeDefaultTop)
+                onEditingFinished: {
+                    if (text !== pluginParams.volumeValueText(pluginParams.volumeTop))
+                        pluginParams.setVolumeTop(text)
+                }
+                ZbTooltip {
+                    visible: parent.hovered
+                    text: "The parameter value the volume reaches at 100%, in the parameter's own unit. Lower it to keep the volume from going too loud; clear it for the default (" + pluginParams.volumeValueText(pluginParams.volumeDefaultTop) + ")."
+                }
+            }
+
+            ZbButton {
+                visible: pluginParams.volumeCustomTop
+                text: "Reset"
+                onClicked: pluginParams.setVolumeTop("")
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Text {
+                text: "Mute"
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.sizeCaption
+                color: Theme.textSecondary
+            }
+
+            ZbSegmented {
+                Layout.alignment: Qt.AlignVCenter
+                model: ["Lower", "Off", "Both"]
+                currentIndex: Math.max(0, pluginParams.muteModes.indexOf(pluginParams.volumeMuteMode))
+                onActivated: index => pluginParams.setMute(pluginParams.muteModes[index], pluginParams.volumeMuteSwitch)
+                ZbTooltip {
+                    visible: muteModeHover.hovered
+                    text: "Lower: mute sets the volume parameter to its lowest value\nOff: mute switches the plugin off, which makes it silent\nBoth: does both"
+                }
+                HoverHandler { id: muteModeHover }
+            }
+
+            ZbButton {
+                id: muteSwitchButton
+                visible: pluginParams.volumeSwitches.length > 0
+                text: pluginParams.volumeMuteSwitch === "" ? "Also flip\u2026" : "Also flip " + pluginParams.switchLabel(pluginParams.volumeMuteSwitch)
+                trailingIconName: "chevronDown"
+                onClicked: muteSwitchMenu.popup(muteSwitchButton, 0, muteSwitchButton.height + 6)
+                ZbTooltip {
+                    visible: parent.hovered && !muteSwitchMenu.visible
+                    text: "Also flip one of the plugin's own on/off switches while muted, and flip it back when unmuted"
+                }
+
+                ZbMenu {
+                    id: muteSwitchMenu
+                    ZbMenuItem {
+                        text: "No switch"
+                        selected: pluginParams.volumeMuteSwitch === ""
+                        onTriggered: pluginParams.setMute(pluginParams.volumeMuteMode, "")
+                    }
+                    Repeater {
+                        model: pluginParams.volumeSwitches
+                        delegate: ZbMenuItem {
+                            required property var modelData
+                            text: modelData.name
+                            selected: modelData.symbol === pluginParams.volumeMuteSwitch
+                            onTriggered: pluginParams.setMute(pluginParams.volumeMuteMode, modelData.symbol)
+                        }
+                    }
                 }
             }
         }

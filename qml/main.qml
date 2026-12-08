@@ -50,6 +50,12 @@ ZbWindow {
                 graphView.wireStyle = prefs.wire_style;
             if (prefs.gradient_wires !== undefined)
                 graphView.gradientWires = prefs.gradient_wires;
+            if (prefs.volume_in_db !== undefined)
+                graphView.volumeDb = prefs.volume_in_db;
+            if (prefs.volume_step_percent !== undefined)
+                graphView.volumeStepPercent = prefs.volume_step_percent;
+            if (prefs.volume_step_db !== undefined)
+                graphView.volumeStepDb = prefs.volume_step_db;
             mainWindow.loadCustomThemes();
             if (prefs.palette)
                 Theme.palette = prefs.palette;
@@ -1346,6 +1352,9 @@ ZbWindow {
         onNodeMaxWidthChanged: px => graphView.nodeMaxWidth = px
         onWireStyleChanged: style => graphView.wireStyle = style
         onGradientWiresChanged: enabled => graphView.gradientWires = enabled
+        onVolumeDbChanged: enabled => graphView.volumeDb = enabled
+        onVolumeStepPercentChanged: percent => graphView.volumeStepPercent = percent
+        onVolumeStepDbChanged: db => graphView.volumeStepDb = db
     }
 
     CpuOverlay {

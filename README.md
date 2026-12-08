@@ -18,6 +18,18 @@
   &middot; <a href="https://github.com/lemonxah/zestbay/releases/latest">Releases</a>
 </p>
 
+<table align="center">
+  <tr><th>Where</th><th>Version</th></tr>
+  <tr><td><a href="https://github.com/lemonxah/zestbay/releases/latest">Latest release</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td><a href="https://github.com/lemonxah/zestbay/releases/latest"><img src="https://img.shields.io/github/v/release/lemonxah/zestbay?label=&amp;color=96dc2e" alt="Latest release version"></a></td></tr>
+  <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 24.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.launchpad.net%2F1.0%2F~lemonxah%2F%2Barchive%2Fubuntu%2Ftools%3Fws.op%3DgetPublishedSources%26source_name%3Dzestbay%26status%3DPublished%26exact_match%3Dtrue%26distro_series%3Dhttps%3A%2F%2Fapi.launchpad.net%2F1.0%2Fubuntu%2Fnoble&amp;search=%22source_package_version%22%3A%20%3F%22%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=&amp;color=555" alt="Ubuntu 24.04 version"></a></td></tr>
+  <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 26.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.launchpad.net%2F1.0%2F~lemonxah%2F%2Barchive%2Fubuntu%2Ftools%3Fws.op%3DgetPublishedSources%26source_name%3Dzestbay%26status%3DPublished%26exact_match%3Dtrue%26distro_series%3Dhttps%3A%2F%2Fapi.launchpad.net%2F1.0%2Fubuntu%2Fresolute&amp;search=%22source_package_version%22%3A%20%3F%22%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=&amp;color=555" alt="Ubuntu 26.04 version"></a></td></tr>
+  <tr><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/">Arch Linux</a> <sub>extra</sub></td><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Frepology.org%2Fapi%2Fv1%2Fproject%2Fzestbay&amp;search=%22repo%22%3A%20%3F%22arch%22%5B%5E%7D%5D%2A%3F%22version%22%3A%20%3F%22%28%5B%5E%22%5D%2B%29%22&amp;replace=%241&amp;label=&amp;color=555" alt="Arch Linux version"></a></td></tr>
+  <tr><td><a href="https://repology.org/project/zestbay/versions">Manjaro</a> <sub>stable</sub></td><td><a href="https://repology.org/project/zestbay/versions"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Frepology.org%2Fapi%2Fv1%2Fproject%2Fzestbay&amp;search=%22repo%22%3A%20%3F%22manjaro_stable%22%5B%5E%7D%5D%2A%3F%22version%22%3A%20%3F%22%28%5B%5E%22%5D%2B%29%22&amp;replace=%241&amp;label=&amp;color=555" alt="Manjaro version"></a></td></tr>
+  <tr><td><a href="https://copr.fedorainfracloud.org/coprs/ycollet/audinux/package/zestbay/">Fedora</a> <sub>Audinux COPR</sub></td><td><a href="https://copr.fedorainfracloud.org/coprs/ycollet/audinux/package/zestbay/"><img src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fcopr.fedorainfracloud.org%2Fapi_3%2Fpackage%2F%3Fownername%3Dycollet%26projectname%3Daudinux%26packagename%3Dzestbay%26with_latest_succeeded_build%3Dtrue&amp;search=%22version%22%3A%20%3F%22%28%5B0-9.%5D%2B%29-&amp;replace=%241&amp;label=&amp;color=555" alt="Fedora version"></a></td></tr>
+</table>
+
+<p align="center"><sub>Distro packages are kept up to date by their packagers. <a href="https://repology.org/project/zestbay/versions">All known packages on Repology</a>.</sub></p>
+
 ---
 
 ## What is ZestBay?
@@ -286,9 +298,11 @@ Presets are kept per plugin, so a preset made for one plugin never shows up on a
 ### Volume Control
 Any node with a volume can be driven from the mixer, the tray, the keyboard and `zbctl`, and that includes plugins.
 
-- **A plugin's volume:** in a plugin's parameter window, press **VOL** on the parameter that should act as its volume (for example the Output volume of LSP Loudness Compensator). Pick how the 0–100% volume maps onto it: **dB** (100% is 0 dB, with the same curve PipeWire uses for its own volumes), **Gain** (a linear gain, 100% is 1.0) or **Range** (0–100% covers the whole range). ZestBay guesses the scale from the parameter. The plugin then gets a volume row on its node and a fader in the mixer, and mute sets the parameter to its lowest value and puts it back afterwards.
+- **A plugin's volume:** in a plugin's parameter window, press **VOL** on the parameter that should act as its volume (for example the Output volume of LSP Loudness Compensator). ZestBay works out from the parameter how the 0–100% volume maps onto it: a decibel control (100% is 0 dB, with the same curve PipeWire uses for its own volumes), a linear gain (100% is 1.0) or, for anything else, its whole range. To override that, use `zbctl plugin volume PLUGIN --scale db|gain|range`; dB is only used for parameters that go below 0. The plugin then gets a volume row on its node and a fader in the mixer.
+- **What 100% is:** under the plugin's volume row in the parameter window, **100% is** sets the parameter value the volume reaches at the top, in the parameter's own unit. For LSP Loudness Compensator, set it to −12 dB and the whole volume range sits below −12 dB; the volume and dB readouts then show the plugin's real level. Clear it to go back to the default (0 dB, a gain of 1.0, or the top of the range). With `zbctl`: `--max -12`, or `--max default`.
+- **What mute does:** pick it next to **Mute** in the same row. **Lower** sets the volume parameter to its lowest value, **Off** switches the plugin off (silent, like its **On** button), **Both** does both. **Also flip…** additionally flips one of the plugin's own on/off switches while muted (for example a plugin's Enabled or Mute switch) and flips it back when unmuted. With `zbctl`: `--mute-mode lower|off|both` and `--mute-switch PARAM|none`.
 - **Master volume:** right-click any node with a volume and choose **Master volume** (or use the Master switch in a plugin's parameter window). Scrolling on the ZestBay tray icon changes it, middle-click mutes it, and the tray tooltip and menu show it. When no node is marked, the [default node](#patchbay-rules) is used.
-- **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon: an orange ZestBay speaker whose lime waves show the level (one, two or three) and that shows a cross when muted. Its title and tooltip carry the node's name and level. Scroll it to change the volume, middle-click to mute, left-click to show ZestBay, and use its menu to remove it.
+- **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon: an orange ZestBay speaker whose lime waves show the level (one, two or three) and that shows a cross when muted. Its title and tooltip carry the node's name and level. Scroll it to change the volume, click (or middle-click) it to mute, and use its menu to show ZestBay or remove the icon.
 - **Global volume keys:** turn on Preferences › Master volume › Global volume shortcuts. ZestBay asks the desktop (through the XDG GlobalShortcuts portal) for Master volume up, down and mute shortcuts and suggests the volume keys. Plasma already uses those keys for its own volume, so assign them to ZestBay in System Settings › Shortcuts. On Hyprland the shortcuts show up in `hyprctl globalshortcuts`, and you bind them in `hyprland.conf`:
 
   ```
@@ -299,7 +313,8 @@ Any node with a volume can be driven from the mixer, the tray, the keyboard and 
 
   On desktops without the portal (or if you want the key to repeat while held), bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead, for example `bindel = , XF86AudioRaiseVolume, exec, zbctl master +5%` on Hyprland.
 - **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows a notification with the node's name, its new level as a bar and the speaker icon. It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
-- The step for a scroll notch or key press is set in Preferences (5% by default). Tray hosts disagree on which way is up: ZestBay follows KDE's convention on Plasma and LXQt and the GTK one everywhere else (Waybar, swaybar, GNOME). If scrolling feels backwards, turn on Preferences › Master volume › Reverse tray scroll. The marked nodes and plugin volumes are saved with the session in `volume.json`.
+- Levels show in percent by default. Turn on Preferences › Master volume › Show volumes in dB to see decibels instead on nodes, in the mixer, in the tray and in the pop-up (100% is 0 dB; hardware volumes show the device's own dB).
+- The step for a scroll notch or key press is set in Preferences: 5% by default, or 2 dB while volumes show in dB. dB steps snap to whole steps (−6, −4, −2, 0 dB) and stepping below −60 dB goes silent. Tray hosts disagree on which way is up: ZestBay follows KDE's convention on Plasma and LXQt and the GTK one everywhere else (Waybar, swaybar, GNOME). If scrolling feels backwards, turn on Preferences › Master volume › Reverse tray scroll. The marked nodes and plugin volumes are saved with the session in `volume.json`.
 
 ### Supported LV2 Extensions
 ZestBay provides a comprehensive set of LV2 host features, allowing it to load the vast majority of LV2 plugins:
@@ -443,6 +458,7 @@ zbctl disconnect "Firefox" "Media Sink"        # everything between them (or a l
 zbctl volume "Media Sink" 40%                  # also 0.4, +5%, -5%, +2dB, -2dB, =-6dB; --hw for the device's own volume
 zbctl mute Speakers                            # toggles; or: on / off
 zbctl plugin volume "LSP Loudness" volume      # use a plugin parameter as the plugin's volume; --scale db|gain|range, --clear
+zbctl plugin volume "LSP Loudness" --max -12 --mute-mode both   # 100% is -12 dB; mute lowers it and switches the plugin off
 zbctl master +5%                               # the master volume; -5%, +2dB, --mute [on|off], --set NODE, --clear
 zbctl tray "Media Sink" on                     # a volume icon in the tray for that node; zbctl tray lists them
 zbctl default "Sink:Speakers"                  # where new streams go; --clear to unset
@@ -719,6 +735,7 @@ changed.
   AUR package before, the `extra` package replaces it. The `pkg/zestbay/` and
   `pkg/zestbay-git/` PKGBUILDs in this repo are only for building a tagged
   release or the latest commit yourself.
+- **Fedora (Audinux)**: the [Audinux](https://copr.fedorainfracloud.org/coprs/ycollet/audinux/) COPR repository for audio software packages ZestBay for Fedora (x86_64 and aarch64): `sudo dnf copr enable ycollet/audinux` then `sudo dnf install zestbay`. It is maintained by its packager, so it can lag behind the latest release.
 - **Fedora**: each release has `zestbay-<version>-1.fc<NN>.x86_64.rpm` and `zestins-<version>-1.fc<NN>.x86_64.rpm`, built for the current Fedora release: `sudo dnf install ./zestbay-*.rpm ./zestins-*.rpm`.
 - **Zestins on Arch**: `zestins` on the AUR (e.g. `paru -S zestins`), or build `pkg/zestins/` (or `pkg/zestins-git/`) with `makepkg -si`.
 - **Zestins on any distro**: each release has `zestins-<version>-x86_64-linux.tar.gz` with a prebuilt `zestins.lv2` bundle; copy it to `~/.lv2/` or `/usr/lib/lv2/`.
