@@ -1,0 +1,53 @@
+name: Package badges
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [Checks, AppImage, Debian packages, RPM packages]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-badges
+  cancel-in-progress: false
+
+jobs:
+  badges:
+    if: github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Look up the package versions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/package-badges.py "$RUNNER_TEMP/badges"
+
+      - name: Publish them to the badges branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/branch"
+          git init -q -b badges "$dir"
+          cd "$dir"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth=1 origin badges; then
+            git reset -q FETCH_HEAD
+          fi
+          find . -maxdepth 1 -name '*.json' -delete
+          cp "$RUNNER_TEMP"/badges/*.json .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Badges unchanged"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Update package badges"
+          git push -q origin badges
