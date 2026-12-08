@@ -115,7 +115,7 @@ fn run(rx: Receiver<VolumeEntry>) {
             &(
                 "ZestBay",
                 last_id,
-                icon.as_str(),
+                "",
                 entry.name.as_str(),
                 body.as_str(),
                 Vec::<&str>::new(),
