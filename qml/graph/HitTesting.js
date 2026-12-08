@@ -269,7 +269,9 @@ function volumeRects(graph, n, nx, ny, nh, kind) {
     var w = graph.getNodeWidth(n.id);
     var below = graph.hasHwVolume(n) ? 1 : 0;
     var fromBottom = kind === "hw" ? 1 : 1 + below + (graph.hasProfileRow(n) ? 1 : 0);
-    var y0 = ny + nh - row * fromBottom;
+    var plugin = n.type === "Plugin" && !graph.isMeterNode(n);
+    var chrome = (plugin || n.type === "Subgraph" ? graph.theme.nodeFooter : 0) + (plugin ? graph.theme.nodePresetRow : 0);
+    var y0 = ny + nh - chrome - row * fromBottom;
     var cy = y0 + row / 2;
     var pad = graph.theme.nodePadX;
     var mute = {
