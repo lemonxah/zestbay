@@ -372,14 +372,14 @@ ZestBay works as a client of any session manager that speaks the [NSM protocol](
 
 ### OSC Remote Control
 
-Control plugins from another program or device (TouchOSC, a script, `oscsend`, a stage controller) over UDP. Links are not controllable by design.
+Control plugins and volumes from another program or device (TouchOSC, a script, `oscsend`, a stage controller) over UDP. Links are not controllable by design.
 
 Turn it on in **Preferences › Remote control (OSC)**:
 - **Enable OSC**: off by default; takes effect immediately.
 - **UDP port**: 9000 by default (1024-65535).
 - **Accept from other devices**: off by default, so only programs on this computer can reach it. There is no password; turn it on only on a network you trust.
 
-**Naming.** `<plugin>` is the plugin's name as shown in ZestBay, in lowercase with every run of other characters turned into `_`: "Reverb 1" is `reverb_1`, "LSP Compressor (stereo)" is `lsp_compressor_stereo`. The plugin's stable id also works. `<param>` is the parameter's symbol, its name in the same lowercase form, or its port index. Ask ZestBay for the exact names with the query messages below.
+**Naming.** `<plugin>` is the plugin's name as shown in ZestBay, in lowercase with every run of other characters turned into `_`: "Reverb 1" is `reverb_1`, "LSP Compressor (stereo)" is `lsp_compressor_stereo`. The plugin's stable id also works. `<param>` is the parameter's symbol, its name in the same lowercase form, or its port index. `<node>` is a node's name in the same lowercase form (`firefox`, `media_sink`), its type and name together (`sink_headphones`, `streamout_firefox`, for when a sink and a source share a name), or its id; a plain name that matches both prefers the output. A plugin with a [volume parameter](#volume-control) is a node too. Ask ZestBay for the exact names with the query messages below.
 
 | Address | Arguments | Effect |
 |---------|-----------|--------|
@@ -389,9 +389,16 @@ Turn it on in **Preferences › Remote control (OSC)**:
 | `/zestbay/plugin/<plugin>/param/<param>` | number | Set the parameter in its own range; clamped to its minimum and maximum |
 | `/zestbay/plugin/<plugin>/param/<param>/normalized` | number 0.0-1.0 | Set the parameter as a fraction of its range |
 | `/zestbay/plugin/<plugin>/preset` | string | Apply a saved preset by exact name (same as picking it in the UI, including saved state and port names) |
+| `/zestbay/node/<node>/volume` | number 0.0-1.0, or none | Set the node's volume (the same 0-100% as the sliders and `zbctl volume`); with no argument, reply with it |
+| `/zestbay/node/<node>/mute` | `1` / `0`, or none | Mute or unmute; with no argument, toggle |
+| `/zestbay/master/volume` | number 0.0-1.0, or none | Set the [master volume](#volume-control); with no argument, reply with it |
+| `/zestbay/master/step` | number | Change the master volume by that many steps (the volume step in Preferences, 5% by default); negative goes down |
+| `/zestbay/master/up`, `/zestbay/master/down` | none, or `1` | One step up or down. A `0` is ignored, so a push button steps once per press |
+| `/zestbay/master/mute` | `1` / `0`, or none | Mute or unmute the master volume; with no argument, toggle |
 | `/zestbay/session/load` | string | Switch to another session, live |
 | `/zestbay/plugins` | none | Query: list the plugins |
 | `/zestbay/plugin/<plugin>/params` | none | Query: list the plugin's parameters |
+| `/zestbay/nodes` | none | Query: list the nodes that have a volume |
 | `/zestbay/sessions` | none | Query: list the sessions |
 
 Numbers can be sent as float, int, double or boolean. Bundles are accepted.
@@ -399,6 +406,8 @@ Numbers can be sent as float, int, double or boolean. Bundles are accepted.
 **Replies.** Queries are answered to the address and port the request came from:
 - `/zestbay/plugin <plugin> <name> <enabled 0|1> <bypassed 0|1>`, one message per plugin
 - `/zestbay/param <plugin> <symbol> <name> <value> <min> <max>`, one per parameter
+- `/zestbay/node <node> <name> <volume 0.0-1.0> <muted 0|1>`, one per node with a volume
+- `/zestbay/volume <node> <volume> <muted 0|1>` and `/zestbay/master <name> <volume> <muted 0|1>` for the volume queries
 - `/zestbay/session <name> <open 0|1>`, one per session
 - `/zestbay/error <message>` when `/zestbay/session/load` fails (unknown session, already open, still starting up)
 
@@ -409,10 +418,13 @@ oscsend localhost 9000 /zestbay/plugin/reverb_1/enable i 0            # switch t
 oscsend localhost 9000 /zestbay/plugin/comp/param/threshold f -18.0  # set a value
 oscsend localhost 9000 /zestbay/plugin/comp/param/threshold/normalized f 0.5
 oscsend localhost 9000 /zestbay/plugin/comp/preset s "Vocal"
+oscsend localhost 9000 /zestbay/node/firefox/volume f 0.4         # Firefox at 40%
+oscsend localhost 9000 /zestbay/master/step i -1                   # master volume one step down
+oscsend localhost 9000 /zestbay/master/mute                        # toggle the master mute
 oscsend localhost 9000 /zestbay/session/load s "live"
 ```
 
-**Good to know.** Messages are applied on ZestBay's UI timer (100 ms by default; Preferences › Timing, minimum 16 ms), and a parameter sent repeatedly within one tick only counts once, so a fast fader doesn't pile up. Parameter changes are saved like changes made in the UI. While a session switch is in progress other messages are ignored.
+**Good to know.** Messages are applied on ZestBay's UI timer (100 ms by default; Preferences › Timing, minimum 16 ms), and a parameter or volume sent repeatedly within one tick only counts once, so a fast fader doesn't pile up. Master volume changes show the [volume pop-up](#volume-control). Parameter changes are saved like changes made in the UI. While a session switch is in progress other messages are ignored.
 
 ### zbctl: command-line control
 

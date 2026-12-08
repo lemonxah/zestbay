@@ -12,6 +12,14 @@ pub(super) struct RequestQueue(Mutex<VecDeque<OscRequest>>);
 impl RequestQueue {
     pub(super) fn push(&self, request: OscRequest) {
         let mut pending = self.0.lock().unwrap();
+        let same_level = |a: &OscAction, b: &OscAction| match (a, b) {
+            (OscAction::NodeVolume { node: x, value: Some(_) }, OscAction::NodeVolume { node: y, value: Some(_) }) => x == y,
+            (OscAction::MasterVolume { value: Some(_) }, OscAction::MasterVolume { value: Some(_) }) => true,
+            _ => false,
+        };
+        if let Some(i) = pending.iter().rposition(|r| same_level(&r.action, &request.action)) {
+            pending.remove(i);
+        }
         if let OscAction::Param { plugin, param, .. } = &request.action {
             let existing = pending
                 .iter()
@@ -135,6 +143,32 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|r| matches!(r.action, OscAction::LoadSession { .. }))
+        );
+    }
+
+    #[test]
+    fn fader_moves_keep_only_the_latest_level() {
+        let queue = RequestQueue::default();
+        let node = |n: &str, v: f32| request(OscAction::NodeVolume { node: n.into(), value: Some(v) });
+        queue.push(node("firefox", 0.1));
+        queue.push(node("media_sink", 0.5));
+        queue.push(node("firefox", 0.2));
+        queue.push(request(OscAction::MasterVolume { value: Some(0.3) }));
+        queue.push(request(OscAction::NodeVolume { node: "firefox".into(), value: None }));
+        queue.push(request(OscAction::MasterVolume { value: Some(0.6) }));
+        queue.push(request(OscAction::MasterStep { steps: 1 }));
+        queue.push(request(OscAction::MasterStep { steps: 1 }));
+        let actions: Vec<OscAction> = queue.drain().into_iter().map(|r| r.action).collect();
+        assert_eq!(
+            actions,
+            vec![
+                OscAction::NodeVolume { node: "media_sink".into(), value: Some(0.5) },
+                OscAction::NodeVolume { node: "firefox".into(), value: Some(0.2) },
+                OscAction::NodeVolume { node: "firefox".into(), value: None },
+                OscAction::MasterVolume { value: Some(0.6) },
+                OscAction::MasterStep { steps: 1 },
+                OscAction::MasterStep { steps: 1 },
+            ]
         );
     }
 }

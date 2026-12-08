@@ -37,6 +37,37 @@ impl qobject::AppController {
             .min()
     }
 
+    pub(super) fn find_osc_node(&self, key: &str) -> Option<Node> {
+        let want = crate::osc::slug(key);
+        let graph = self.rust().graph.clone()?;
+        let mut nodes: Vec<Node> = graph
+            .get_all_nodes()
+            .into_iter()
+            .filter(|n| n.ready && self.volume_state(n).is_some())
+            .collect();
+        nodes.sort_by_key(|n| n.id);
+        if let Ok(id) = key.parse::<u32>()
+            && let Some(n) = nodes.iter().find(|n| n.id == id)
+        {
+            return Some(n.clone());
+        }
+        if let Some(n) = nodes.iter().find(|n| crate::osc::slug(&self.volume_key(n)) == want) {
+            return Some(n.clone());
+        }
+        let rank = |n: &Node| match n.node_type {
+            Some(NodeType::Sink) => 0,
+            Some(NodeType::StreamOutput) => 1,
+            Some(NodeType::Plugin) => 2,
+            Some(NodeType::Duplex) => 3,
+            Some(NodeType::Source) => 4,
+            _ => 5,
+        };
+        nodes
+            .into_iter()
+            .filter(|n| crate::osc::slug(&self.volume_name(n)) == want || crate::osc::slug(n.display_name()) == want)
+            .min_by_key(|n| (rank(n), n.id))
+    }
+
     pub(super) fn poll_osc(mut self: Pin<&mut Self>) {
         let requests = match self.rust().osc.as_ref() {
             Some(server) => server.drain(),
@@ -221,6 +252,109 @@ impl qobject::AppController {
                     .set_instance_parameter(id, p.port_index, value);
                 true
             }
+            OscAction::ListNodes => {
+                let Some(graph) = self.rust().graph.clone() else {
+                    return false;
+                };
+                let mut nodes: Vec<Node> = graph.get_all_nodes().into_iter().filter(|n| n.ready).collect();
+                nodes.sort_by_key(|n| n.id);
+                for n in nodes {
+                    let Some((level, muted)) = self.volume_state(&n) else {
+                        continue;
+                    };
+                    reply(
+                        &self,
+                        "/zestbay/node",
+                        vec![
+                            OscType::String(slug(&self.volume_key(&n))),
+                            OscType::String(self.volume_name(&n)),
+                            OscType::Float(level as f32),
+                            OscType::Int(muted as i32),
+                        ],
+                    );
+                }
+                false
+            }
+            OscAction::NodeVolume { node, value } => {
+                let Some(n) = self.find_osc_node(&node) else {
+                    log::debug!("OSC: no node with a volume called \"{node}\"");
+                    return false;
+                };
+                match value {
+                    Some(v) => {
+                        self.as_mut().set_target_level(n.id, v.clamp(0.0, 1.0) as f64);
+                        true
+                    }
+                    None => {
+                        if let Some((level, muted)) = self.volume_state(&n) {
+                            reply(
+                                &self,
+                                "/zestbay/volume",
+                                vec![
+                                    OscType::String(slug(&self.volume_key(&n))),
+                                    OscType::Float(level as f32),
+                                    OscType::Int(muted as i32),
+                                ],
+                            );
+                        }
+                        false
+                    }
+                }
+            }
+            OscAction::NodeMute { node, muted } => {
+                let Some(n) = self.find_osc_node(&node) else {
+                    log::debug!("OSC: no node with a volume called \"{node}\"");
+                    return false;
+                };
+                let current = self.volume_state(&n).map(|s| s.1).unwrap_or(false);
+                self.as_mut().set_target_muted(n.id, muted.unwrap_or(!current));
+                true
+            }
+            OscAction::MasterVolume { value } => {
+                let Some(n) = self.master_node() else {
+                    log::debug!("OSC: no master volume node");
+                    return false;
+                };
+                match value {
+                    Some(v) => {
+                        self.as_mut().set_target_level(n.id, v.clamp(0.0, 1.0) as f64);
+                        self.show_volume_osd(&n);
+                        true
+                    }
+                    None => {
+                        if let Some((level, muted)) = self.volume_state(&n) {
+                            reply(
+                                &self,
+                                "/zestbay/master",
+                                vec![
+                                    OscType::String(self.volume_name(&n)),
+                                    OscType::Float(level as f32),
+                                    OscType::Int(muted as i32),
+                                ],
+                            );
+                        }
+                        false
+                    }
+                }
+            }
+            OscAction::MasterStep { steps } => {
+                self.as_mut().step_master(steps);
+                true
+            }
+            OscAction::MasterMute { muted } => match muted {
+                None => {
+                    self.as_mut().toggle_master_mute();
+                    true
+                }
+                Some(m) => {
+                    let Some(n) = self.master_node() else {
+                        return false;
+                    };
+                    self.as_mut().set_target_muted(n.id, m);
+                    self.show_volume_osd(&n);
+                    true
+                }
+            },
             OscAction::Preset { plugin, name } => {
                 let node_id = self.find_osc_plugin(&plugin).and_then(|id| {
                     self.rust()

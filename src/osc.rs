@@ -46,6 +46,33 @@ pub enum OscAction {
     LoadSession {
         name: String,
     },
+    ListNodes,
+    NodeVolume {
+        node: String,
+        value: Option<f32>,
+    },
+    NodeMute {
+        node: String,
+        muted: Option<bool>,
+    },
+    MasterVolume {
+        value: Option<f32>,
+    },
+    MasterStep {
+        steps: i32,
+    },
+    MasterMute {
+        muted: Option<bool>,
+    },
+}
+
+fn press(args: &[OscType]) -> bool {
+    args.first().and_then(number).is_none_or(|v| v > 0.5)
+}
+
+fn whole_steps(v: f32) -> i32 {
+    let r = v.round() as i32;
+    if r == 0 && v != 0.0 { v.signum() as i32 } else { r }
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +116,35 @@ pub fn parse(addr: &str, args: &[OscType]) -> Result<OscAction, String> {
     let parts: Vec<&str> = addr.split('/').skip(1).collect();
     match parts.as_slice() {
         [r, "plugins"] if *r == ROOT => Ok(OscAction::ListPlugins),
+        [r, "nodes"] if *r == ROOT => Ok(OscAction::ListNodes),
+        [r, "node", node, "volume"] if *r == ROOT && !node.is_empty() => Ok(OscAction::NodeVolume {
+            node: node.to_string(),
+            value: args.first().and_then(number),
+        }),
+        [r, "node", node, "mute"] if *r == ROOT && !node.is_empty() => Ok(OscAction::NodeMute {
+            node: node.to_string(),
+            muted: args.first().and_then(number).map(|v| v > 0.5),
+        }),
+        [r, "master", "volume"] if *r == ROOT => Ok(OscAction::MasterVolume {
+            value: args.first().and_then(number),
+        }),
+        [r, "master", "mute"] if *r == ROOT => Ok(OscAction::MasterMute {
+            muted: args.first().and_then(number).map(|v| v > 0.5),
+        }),
+        [r, "master", "step"] if *r == ROOT => match args.first().and_then(number).map(whole_steps) {
+            Some(0) => Err("step 0 does nothing".into()),
+            Some(steps) => Ok(OscAction::MasterStep { steps }),
+            None => Err("master/step needs a number argument".into()),
+        },
+        [r, "master", dir @ ("up" | "down")] if *r == ROOT => {
+            if press(args) {
+                Ok(OscAction::MasterStep {
+                    steps: if *dir == "up" { 1 } else { -1 },
+                })
+            } else {
+                Err("button release ignored".into())
+            }
+        }
         [r, "sessions"] if *r == ROOT => Ok(OscAction::ListSessions),
         [r, "session", "load"] if *r == ROOT => args
             .first()
@@ -368,6 +424,40 @@ mod tests {
         assert!(parse("/zestbay/plugin/comp/nonsense", &[]).is_err());
         assert!(parse("/other/plugins", &[]).is_err());
         assert!(parse("/zestbay/plugin//enable", &f(1.0)).is_err());
+    }
+
+    #[test]
+    fn volume_addresses() {
+        assert_eq!(parse("/zestbay/nodes", &[]), Ok(OscAction::ListNodes));
+        assert_eq!(
+            parse("/zestbay/node/media_sink/volume", &f(0.4)),
+            Ok(OscAction::NodeVolume { node: "media_sink".into(), value: Some(0.4) })
+        );
+        assert_eq!(
+            parse("/zestbay/node/firefox/volume", &[]),
+            Ok(OscAction::NodeVolume { node: "firefox".into(), value: None })
+        );
+        assert_eq!(
+            parse("/zestbay/node/firefox/mute", &[OscType::Int(1)]),
+            Ok(OscAction::NodeMute { node: "firefox".into(), muted: Some(true) })
+        );
+        assert_eq!(
+            parse("/zestbay/node/firefox/mute", &[]),
+            Ok(OscAction::NodeMute { node: "firefox".into(), muted: None })
+        );
+        assert!(parse("/zestbay/node//volume", &f(0.5)).is_err());
+        assert_eq!(parse("/zestbay/master/volume", &f(0.7)), Ok(OscAction::MasterVolume { value: Some(0.7) }));
+        assert_eq!(parse("/zestbay/master/volume", &[]), Ok(OscAction::MasterVolume { value: None }));
+        assert_eq!(parse("/zestbay/master/mute", &f(0.0)), Ok(OscAction::MasterMute { muted: Some(false) }));
+        assert_eq!(parse("/zestbay/master/mute", &[]), Ok(OscAction::MasterMute { muted: None }));
+        assert_eq!(parse("/zestbay/master/step", &f(-2.0)), Ok(OscAction::MasterStep { steps: -2 }));
+        assert_eq!(parse("/zestbay/master/step", &f(0.3)), Ok(OscAction::MasterStep { steps: 1 }));
+        assert!(parse("/zestbay/master/step", &f(0.0)).is_err());
+        assert!(parse("/zestbay/master/step", &[]).is_err());
+        assert_eq!(parse("/zestbay/master/up", &f(1.0)), Ok(OscAction::MasterStep { steps: 1 }));
+        assert_eq!(parse("/zestbay/master/down", &[]), Ok(OscAction::MasterStep { steps: -1 }));
+        assert!(parse("/zestbay/master/up", &f(0.0)).is_err());
+        assert!(parse("/zestbay/master/sideways", &[]).is_err());
     }
 
     #[test]

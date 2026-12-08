@@ -1033,7 +1033,7 @@ ZbWindow {
 
                     SettingsSection {
                         label: "Remote control (OSC)"
-                        hint: "Control plugins over UDP. Links can't be controlled."
+                        hint: "Control plugins and volumes over UDP. Links can't be controlled."
 
                         ToggleRow {
                             title: "Enable OSC"
@@ -1073,8 +1073,16 @@ ZbWindow {
                                 + "/zestbay/plugin/<name>/param/<param> <value>\n"
                                 + "/zestbay/plugin/<name>/param/<param>/normalized <0..1>\n"
                                 + "/zestbay/plugin/<name>/preset <preset name>\n"
-                                + "/zestbay/plugin/<name>/params\n\n"
+                                + "/zestbay/plugin/<name>/params\n"
+                                + "/zestbay/nodes\n"
+                                + "/zestbay/node/<node>/volume <0..1>\n"
+                                + "/zestbay/node/<node>/mute [1|0]\n"
+                                + "/zestbay/master/volume <0..1>\n"
+                                + "/zestbay/master/step <n>\n"
+                                + "/zestbay/master/up, /zestbay/master/down\n"
+                                + "/zestbay/master/mute [1|0]\n\n"
                                 + "<name>: the plugin's name in lowercase, _ for spaces.\n"
+                                + "<node>: a node's name the same way, or its id.\n"
                                 + "<param>: parameter symbol, name or port index."
                         }
                     }
