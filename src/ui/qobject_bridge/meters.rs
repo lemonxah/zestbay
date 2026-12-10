@@ -74,9 +74,18 @@ impl qobject::AppController {
             }
             _ => Default::default(),
         };
-        let pass_through = meter_node_names(
+        let mut pass_through = meter_node_names(
             self.rust().plugin_manager.as_ref(),
             &self.rust().docked_meters,
+        );
+        let policy = self.rust().prefs.plugin_recovery.clone();
+        pass_through.extend(
+            self.rust()
+                .plugin_manager
+                .iter()
+                .flat_map(|mgr| mgr.active_instances().values())
+                .filter(|info| routes_around(&policy, info.run_state))
+                .map(|info| info.display_name.clone()),
         );
         let awaited: std::collections::HashSet<String> = self
             .rust()
@@ -87,6 +96,7 @@ impl qobject::AppController {
                     .rust()
                     .restore_instance_ids
                     .iter()
+                    .chain(self.rust().reconnect_instances.iter())
                     .filter_map(|id| mgr.get_instance(*id))
                     .filter(|info| info.active && info.pw_node_id.is_none());
                 let down = mgr
@@ -178,6 +188,28 @@ pub(super) fn parse_docked_meters(json: &str) -> std::collections::HashMap<Strin
 
 pub(super) fn load_docked_meters() -> std::collections::HashMap<String, String> {
     parse_docked_meters(&read_config_json_text("docked-meters.json", "{}"))
+}
+
+pub(super) fn routes_around(policy: &str, state: crate::plugin::PluginRunState) -> bool {
+    policy != "silent"
+        && matches!(
+            state,
+            crate::plugin::PluginRunState::Stopped | crate::plugin::PluginRunState::KeptOff
+        )
+}
+
+pub(super) fn died_outcome(
+    will_restart: bool,
+    held: bool,
+    was_held: bool,
+    around: bool,
+) -> &'static str {
+    match (will_restart, held && !was_held, around) {
+        (true, true, _) => "bypassed",
+        (true, false, _) => "restarting",
+        (false, _, true) => "routed",
+        (false, _, false) => "stopped",
+    }
 }
 
 pub(super) fn meter_node_names(

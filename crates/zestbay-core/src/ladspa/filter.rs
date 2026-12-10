@@ -10,7 +10,7 @@ impl FilterProcessor for LadspaPluginInstance {
     const FORMAT: &'static str = "LADSPA";
 
     unsafe fn process_cycle(
-        instance: *mut Self,
+        instance: *const Self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         samples: usize,

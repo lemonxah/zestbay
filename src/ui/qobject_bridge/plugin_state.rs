@@ -89,6 +89,8 @@ impl qobject::AppController {
         }
         if self.rust().last_state_autosave.elapsed() < AUTOSAVE_INTERVAL
             || !self.rust().restore_instance_ids.is_empty()
+            || self.rust().pw_reconnecting
+            || !self.rust().reconnect_instances.is_empty()
             || !self.plugins_persistable()
         {
             return;
@@ -157,6 +159,20 @@ fn held_plugins() -> Vec<SavedPlugin> {
 
 pub(super) fn load_saved_plugins() -> Result<Vec<SavedPlugin>, ()> {
     load_config::<Vec<SavedPlugin>>("plugins.json").map(Option::unwrap_or_default)
+}
+
+pub(super) fn lost_plugins_message(names: &[String]) -> String {
+    let (subject, object) = if names.len() == 1 {
+        ("It", "it")
+    } else {
+        ("They", "them")
+    };
+    format!(
+        "{} did not come back after PipeWire restarted. {} can be started again from the plugin manager; until then nothing is connected through {}.",
+        names.join(", "),
+        subject,
+        object
+    )
 }
 
 pub(super) fn restore_safety_cap(batch_size: usize) -> Duration {

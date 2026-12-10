@@ -6,6 +6,13 @@ use std::time::Instant;
 
 use crate::plugin::types::*;
 
+mod descriptor;
+mod file;
+
+use descriptor::*;
+
+pub(crate) use file::scan_clap_file;
+
 pub(crate) struct ScanCache {
     inner: Mutex<Option<(HashMap<String, PluginInfo>, Instant)>>,
 }
@@ -26,12 +33,67 @@ impl ScanCache {
         let lock = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         lock.as_ref().and_then(|(map, _)| map.get(uri).cloned())
     }
+
+    pub(crate) fn first_sharing(&self, id: &str) -> Option<PluginInfo> {
+        let lock = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        lock.as_ref().and_then(|(map, _)| {
+            map.values()
+                .filter(|plugin| shares_id(plugin, id))
+                .min_by(|a, b| a.uri.cmp(&b.uri))
+                .cloned()
+        })
+    }
 }
 
 static CACHE: ScanCache = ScanCache::new();
 
 pub fn cached_plugin(uri: &str) -> Option<PluginInfo> {
-    CACHE.get(uri)
+    CACHE.get(uri).or_else(|| CACHE.first_sharing(uri))
+}
+
+fn file_name(library_path: &str) -> String {
+    Path::new(library_path)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn clap_id(plugin: &PluginInfo) -> &str {
+    let file = file_name(&plugin.library_path);
+    plugin
+        .uri
+        .strip_suffix(file.as_str())
+        .and_then(|rest| rest.strip_suffix('#'))
+        .filter(|id| !file.is_empty() && !id.is_empty())
+        .unwrap_or(&plugin.uri)
+}
+
+pub fn shares_id(plugin: &PluginInfo, id: &str) -> bool {
+    plugin.format == PluginFormat::Clap && plugin.uri != id && clap_id(plugin) == id
+}
+
+pub(crate) fn separate_shared_ids(plugins: &mut [PluginInfo]) {
+    let mut files: HashMap<String, Vec<String>> = HashMap::new();
+    for plugin in plugins.iter() {
+        let seen = files.entry(plugin.uri.clone()).or_default();
+        if !seen.contains(&plugin.library_path) {
+            seen.push(plugin.library_path.clone());
+        }
+    }
+    for plugin in plugins.iter_mut() {
+        if files.get(&plugin.uri).is_some_and(|seen| seen.len() > 1) {
+            let file = file_name(&plugin.library_path);
+            log::warn!(
+                "CLAP: {} in {} uses the id {} that other plugin files also use; listing it as {}#{}",
+                plugin.name,
+                plugin.library_path,
+                plugin.uri,
+                plugin.uri,
+                file
+            );
+            plugin.uri = format!("{}#{}", plugin.uri, file);
+        }
+    }
 }
 
 pub(crate) fn discover_plugins() -> Vec<PathBuf> {
@@ -40,6 +102,7 @@ pub(crate) fn discover_plugins() -> Vec<PathBuf> {
 
 pub(crate) fn scan_discovered(paths: &[PathBuf], progress: &(impl Fn() + Sync)) -> Vec<PluginInfo> {
     let mut plugins = crate::plugin::scan::scan_libraries("clap", paths, progress);
+    separate_shared_ids(&mut plugins);
     plugins.sort_by_cached_key(|p| p.name.to_lowercase());
     log::info!("CLAP: found {} plugins total", plugins.len());
     CACHE.store(&plugins);
@@ -48,215 +111,6 @@ pub(crate) fn scan_discovered(paths: &[PathBuf], progress: &(impl Fn() + Sync)) 
 
 fn expand_search_dirs() -> Vec<PathBuf> {
     crate::plugin::paths::search_dirs(crate::plugin::paths::Format::Clap)
-}
-
-pub(crate) fn scan_clap_file(path: &Path, plugins: &mut Vec<PluginInfo>) {
-    let path_str = match path.to_str() {
-        Some(s) => s,
-        None => return,
-    };
-
-    log::debug!("CLAP: loading {}", path_str);
-
-    let c_path = match CString::new(path_str) {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-
-    unsafe {
-        let lib = libc::dlopen(c_path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
-        if lib.is_null() {
-            let err = CStr::from_ptr(libc::dlerror());
-            log::debug!("CLAP: dlopen failed for {}: {:?}", path_str, err);
-            return;
-        }
-
-        let entry_ptr = libc::dlsym(lib, c"clap_entry".as_ptr());
-        if entry_ptr.is_null() {
-            log::debug!("CLAP: no clap_entry in {}", path_str);
-            libc::dlclose(lib);
-            return;
-        }
-
-        let entry = &*(entry_ptr as *const clap_sys::entry::clap_plugin_entry);
-
-        if entry.clap_version.major < 1 {
-            log::debug!("CLAP: unsupported version in {}", path_str);
-            libc::dlclose(lib);
-            return;
-        }
-
-        let init_ok = match entry.init {
-            Some(init_fn) => init_fn(c_path.as_ptr()),
-            None => {
-                libc::dlclose(lib);
-                return;
-            }
-        };
-
-        if !init_ok {
-            log::warn!("CLAP: init() returned false for {}", path_str);
-            if let Some(deinit) = entry.deinit {
-                deinit();
-            }
-            libc::dlclose(lib);
-            return;
-        }
-
-        let factory_ptr = match entry.get_factory {
-            Some(get_factory) => {
-                get_factory(clap_sys::factory::plugin_factory::CLAP_PLUGIN_FACTORY_ID.as_ptr())
-            }
-            None => {
-                if let Some(deinit) = entry.deinit {
-                    deinit();
-                }
-                libc::dlclose(lib);
-                return;
-            }
-        };
-
-        if factory_ptr.is_null() {
-            if let Some(deinit) = entry.deinit {
-                deinit();
-            }
-            libc::dlclose(lib);
-            return;
-        }
-
-        let factory = &*(factory_ptr
-            as *const clap_sys::factory::plugin_factory::clap_plugin_factory);
-
-        let count = match factory.get_plugin_count {
-            Some(f) => f(factory),
-            None => 0,
-        };
-
-        for i in 0..count {
-            let desc_ptr = match factory.get_plugin_descriptor {
-                Some(f) => f(factory, i),
-                None => continue,
-            };
-            if desc_ptr.is_null() {
-                continue;
-            }
-            let desc = &*desc_ptr;
-
-            let id = if desc.id.is_null() {
-                continue;
-            } else {
-                CStr::from_ptr(desc.id)
-                    .to_str()
-                    .unwrap_or("")
-                    .to_string()
-            };
-
-            let name = if desc.name.is_null() {
-                id.clone()
-            } else {
-                CStr::from_ptr(desc.name)
-                    .to_str()
-                    .unwrap_or(&id)
-                    .to_string()
-            };
-
-            let vendor = if !desc.vendor.is_null() {
-                let s = CStr::from_ptr(desc.vendor)
-                    .to_str()
-                    .unwrap_or("")
-                    .to_string();
-                if s.is_empty() { None } else { Some(s) }
-            } else {
-                None
-            };
-
-            let features = parse_features(desc.features);
-            let category = category_from_features(&features);
-
-            let is_instrument = features.iter().any(|f| f == "instrument");
-            let (audio_inputs, audio_outputs) = if is_instrument {
-                (0, 2)
-            } else {
-                (2, 2)
-            };
-
-            let has_ui = true;
-
-            plugins.push(PluginInfo {
-                uri: id,
-                name,
-                format: PluginFormat::Clap,
-                category,
-                author: vendor,
-                ports: Vec::new(),
-                audio_inputs,
-                audio_outputs,
-                control_inputs: 0,
-                control_outputs: 0,
-                required_features: Vec::new(),
-                compatible: true,
-                has_ui,
-                library_path: path_str.to_string(),
-                ladspa_ids: Vec::new(),
-            });
-        }
-
-        if let Some(deinit) = entry.deinit {
-            deinit();
-        }
-    }
-}
-
-fn parse_features(features_ptr: *const *const std::ffi::c_char) -> Vec<String> {
-    let mut features = Vec::new();
-    if features_ptr.is_null() {
-        return features;
-    }
-    unsafe {
-        let mut i = 0;
-        loop {
-            let p = *features_ptr.add(i);
-            if p.is_null() {
-                break;
-            }
-            if let Ok(s) = CStr::from_ptr(p).to_str() {
-                features.push(s.to_string());
-            }
-            i += 1;
-        }
-    }
-    features
-}
-
-fn category_from_features(features: &[String]) -> PluginCategory {
-    for f in features {
-        let f = f.to_lowercase();
-        match f.as_str() {
-            "reverb" => return PluginCategory::Reverb,
-            "delay" => return PluginCategory::Delay,
-            "distortion" => return PluginCategory::Distortion,
-            "compressor" => return PluginCategory::Compressor,
-            "limiter" => return PluginCategory::Limiter,
-            "equalizer" | "eq" => return PluginCategory::Equaliser,
-            "filter" => return PluginCategory::Filter,
-            "chorus" | "flanger" | "phaser" => return PluginCategory::Chorus,
-            "amplifier" => return PluginCategory::Amplifier,
-            "mixer" => return PluginCategory::Mixer,
-            "instrument" | "synthesizer" | "sampler" => return PluginCategory::Instrument,
-            "analyzer" => return PluginCategory::Analyser,
-            "utility" => return PluginCategory::Utility,
-            "spatial" | "surround" => return PluginCategory::Spatial,
-            "generator" => return PluginCategory::Generator,
-            _ => {}
-        }
-    }
-    if features.iter().any(|f| f == "audio-effect") {
-        return PluginCategory::Filter;
-    }
-    if features.iter().any(|f| f == "instrument") {
-        return PluginCategory::Instrument;
-    }
-    PluginCategory::Other("CLAP".to_string())
 }
 
 #[cfg(test)]
@@ -283,136 +137,75 @@ mod tests {
         }
     }
 
+    fn in_file(id: &str, file: &str) -> PluginInfo {
+        PluginInfo {
+            library_path: format!("/usr/lib/clap/{file}.clap"),
+            ..info(id)
+        }
+    }
+
+    #[test]
+    fn plugin_files_that_share_an_id_are_listed_apart() {
+        let mut plugins = vec![
+            in_file("studio.kx.distrho.MVerb", "3BandEQ"),
+            in_file("studio.kx.distrho.MVerb", "MVerb"),
+            in_file("org.example.only", "Only"),
+        ];
+        separate_shared_ids(&mut plugins);
+        let uris: Vec<&str> = plugins.iter().map(|p| p.uri.as_str()).collect();
+        assert_eq!(
+            uris,
+            ["studio.kx.distrho.MVerb#3BandEQ", "studio.kx.distrho.MVerb#MVerb", "org.example.only"]
+        );
+        assert_eq!(clap_id(&plugins[0]), "studio.kx.distrho.MVerb");
+        assert_eq!(clap_id(&plugins[1]), "studio.kx.distrho.MVerb");
+        assert_eq!(clap_id(&plugins[2]), "org.example.only");
+    }
+
+    #[test]
+    fn an_id_with_a_hash_of_its_own_is_left_alone() {
+        let mut plugins = vec![in_file("org.example#one", "Suite"), in_file("org.example#two", "Other")];
+        separate_shared_ids(&mut plugins);
+        assert_eq!(plugins[0].uri, "org.example#one");
+        assert_eq!(clap_id(&plugins[0]), "org.example#one");
+        assert_eq!(clap_id(&plugins[1]), "org.example#two");
+        assert!(!shares_id(&plugins[0], "org.example"));
+    }
+
+    #[test]
+    fn one_file_with_several_plugins_keeps_their_ids() {
+        let mut plugins = vec![in_file("org.example.a", "Suite"), in_file("org.example.b", "Suite")];
+        separate_shared_ids(&mut plugins);
+        assert_eq!(plugins[0].uri, "org.example.a");
+        assert_eq!(plugins[1].uri, "org.example.b");
+    }
+
+    #[test]
+    fn a_saved_shared_id_still_finds_a_plugin() {
+        let mut plugins = vec![
+            in_file("studio.kx.distrho.MVerb", "MVerb"),
+            in_file("studio.kx.distrho.MVerb", "3BandEQ"),
+        ];
+        separate_shared_ids(&mut plugins);
+        let cache = ScanCache::new();
+        cache.store(&plugins);
+        assert!(cache.get("studio.kx.distrho.MVerb").is_none());
+        assert_eq!(
+            cache.first_sharing("studio.kx.distrho.MVerb").unwrap().library_path,
+            "/usr/lib/clap/3BandEQ.clap"
+        );
+        assert_eq!(
+            cache.get("studio.kx.distrho.MVerb#MVerb").unwrap().library_path,
+            "/usr/lib/clap/MVerb.clap"
+        );
+        assert!(cache.first_sharing("org.example.other").is_none());
+    }
+
     #[test]
     fn cache_returns_stored_plugin() {
         let cache = ScanCache::new();
         cache.store(&[info("a"), info("b")]);
         let found = cache.get("b");
         assert_eq!(found.unwrap().library_path, "/x/b.clap");
-    }
-
-    #[test]
-    fn category_reverb() {
-        assert_eq!(category_from_features(&[s("reverb")]), PluginCategory::Reverb);
-    }
-
-    #[test]
-    fn category_delay() {
-        assert_eq!(category_from_features(&[s("delay")]), PluginCategory::Delay);
-    }
-
-    #[test]
-    fn category_distortion() {
-        assert_eq!(category_from_features(&[s("distortion")]), PluginCategory::Distortion);
-    }
-
-    #[test]
-    fn category_compressor() {
-        assert_eq!(category_from_features(&[s("compressor")]), PluginCategory::Compressor);
-    }
-
-    #[test]
-    fn category_limiter() {
-        assert_eq!(category_from_features(&[s("limiter")]), PluginCategory::Limiter);
-    }
-
-    #[test]
-    fn category_eq_variants() {
-        assert_eq!(category_from_features(&[s("equalizer")]), PluginCategory::Equaliser);
-        assert_eq!(category_from_features(&[s("eq")]), PluginCategory::Equaliser);
-    }
-
-    #[test]
-    fn category_filter() {
-        assert_eq!(category_from_features(&[s("filter")]), PluginCategory::Filter);
-    }
-
-    #[test]
-    fn category_chorus_variants() {
-        assert_eq!(category_from_features(&[s("chorus")]), PluginCategory::Chorus);
-        assert_eq!(category_from_features(&[s("flanger")]), PluginCategory::Chorus);
-        assert_eq!(category_from_features(&[s("phaser")]), PluginCategory::Chorus);
-    }
-
-    #[test]
-    fn category_amplifier() {
-        assert_eq!(category_from_features(&[s("amplifier")]), PluginCategory::Amplifier);
-    }
-
-    #[test]
-    fn category_mixer() {
-        assert_eq!(category_from_features(&[s("mixer")]), PluginCategory::Mixer);
-    }
-
-    #[test]
-    fn category_instrument_variants() {
-        assert_eq!(category_from_features(&[s("instrument")]), PluginCategory::Instrument);
-        assert_eq!(category_from_features(&[s("synthesizer")]), PluginCategory::Instrument);
-        assert_eq!(category_from_features(&[s("sampler")]), PluginCategory::Instrument);
-    }
-
-    #[test]
-    fn category_analyzer() {
-        assert_eq!(category_from_features(&[s("analyzer")]), PluginCategory::Analyser);
-    }
-
-    #[test]
-    fn category_utility() {
-        assert_eq!(category_from_features(&[s("utility")]), PluginCategory::Utility);
-    }
-
-    #[test]
-    fn category_spatial_variants() {
-        assert_eq!(category_from_features(&[s("spatial")]), PluginCategory::Spatial);
-        assert_eq!(category_from_features(&[s("surround")]), PluginCategory::Spatial);
-    }
-
-    #[test]
-    fn category_generator() {
-        assert_eq!(category_from_features(&[s("generator")]), PluginCategory::Generator);
-    }
-
-    #[test]
-    fn category_audio_effect_fallback() {
-        assert_eq!(category_from_features(&[s("audio-effect")]), PluginCategory::Filter);
-    }
-
-    #[test]
-    fn category_instrument_broad_fallback() {
-        assert_eq!(category_from_features(&[s("instrument")]), PluginCategory::Instrument);
-    }
-
-    #[test]
-    fn category_unknown_fallback() {
-        assert_eq!(
-            category_from_features(&[s("something-unknown")]),
-            PluginCategory::Other("CLAP".to_string()),
-        );
-    }
-
-    #[test]
-    fn category_empty_features() {
-        assert_eq!(
-            category_from_features(&[]),
-            PluginCategory::Other("CLAP".to_string()),
-        );
-    }
-
-    #[test]
-    fn category_first_recognized_wins() {
-        assert_eq!(
-            category_from_features(&[s("audio-effect"), s("reverb"), s("delay")]),
-            PluginCategory::Reverb,
-        );
-    }
-
-    #[test]
-    fn category_case_insensitive() {
-        assert_eq!(category_from_features(&[s("REVERB")]), PluginCategory::Reverb);
-        assert_eq!(category_from_features(&[s("Delay")]), PluginCategory::Delay);
-    }
-
-    fn s(v: &str) -> String {
-        v.to_string()
     }
 }

@@ -11,6 +11,7 @@ import "graph/Selection.js" as Selection
 import "graph/History.js" as History
 import "graph/Subgraphs.js" as Subgraphs
 import "graph/Paint.js" as Paint
+import "graph/Gestures.js" as Gestures
 import QtQuick
 import QtQuick.Controls
 
@@ -30,14 +31,14 @@ Item {
         hScrollBar: graphTools.elements.hScrollBar,
         linkContextMenu: graphMenus.elements.linkContextMenu,
         mouseArea: mouseArea,
-        nameMetrics: nameMetrics,
-        nameTimer: nameTimer,
+        nameMetrics: graphTips.elements.nameMetrics,
+        nameTimer: graphTips.elements.nameTimer,
         volumeTimer: volumeTimer,
-        nameTip: nameTip,
+        nameTip: graphTips.elements.nameTip,
         nodeContextMenu: graphMenus.elements.nodeContextMenu,
         nudgeTimer: nudgeTimer,
         orphanTimer: orphanTimer,
-        pinTip: pinTip,
+        pinTip: graphTips.elements.pinTip,
         portContextMenu: graphMenus.elements.portContextMenu,
         presetMenu: graphMenus.elements.presetMenu,
         profileMenu: graphMenus.elements.profileMenu,
@@ -108,13 +109,8 @@ Item {
         Theme.cardRow = cardRow;
         applyDensity();
     }
-    function applyDensity() {
-        return Placement.applyDensity(graphView);
-    }
-
-    function separateOverlaps() {
-        return Placement.separateOverlaps(graphView);
-    }
+    function applyDensity() { return Placement.applyDensity(graphView); }
+    function separateOverlaps() { return Placement.separateOverlaps(graphView); }
 
     property int connectFromPortId: -1
     property string connectFromDir: ""
@@ -209,6 +205,7 @@ Item {
 
     property string currentSubgraph: ""
     property string currentSubgraphName: ""
+    property var subgraphPath: []
     property var mainViewport: null
     property bool fitAfterRefresh: false
     readonly property bool contextIsSubgraph: contextNode !== null && contextNode.type === "Subgraph"
@@ -315,37 +312,14 @@ Item {
         }
     }
 
-    function reloadSessionData() {
-        return Data.reloadSessionData(graphView);
-    }
-
-    function refreshBlocked() {
-        return HitTesting.refreshBlocked(graphView);
-    }
-
-    function blockKey(b) {
-        return HitTesting.blockKey(graphView, b);
-    }
-
-    function pruneSelectedBlocks() {
-        return HitTesting.pruneSelectedBlocks(graphView);
-    }
-
-    function blockHit(sx, sy) {
-        return HitTesting.blockHit(graphView, sx, sy);
-    }
-
-    function findBlockAt(sx, sy) {
-        return HitTesting.findBlockAt(graphView, sx, sy);
-    }
-
-    function wireAt(sx, sy) {
-        return HitTesting.wireAt(graphView, sx, sy);
-    }
-
-    function showToast(message) {
-        return Data.showToast(graphView, message);
-    }
+    function reloadSessionData() { return Data.reloadSessionData(graphView); }
+    function refreshBlocked() { return HitTesting.refreshBlocked(graphView); }
+    function blockKey(b) { return HitTesting.blockKey(graphView, b); }
+    function pruneSelectedBlocks() { return HitTesting.pruneSelectedBlocks(graphView); }
+    function blockHit(sx, sy) { return HitTesting.blockHit(graphView, sx, sy); }
+    function findBlockAt(sx, sy) { return HitTesting.findBlockAt(graphView, sx, sy); }
+    function wireAt(sx, sy) { return HitTesting.wireAt(graphView, sx, sy); }
+    function showToast(message) { return Data.showToast(graphView, message); }
 
     Connections {
         target: Theme
@@ -357,117 +331,38 @@ Item {
         }
     }
 
-    function portSortCmp(a, b) {
-        return Data.portSortCmp(graphView, a, b);
-    }
-
-    function getSortedPorts(nodeId) {
-        return Data.getSortedPorts(graphView, nodeId);
-    }
-
-    function linkSig(link) {
-        return Data.linkSig(graphView, link);
-    }
-
-    function linkMatchesSig(link, sig) {
-        return Data.linkMatchesSig(graphView, link, sig);
-    }
-
-    function nodeSig(node) {
-        return Data.nodeSig(graphView, node);
-    }
-
-    function findLinkData(linkId) {
-        return Data.findLinkData(graphView, linkId);
-    }
-
-    function naturalCmp(a, b) {
-        return Data.naturalCmp(graphView, a, b);
-    }
+    function portSortCmp(a, b) { return Data.portSortCmp(graphView, a, b); }
+    function getSortedPorts(nodeId) { return Data.getSortedPorts(graphView, nodeId); }
+    function linkSig(link) { return Data.linkSig(graphView, link); }
+    function linkMatchesSig(link, sig) { return Data.linkMatchesSig(graphView, link, sig); }
+    function nodeSig(node) { return Data.nodeSig(graphView, node); }
+    function findLinkData(linkId) { return Data.findLinkData(graphView, linkId); }
+    function naturalCmp(a, b) { return Data.naturalCmp(graphView, a, b); }
 
     property int deferSaveDepth: 0
     property var pendingLayoutJson: null
     property var pendingPinnedJson: null
 
-    function refreshData() {
-        return Data.refreshData(graphView);
-    }
-
-    function refreshDataNow() {
-        return Data.refreshDataNow(graphView);
-    }
-
-    function nodeIdIsHidden(nodeId) {
-        return Placement.nodeIdIsHidden(graphView, nodeId);
-    }
-
-    function nodeHasBackwardLink(nodeId) {
-        return Placement.nodeHasBackwardLink(graphView, nodeId);
-    }
-
-    function nodeIsPinned(node) {
-        return Placement.nodeIsPinned(graphView, node);
-    }
-
-    function isFresh(nodeId) {
-        return Placement.isFresh(graphView, nodeId);
-    }
-
-    function nodeHasLinks(nodeId) {
-        return Placement.nodeHasLinks(graphView, nodeId);
-    }
-
-    function placementMobility(node) {
-        return Placement.placementMobility(graphView, node);
-    }
-
-    function peerAnchors(node, peer) {
-        return Placement.peerAnchors(graphView, node, peer);
-    }
-
-    function placementPeer(node) {
-        return Placement.placementPeer(graphView, node);
-    }
-
-    function placeNearPeer(node) {
-        return Placement.placeNearPeer(graphView, node);
-    }
-
-    function adjacentAnchor(node, peer, nodeFeedsPeer) {
-        return Placement.adjacentAnchor(graphView, node, peer, nodeFeedsPeer);
-    }
-
-    function findNodeByLayoutKey(key) {
-        return Placement.findNodeByLayoutKey(graphView, key);
-    }
-
-    function flowRank(type) {
-        return Placement.flowRank(graphView, type);
-    }
-
-    function provisionalAnchor(node) {
-        return Placement.provisionalAnchor(graphView, node);
-    }
-
-    function resolveNodeOverlap(node, skipIds) {
-        return Placement.resolveNodeOverlap(graphView, node, skipIds);
-    }
-
-    function gridPos(p) {
-        return Placement.gridPos(graphView, p);
-    }
-
-    function alignAllToGrid() {
-        return Placement.alignAllToGrid(graphView);
-    }
-
-    function computeSnap(nodeId, rawX, rawY, skipIds) {
-        return Placement.computeSnap(graphView, nodeId, rawX, rawY, skipIds);
-    }
-
-    function persistLayout() {
-        return Placement.persistLayout(graphView);
-    }
+    function refreshData() { return Data.refreshData(graphView); }
+    function refreshDataNow() { return Data.refreshDataNow(graphView); }
+    function nodeIdIsHidden(nodeId) { return Placement.nodeIdIsHidden(graphView, nodeId); }
+    function nodeHasBackwardLink(nodeId) { return Placement.nodeHasBackwardLink(graphView, nodeId); }
+    function nodeIsPinned(node) { return Placement.nodeIsPinned(graphView, node); }
+    function isFresh(nodeId) { return Placement.isFresh(graphView, nodeId); }
+    function nodeHasLinks(nodeId) { return Placement.nodeHasLinks(graphView, nodeId); }
+    function placementMobility(node) { return Placement.placementMobility(graphView, node); }
+    function peerAnchors(node, peer) { return Placement.peerAnchors(graphView, node, peer); }
+    function placementPeer(node) { return Placement.placementPeer(graphView, node); }
+    function placeNearPeer(node) { return Placement.placeNearPeer(graphView, node); }
+    function adjacentAnchor(node, peer, nodeFeedsPeer) { return Placement.adjacentAnchor(graphView, node, peer, nodeFeedsPeer); }
+    function findNodeByLayoutKey(key) { return Placement.findNodeByLayoutKey(graphView, key); }
+    function flowRank(type) { return Placement.flowRank(graphView, type); }
+    function provisionalAnchor(node) { return Placement.provisionalAnchor(graphView, node); }
+    function resolveNodeOverlap(node, skipIds) { return Placement.resolveNodeOverlap(graphView, node, skipIds); }
+    function gridPos(p) { return Placement.gridPos(graphView, p); }
+    function alignAllToGrid() { return Placement.alignAllToGrid(graphView); }
+    function computeSnap(nodeId, rawX, rawY, skipIds) { return Placement.computeSnap(graphView, nodeId, rawX, rawY, skipIds); }
+    function persistLayout() { return Placement.persistLayout(graphView); }
 
     Timer {
         id: repaintTimer
@@ -512,151 +407,47 @@ Item {
         graph: graphView
     }
 
-    function updateInsertPreview(nodeId) {
-        return HitTesting.updateInsertPreview(graphView, nodeId);
-    }
-
-    function persistHidden() {
-        return Nodes.persistHidden(graphView);
-    }
-
-    function nodeStyle(node) {
-        return Nodes.nodeStyle(graphView, node);
-    }
-
-    function setNodeStyle(node, field, value) {
-        return Nodes.setNodeStyle(graphView, node, field, value);
-    }
+    function updateInsertPreview(nodeId) { return HitTesting.updateInsertPreview(graphView, nodeId); }
+    function persistHidden() { return Nodes.persistHidden(graphView); }
+    function nodeStyle(node) { return Nodes.nodeStyle(graphView, node); }
+    function setNodeStyle(node, field, value) { return Nodes.setNodeStyle(graphView, node, field, value); }
 
     readonly property var nodeColorTokens: ["catHardware", "catVirtual", "catSubgraph", "accent", "catApp", "catPlugin", "catMidi", "textDestructive"]
 
-    function customNodeColor(node) {
-        return Nodes.customNodeColor(graphView, node);
-    }
+    function customNodeColor(node) { return Nodes.customNodeColor(graphView, node); }
+    function nodeColor(node) { return Nodes.nodeColor(graphView, node); }
+    function nodeTitle(node) { return Nodes.nodeTitle(graphView, node); }
+    function isConnectedOnly(node) { return Nodes.isConnectedOnly(graphView, node); }
+    function persistPinned() { return Nodes.persistPinned(graphView); }
+    function buildUniqueLayoutKeys() { return Placement.buildUniqueLayoutKeys(graphView); }
+    function collectNodeSizes() { return Placement.collectNodeSizes(graphView); }
+    function collectPinnedPositions() { return Placement.collectPinnedPositions(graphView); }
+    function visibleNodeCount() { return Placement.visibleNodeCount(graphView); }
+    function pinnedVisibleCount() { return Placement.pinnedVisibleCount(graphView); }
+    function requestAutoLayout(includePinned) { return Placement.requestAutoLayout(graphView, includePinned); }
+    function runAutoLayout(includePinned) { return Placement.runAutoLayout(graphView, includePinned); }
 
-    function nodeColor(node) {
-        return Nodes.nodeColor(graphView, node);
-    }
-
-    function nodeTitle(node) {
-        return Nodes.nodeTitle(graphView, node);
-    }
-
-    function isConnectedOnly(node) {
-        return Nodes.isConnectedOnly(graphView, node);
-    }
-
-    function persistPinned() {
-        return Nodes.persistPinned(graphView);
-    }
-
-    function buildUniqueLayoutKeys() {
-        return Placement.buildUniqueLayoutKeys(graphView);
-    }
-
-    function collectNodeSizes() {
-        return Placement.collectNodeSizes(graphView);
-    }
-
-    function collectPinnedPositions() {
-        return Placement.collectPinnedPositions(graphView);
-    }
-
-    function visibleNodeCount() {
-        return Placement.visibleNodeCount(graphView);
-    }
-    function pinnedVisibleCount() {
-        return Placement.pinnedVisibleCount(graphView);
-    }
-
-    function requestAutoLayout(includePinned) {
-        return Placement.requestAutoLayout(graphView, includePinned);
-    }
-
-    function runAutoLayout(includePinned) {
-        return Placement.runAutoLayout(graphView, includePinned);
-    }
-
-    ZbDialog {
+    GraphAutoLayoutDialog {
         id: autoLayoutAllDialog
-        title: "Everything is pinned"
-        primaryText: "Lay out all"
-        secondaryText: "Cancel"
-        width: 420
-        Text {
-            width: parent ? parent.width : 360
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontSans
-            font.pixelSize: Theme.sizeBody
-            color: Theme.textPrimary
-            text: "All " + graphView.visibleNodeCount() + " nodes are pinned, and Auto layout never moves pinned nodes. Lay them out anyway? They keep their pin, at their new place. Ctrl+Z undoes it."
-        }
-        onAccepted: graphView.runAutoLayout(true)
+        graph: graphView
     }
 
-    function placementObstacles(exceptId) {
-        return Placement.placementObstacles(graphView, exceptId);
-    }
-
-    function spotIsFree(x, y, w, h, obstacles, gap) {
-        return Placement.spotIsFree(graphView, x, y, w, h, obstacles, gap);
-    }
-
-    function spotIsTaken(node, x, y) {
-        return Placement.spotIsTaken(graphView, node, x, y);
-    }
-
-    function columnSlot(x, anchorY, w, h, obstacles, gap) {
-        return Placement.columnSlot(graphView, x, anchorY, w, h, obstacles, gap);
-    }
-
-    function findFreeSpot(node, anchorX, anchorY, dir, bounded) {
-        return Placement.findFreeSpot(graphView, node, anchorX, anchorY, dir, bounded);
-    }
-
-    function kindAnchor(node) {
-        return Placement.kindAnchor(graphView, node);
-    }
-
-    function startPlacing(nodeId) {
-        return Placement.startPlacing(graphView, nodeId);
-    }
-
-    function finishPlacing() {
-        return Placement.finishPlacing(graphView);
-    }
-
-    function isNodeBypassed(node) {
-        return Nodes.isNodeBypassed(graphView, node);
-    }
-
-    function isNodeEnabled(node) {
-        return Nodes.isNodeEnabled(graphView, node);
-    }
-
-    function findNodeData(nodeId) {
-        return Nodes.findNodeData(graphView, nodeId);
-    }
-
-    function getNodeColumn(type) {
-        return Nodes.getNodeColumn(graphView, type);
-    }
-
-    function nodeCategory(node) {
-        return Nodes.nodeCategory(graphView, node);
-    }
-
-    function signalColor(mediaType) {
-        return Nodes.signalColor(graphView, mediaType);
-    }
-
-    function visiblePortCount(ports) {
-        return Nodes.visiblePortCount(graphView, ports);
-    }
-
-    function isMeterNode(n) {
-        return Nodes.isMeterNode(graphView, n);
-    }
+    function placementObstacles(exceptId) { return Placement.placementObstacles(graphView, exceptId); }
+    function spotIsFree(x, y, w, h, obstacles, gap) { return Placement.spotIsFree(graphView, x, y, w, h, obstacles, gap); }
+    function spotIsTaken(node, x, y) { return Placement.spotIsTaken(graphView, node, x, y); }
+    function columnSlot(x, anchorY, w, h, obstacles, gap) { return Placement.columnSlot(graphView, x, anchorY, w, h, obstacles, gap); }
+    function findFreeSpot(node, anchorX, anchorY, dir, bounded) { return Placement.findFreeSpot(graphView, node, anchorX, anchorY, dir, bounded); }
+    function kindAnchor(node) { return Placement.kindAnchor(graphView, node); }
+    function startPlacing(nodeId) { return Placement.startPlacing(graphView, nodeId); }
+    function finishPlacing() { return Placement.finishPlacing(graphView); }
+    function isNodeBypassed(node) { return Nodes.isNodeBypassed(graphView, node); }
+    function isNodeEnabled(node) { return Nodes.isNodeEnabled(graphView, node); }
+    function findNodeData(nodeId) { return Nodes.findNodeData(graphView, nodeId); }
+    function getNodeColumn(type) { return Nodes.getNodeColumn(graphView, type); }
+    function nodeCategory(node) { return Nodes.nodeCategory(graphView, node); }
+    function signalColor(mediaType) { return Nodes.signalColor(graphView, mediaType); }
+    function visiblePortCount(ports) { return Nodes.visiblePortCount(graphView, ports); }
+    function isMeterNode(n) { return Nodes.isMeterNode(graphView, n); }
 
     property var meterNodeIds: []
     property var meterFrames: ({})
@@ -666,34 +457,18 @@ Item {
     readonly property real meterHotFrac: (-12 - meterFloorDb) / -meterFloorDb
     readonly property real meterClipFrac: (-3 - meterFloorDb) / -meterFloorDb
 
-    function levelFraction(level) {
-        return Meters.levelFraction(graphView, level);
-    }
-
-    function isAudioRow(port) {
-        return Meters.isAudioRow(graphView, port);
-    }
-
-    function meterRows(node) {
-        return Meters.meterRows(graphView, node);
-    }
-
-    function meterBarRect(nw, row) {
-        return Meters.meterBarRect(graphView, nw, row);
-    }
-
-    function updateMeterNodeIds() {
-        return Meters.updateMeterNodeIds(graphView);
-    }
+    function levelFraction(level) { return Meters.levelFraction(graphView, level); }
+    function isAudioRow(port) { return Meters.isAudioRow(graphView, port); }
+    function meterRows(node) { return Meters.meterRows(graphView, node); }
+    function meterBarRect(nw, row) { return Meters.meterBarRect(graphView, nw, row); }
+    function updateMeterNodeIds() { return Meters.updateMeterNodeIds(graphView); }
 
     property var dockedMeters: ({})
     property var dockBarIds: []
     property var dockBarFrames: ({})
     property var snapRedirect: ({})
 
-    function isSnapInternal(fromPos, toPos) {
-        return Meters.isSnapInternal(graphView, fromPos, toPos);
-    }
+    function isSnapInternal(fromPos, toPos) { return Meters.isSnapInternal(graphView, fromPos, toPos); }
 
     property var snapSeenAnchored: ({})
     property var snapSuspended: ({})
@@ -702,335 +477,101 @@ Item {
     readonly property int snapGraceMs: 10000
     readonly property int snapFirstGraceMs: 30000
 
-    function snapAnchorCount(meter, side) {
-        return Meters.snapAnchorCount(graphView, meter, side);
-    }
-
-    function updateSnapStates() {
-        return Meters.updateSnapStates(graphView);
-    }
-
-    function suspendOrphanedSnaps() {
-        return Meters.suspendOrphanedSnaps(graphView);
-    }
-
-    function forgetMeterWhenGone(node) {
-        return Meters.forgetMeterWhenGone(graphView, node);
-    }
-
-    function forgetStaleMeterKeys(name) {
-        return Meters.forgetStaleMeterKeys(graphView, name);
-    }
-
-    function snappedMeterCount() {
-        return Meters.snappedMeterCount(graphView);
-    }
-
-    function unsnapAllMeters() {
-        return Meters.unsnapAllMeters(graphView);
-    }
+    function snapAnchorCount(meter, side) { return Meters.snapAnchorCount(graphView, meter, side); }
+    function updateSnapStates() { return Meters.updateSnapStates(graphView); }
+    function suspendOrphanedSnaps() { return Meters.suspendOrphanedSnaps(graphView); }
+    function forgetMeterWhenGone(node) { return Meters.forgetMeterWhenGone(graphView, node); }
+    function forgetStaleMeterKeys(name) { return Meters.forgetStaleMeterKeys(graphView, name); }
+    function snappedMeterCount() { return Meters.snappedMeterCount(graphView); }
+    function unsnapAllMeters() { return Meters.unsnapAllMeters(graphView); }
 
     property var snapPreview: null
 
-    function meterSnapCandidate(meter, sx, sy) {
-        return Meters.meterSnapCandidate(graphView, meter, sx, sy);
-    }
+    function meterSnapCandidate(meter, sx, sy) { return Meters.meterSnapCandidate(graphView, meter, sx, sy); }
 
     readonly property real dockBarW: 64
     readonly property real dockBarH: 3
-    function dockBarRect(cx, cy, output) {
-        return Meters.dockBarRect(graphView, cx, cy, output);
-    }
-
-    function connectReplacing(outPort, inPort, oldLink) {
-        return Meters.connectReplacing(graphView, outPort, inPort, oldLink);
-    }
+    function dockBarRect(cx, cy, output) { return Meters.dockBarRect(graphView, cx, cy, output); }
+    function connectReplacing(outPort, inPort, oldLink) { return Meters.connectReplacing(graphView, outPort, inPort, oldLink); }
 
     property var pendingMeterAttach: []
 
-    function audioPortsOf(nodeId, outputs) {
-        return Meters.audioPortsOf(graphView, nodeId, outputs);
-    }
-
-    function meterChunks(n) {
-        return Meters.meterChunks(graphView, n);
-    }
-
-    function canMeterPorts(node, outputs) {
-        return Meters.canMeterPorts(graphView, node, outputs);
-    }
-
-    function addMetersTo(node, outputs) {
-        return Meters.addMetersTo(graphView, node, outputs);
-    }
-
-    function processPendingMeterAttach() {
-        return Meters.processPendingMeterAttach(graphView);
-    }
-
-    function removeMetersOn(nodeId) {
-        return Meters.removeMetersOn(graphView, nodeId);
-    }
-
-    function snapTargetPort(portId) {
-        return Meters.snapTargetPort(graphView, portId);
-    }
-
-    function persistDocked() {
-        return Meters.persistDocked(graphView);
-    }
-
-    function isDockedMeter(n) {
-        return Meters.isDockedMeter(graphView, n);
-    }
-
-    function meterChannelPorts(node) {
-        return Meters.meterChannelPorts(graphView, node);
-    }
-
-    function canSnapMeter(node, side) {
-        return Meters.canSnapMeter(graphView, node, side);
-    }
+    function audioPortsOf(nodeId, outputs) { return Meters.audioPortsOf(graphView, nodeId, outputs); }
+    function meterChunks(n) { return Meters.meterChunks(graphView, n); }
+    function canMeterPorts(node, outputs) { return Meters.canMeterPorts(graphView, node, outputs); }
+    function addMetersTo(node, outputs) { return Meters.addMetersTo(graphView, node, outputs); }
+    function processPendingMeterAttach() { return Meters.processPendingMeterAttach(graphView); }
+    function removeMetersOn(nodeId) { return Meters.removeMetersOn(graphView, nodeId); }
+    function snapTargetPort(portId) { return Meters.snapTargetPort(graphView, portId); }
+    function persistDocked() { return Meters.persistDocked(graphView); }
+    function isDockedMeter(n) { return Meters.isDockedMeter(graphView, n); }
+    function meterChannelPorts(node) { return Meters.meterChannelPorts(graphView, node); }
+    function canSnapMeter(node, side) { return Meters.canSnapMeter(graphView, node, side); }
 
     property var meterKeyAlias: ({})
 
-    function resolveMeterKey(key) {
-        return Meters.resolveMeterKey(graphView, key);
-    }
-
-    function isAutoMeterName(name) {
-        return Meters.isAutoMeterName(graphView, name);
-    }
-
-    function snapMeterName(hostId, side, anchorPorts) {
-        return Meters.snapMeterName(graphView, hostId, side, anchorPorts);
-    }
-
-    function snapMeterNameFromLinks(meter, side) {
-        return Meters.snapMeterNameFromLinks(graphView, meter, side);
-    }
-
-    function renameMeter(meter, base) {
-        return Meters.renameMeter(graphView, meter, base);
-    }
-
-    function setMeterSnapped(key, side) {
-        return Meters.setMeterSnapped(graphView, key, side);
-    }
-
-    function snapMeter(node, side) {
-        return Meters.snapMeter(graphView, node, side);
-    }
-
-    function metersSnappedOn(nodeId) {
-        return Meters.metersSnappedOn(graphView, nodeId);
-    }
-
-    function unsnapMetersOn(nodeId) {
-        return Meters.unsnapMetersOn(graphView, nodeId);
-    }
-
-    function addMeter(channels) {
-        return Meters.addMeter(graphView, channels);
-    }
-
-    function computeNodeLayout(node, sorted) {
-        return Nodes.computeNodeLayout(graphView, node, sorted);
-    }
-
-    function nodeLayout(node) {
-        return Nodes.nodeLayout(graphView, node);
-    }
-
-    function calculateNodeHeight(node) {
-        return Nodes.calculateNodeHeight(graphView, node);
-    }
-
-    function calculateNodeWidths() {
-        return Nodes.calculateNodeWidths(graphView);
-    }
-
-    function getNodeWidth(nodeId) {
-        return Nodes.getNodeWidth(graphView, nodeId);
-    }
-
-    function toggleExpanded(node) {
-        return Nodes.toggleExpanded(graphView, node);
-    }
-
-    function toCanvas(sx, sy) {
-        return Viewport.toCanvas(graphView, sx, sy);
-    }
-
-    function toScreen(cx, cy) {
-        return Viewport.toScreen(graphView, cx, cy);
-    }
-
-    function contentBounds() {
-        return Viewport.contentBounds(graphView);
-    }
-
-    function clampPan() {
-        return Viewport.clampPan(graphView);
-    }
-
-    function zoomAt(sx, sy, newZoom) {
-        return Viewport.zoomAt(graphView, sx, sy, newZoom);
-    }
-
-    function fitToView() {
-        return Viewport.fitToView(graphView);
-    }
-
-    function frameSelection() {
-        return Viewport.frameSelection(graphView);
-    }
-
-    function fitBounds(b) {
-        return Viewport.fitBounds(graphView, b);
-    }
-
-    function scrollRange(lo, hi, viewLo, viewLen) {
-        return Viewport.scrollRange(graphView, lo, hi, viewLo, viewLen);
-    }
-
-    function updateScrollBars() {
-        return Viewport.updateScrollBars(graphView);
-    }
-
-    function coveredAbove(cx, cy, z) {
-        return HitTesting.coveredAbove(graphView, cx, cy, z);
-    }
-
-    function findPortAt(sx, sy) {
-        return HitTesting.findPortAt(graphView, sx, sy);
-    }
-
-    function findPortLabelAt(sx, sy) {
-        return HitTesting.findPortLabelAt(graphView, sx, sy);
-    }
-
-    function linksOfPort(portId) {
-        return HitTesting.linksOfPort(graphView, portId);
-    }
-
-    function visibleLinksOfPort(portId) {
-        return HitTesting.visibleLinksOfPort(graphView, portId);
-    }
-
-    function openPortMenu(portId) {
-        return HitTesting.openPortMenu(graphView, portId);
-    }
-
-    function getPortDirection(portId) {
-        return HitTesting.getPortDirection(graphView, portId);
-    }
-
-    function getPortNodeId(portId) {
-        return HitTesting.getPortNodeId(graphView, portId);
-    }
-
-    function findNodeAt(sx, sy) {
-        return HitTesting.findNodeAt(graphView, sx, sy);
-    }
-
-    function refreshPresetInfo() {
-        return HitTesting.refreshPresetInfo(graphView);
-    }
-
-    function presetRects(n, nx, ny, nh) {
-        return HitTesting.presetRects(graphView, n, nx, ny, nh);
-    }
-
-    function inRect(c, r) {
-        return HitTesting.inRect(graphView, c, r);
-    }
-
-    function openPresetMenu(nodeId) {
-        return HitTesting.openPresetMenu(graphView, nodeId);
-    }
-
-    function openPresetSave(nodeId) {
-        return HitTesting.openPresetSave(graphView, nodeId);
-    }
-
-    function presetChanged() {
-        return HitTesting.presetChanged(graphView);
-    }
-
-    function footerButtons(n, nx, ny, nh) {
-        return HitTesting.footerButtons(graphView, n, nx, ny, nh);
-    }
-
-    function pinRect(n, nx, ny) {
-        return HitTesting.pinRect(graphView, n, nx, ny);
-    }
-
-    function portsRect(n, nx, ny) {
-        return HitTesting.portsRect(graphView, n, nx, ny);
-    }
-
-    function hasUnconnectedPorts(node) {
-        return HitTesting.hasUnconnectedPorts(graphView, node);
-    }
-
-    function showPortsButton(node) {
-        return HitTesting.showPortsButton(graphView, node);
-    }
-
-    function togglePinned(node) {
-        return HitTesting.togglePinned(graphView, node);
-    }
-
-    function toggleRowRect(n, lay, nx, ny) {
-        return HitTesting.toggleRowRect(graphView, n, lay, nx, ny);
-    }
-
-    function findButtonAt(sx, sy) {
-        return HitTesting.findButtonAt(graphView, sx, sy);
-    }
-
-    function fontSpec(weight, size, mono) {
-        return Drawing.fontSpec(graphView, weight, size, mono);
-    }
-
-    function elide(ctx, str, maxW) {
-        return Drawing.elide(graphView, ctx, str, maxW);
-    }
-
-    function drawGlyph(ctx, name, x, y, size, color) {
-        return Drawing.drawGlyph(graphView, ctx, name, x, y, size, color);
-    }
-
-    function roundRectPath(ctx, x, y, w, h, r) {
-        return Drawing.roundRectPath(graphView, ctx, x, y, w, h, r);
-    }
-
-    function drawTag(ctx, text, right, cy) {
-        return Drawing.drawTag(graphView, ctx, text, right, cy);
-    }
-
-    function drawDefaultChip(ctx, right, cy) {
-        return Drawing.drawDefaultChip(graphView, ctx, right, cy);
-    }
-
-    function nodeMatchesSearch(node) {
-        return Nodes.nodeMatchesSearch(graphView, node);
-    }
-
-    function portMatchesSearch(port) {
-        return Nodes.portMatchesSearch(graphView, port);
-    }
+    function resolveMeterKey(key) { return Meters.resolveMeterKey(graphView, key); }
+    function isAutoMeterName(name) { return Meters.isAutoMeterName(graphView, name); }
+    function snapMeterName(hostId, side, anchorPorts) { return Meters.snapMeterName(graphView, hostId, side, anchorPorts); }
+    function snapMeterNameFromLinks(meter, side) { return Meters.snapMeterNameFromLinks(graphView, meter, side); }
+    function renameMeter(meter, base) { return Meters.renameMeter(graphView, meter, base); }
+    function setMeterSnapped(key, side) { return Meters.setMeterSnapped(graphView, key, side); }
+    function snapMeter(node, side) { return Meters.snapMeter(graphView, node, side); }
+    function metersSnappedOn(nodeId) { return Meters.metersSnappedOn(graphView, nodeId); }
+    function unsnapMetersOn(nodeId) { return Meters.unsnapMetersOn(graphView, nodeId); }
+    function addMeter(channels) { return Meters.addMeter(graphView, channels); }
+    function computeNodeLayout(node, sorted) { return Nodes.computeNodeLayout(graphView, node, sorted); }
+    function nodeLayout(node) { return Nodes.nodeLayout(graphView, node); }
+    function calculateNodeHeight(node) { return Nodes.calculateNodeHeight(graphView, node); }
+    function calculateNodeWidths() { return Nodes.calculateNodeWidths(graphView); }
+    function getNodeWidth(nodeId) { return Nodes.getNodeWidth(graphView, nodeId); }
+    function toggleExpanded(node) { return Nodes.toggleExpanded(graphView, node); }
+    function toCanvas(sx, sy) { return Viewport.toCanvas(graphView, sx, sy); }
+    function toScreen(cx, cy) { return Viewport.toScreen(graphView, cx, cy); }
+    function contentBounds() { return Viewport.contentBounds(graphView); }
+    function clampPan() { return Viewport.clampPan(graphView); }
+    function zoomAt(sx, sy, newZoom) { return Viewport.zoomAt(graphView, sx, sy, newZoom); }
+    function fitToView() { return Viewport.fitToView(graphView); }
+    function frameSelection() { return Viewport.frameSelection(graphView); }
+    function fitBounds(b) { return Viewport.fitBounds(graphView, b); }
+    function scrollRange(lo, hi, viewLo, viewLen) { return Viewport.scrollRange(graphView, lo, hi, viewLo, viewLen); }
+    function updateScrollBars() { return Viewport.updateScrollBars(graphView); }
+    function coveredAbove(cx, cy, z) { return HitTesting.coveredAbove(graphView, cx, cy, z); }
+    function findPortAt(sx, sy) { return HitTesting.findPortAt(graphView, sx, sy); }
+    function findPortLabelAt(sx, sy) { return HitTesting.findPortLabelAt(graphView, sx, sy); }
+    function linksOfPort(portId) { return HitTesting.linksOfPort(graphView, portId); }
+    function visibleLinksOfPort(portId) { return HitTesting.visibleLinksOfPort(graphView, portId); }
+    function openPortMenu(portId) { return HitTesting.openPortMenu(graphView, portId); }
+    function getPortDirection(portId) { return HitTesting.getPortDirection(graphView, portId); }
+    function getPortNodeId(portId) { return HitTesting.getPortNodeId(graphView, portId); }
+    function findNodeAt(sx, sy) { return HitTesting.findNodeAt(graphView, sx, sy); }
+    function refreshPresetInfo() { return HitTesting.refreshPresetInfo(graphView); }
+    function presetRects(n, nx, ny, nh) { return HitTesting.presetRects(graphView, n, nx, ny, nh); }
+    function inRect(c, r) { return HitTesting.inRect(graphView, c, r); }
+    function openPresetMenu(nodeId) { return HitTesting.openPresetMenu(graphView, nodeId); }
+    function openPresetSave(nodeId) { return HitTesting.openPresetSave(graphView, nodeId); }
+    function presetChanged() { return HitTesting.presetChanged(graphView); }
+    function footerButtons(n, nx, ny, nh) { return HitTesting.footerButtons(graphView, n, nx, ny, nh); }
+    function pinRect(n, nx, ny) { return HitTesting.pinRect(graphView, n, nx, ny); }
+    function portsRect(n, nx, ny) { return HitTesting.portsRect(graphView, n, nx, ny); }
+    function hasUnconnectedPorts(node) { return HitTesting.hasUnconnectedPorts(graphView, node); }
+    function showPortsButton(node) { return HitTesting.showPortsButton(graphView, node); }
+    function togglePinned(node) { return HitTesting.togglePinned(graphView, node); }
+    function toggleRowRect(n, lay, nx, ny) { return HitTesting.toggleRowRect(graphView, n, lay, nx, ny); }
+    function findButtonAt(sx, sy) { return HitTesting.findButtonAt(graphView, sx, sy); }
+    function fontSpec(weight, size, mono) { return Drawing.fontSpec(graphView, weight, size, mono); }
+    function elide(ctx, str, maxW) { return Drawing.elide(graphView, ctx, str, maxW); }
+    function drawGlyph(ctx, name, x, y, size, color) { return Drawing.drawGlyph(graphView, ctx, name, x, y, size, color); }
+    function roundRectPath(ctx, x, y, w, h, r) { return Drawing.roundRectPath(graphView, ctx, x, y, w, h, r); }
+    function drawTag(ctx, text, right, cy) { return Drawing.drawTag(graphView, ctx, text, right, cy); }
+    function drawDefaultChip(ctx, right, cy) { return Drawing.drawDefaultChip(graphView, ctx, right, cy); }
+    function nodeMatchesSearch(node) { return Nodes.nodeMatchesSearch(graphView, node); }
+    function portMatchesSearch(port) { return Nodes.portMatchesSearch(graphView, port); }
 
     property int dragSourcePortId: -1
     property int dragSourceNodeId: -1
-    function connectFromNodeId() {
-        return Nodes.connectFromNodeId(graphView);
-    }
-
-    function isValidDropTarget(port, nodeId) {
-        return Nodes.isValidDropTarget(graphView, port, nodeId);
-    }
+    function connectFromNodeId() { return Nodes.connectFromNodeId(graphView); }
+    function isValidDropTarget(port, nodeId) { return Nodes.isValidDropTarget(graphView, port, nodeId); }
 
     function refreshAudioDevices() {
         try {
@@ -1100,21 +641,10 @@ Item {
         }
     }
 
-    function nodeDevice(n) {
-        return Nodes.nodeDevice(graphView, n);
-    }
-
-    function hasProfileRow(n) {
-        return Nodes.hasProfileRow(graphView, n);
-    }
-
-    function currentProfileLabel(n) {
-        return Nodes.currentProfileLabel(graphView, n);
-    }
-
-    function profileRect(n, nx, ny, nh) {
-        return HitTesting.profileRect(graphView, n, nx, ny, nh);
-    }
+    function nodeDevice(n) { return Nodes.nodeDevice(graphView, n); }
+    function hasProfileRow(n) { return Nodes.hasProfileRow(graphView, n); }
+    function currentProfileLabel(n) { return Nodes.currentProfileLabel(graphView, n); }
+    function profileRect(n, nx, ny, nh) { return HitTesting.profileRect(graphView, n, nx, ny, nh); }
 
     property var deviceReset: null
 
@@ -1141,73 +671,24 @@ Item {
         }
     }
 
-    function hasVolume(n) {
-        return Nodes.hasVolume(graphView, n);
-    }
-
-    function hasHwVolume(n) {
-        return Nodes.hasHwVolume(graphView, n);
-    }
-
-    function stepVolumeLevel(n, kind, level, notches) {
-        return Nodes.stepVolumeLevel(graphView, n, kind, level, notches);
-    }
-
-    function volumeHasDb(n) {
-        return Nodes.volumeHasDb(graphView, n);
-    }
-
-    function volumeInDb(n) {
-        return Nodes.volumeInDb(graphView, n);
-    }
-
-    function volumeDbText(level, n) {
-        return Nodes.volumeDbText(graphView, level, Nodes.volumeDbOffset(graphView, n));
-    }
-
-    function volumeKinds(n) {
-        return Nodes.volumeKinds(graphView, n);
-    }
-
-    function hasMuteSwitch(n, kind) {
-        return Nodes.hasMuteSwitch(graphView, n, kind);
-    }
-
-    function nodeVolume(n, kind) {
-        return Nodes.nodeVolume(graphView, n, kind);
-    }
-
-    function nodeMuted(n, kind) {
-        return Nodes.nodeMuted(graphView, n, kind);
-    }
-
-    function setVolume(nodeId, value, force, kind) {
-        return Nodes.setVolume(graphView, nodeId, value, force, kind);
-    }
-
-    function flushVolume() {
-        return Nodes.flushVolume(graphView);
-    }
-
-    function toggleMute(n, kind) {
-        return Nodes.toggleMute(graphView, n, kind);
-    }
-
-    function volumeAt(n, sx, kind) {
-        return Nodes.volumeAt(graphView, n, sx, kind);
-    }
-
-    function volumeRects(n, nx, ny, nh, kind) {
-        return HitTesting.volumeRects(graphView, n, nx, ny, nh, kind);
-    }
-
-    function connectAllSources(fromPortId, fromDir) {
-        return Nodes.connectAllSources(graphView, fromPortId, fromDir);
-    }
-
-    function refreshConnectAll() {
-        return Nodes.refreshConnectAll(graphView);
-    }
+    function hasVolume(n) { return Nodes.hasVolume(graphView, n); }
+    function hasHwVolume(n) { return Nodes.hasHwVolume(graphView, n); }
+    function stepVolumeLevel(n, kind, level, notches) { return Nodes.stepVolumeLevel(graphView, n, kind, level, notches); }
+    function volumeHasDb(n) { return Nodes.volumeHasDb(graphView, n); }
+    function volumeInDb(n) { return Nodes.volumeInDb(graphView, n); }
+    function volumeDbText(level, n) { return Nodes.volumeDbText(graphView, level, Nodes.volumeDbOffset(graphView, n)); }
+    function volumeKinds(n) { return Nodes.volumeKinds(graphView, n); }
+    function hasMuteSwitch(n, kind) { return Nodes.hasMuteSwitch(graphView, n, kind); }
+    function nodeVolume(n, kind) { return Nodes.nodeVolume(graphView, n, kind); }
+    function nodeMuted(n, kind) { return Nodes.nodeMuted(graphView, n, kind); }
+    function setVolume(nodeId, value, force, kind) { return Nodes.setVolume(graphView, nodeId, value, force, kind); }
+    function flushVolume() { return Nodes.flushVolume(graphView); }
+    function toggleMute(n, kind) { return Nodes.toggleMute(graphView, n, kind); }
+    function volumeAt(n, sx, kind) { return Nodes.volumeAt(graphView, n, sx, kind); }
+    function volumeRects(n, nx, ny, nh, kind) { return HitTesting.volumeRects(graphView, n, nx, ny, nh, kind); }
+    function connectAllSources(fromPortId, fromDir) { return Nodes.connectAllSources(graphView, fromPortId, fromDir); }
+    function refreshConnectAll() { return Nodes.refreshConnectAll(graphView); }
+    function connectAllText() { return Nodes.connectAllText(graphView); }
 
     Canvas {
         id: canvas
@@ -1220,10 +701,6 @@ Item {
         id: graphMeters
         graph: graphView
     }
-
-
-
-
 
     Timer {
         id: orphanTimer
@@ -1244,13 +721,8 @@ Item {
         }
     }
 
-    function drawNode(ctx, node, nx, ny) {
-        return Drawing.drawNode(graphView, ctx, node, nx, ny);
-    }
-
-    function drawPin(ctx, port, nodeId, cx, cy, nodeSelected) {
-        return Drawing.drawPin(graphView, ctx, port, nodeId, cx, cy, nodeSelected);
-    }
+    function drawNode(ctx, node, nx, ny) { return Drawing.drawNode(graphView, ctx, node, nx, ny); }
+    function drawPin(ctx, port, nodeId, cx, cy, nodeSelected) { return Drawing.drawPin(graphView, ctx, port, nodeId, cx, cy, nodeSelected); }
 
     focus: true
 
@@ -1299,206 +771,60 @@ Item {
         graph: graphView
     }
 
-    function updateHover(sx, sy) {
-        return Input.updateHover(graphView, sx, sy);
-    }
+    function updateHover(sx, sy) { return Input.updateHover(graphView, sx, sy); }
+    function updateCursor() { return Input.updateCursor(graphView); }
+    function panByWheel(wheel) { return Input.panByWheel(graphView, wheel); }
+    function portName(portId) { return Input.portName(graphView, portId); }
 
-    function updateCursor() {
-        return Input.updateCursor(graphView);
-    }
-
-    function panByWheel(wheel) {
-        return Input.panByWheel(graphView, wheel);
-    }
-
-    function portName(portId) {
-        return Input.portName(graphView, portId);
-    }
-
-    ZbTooltip {
-        id: pinTip
-        delay: 300
-    }
-
-    ZbTooltip {
-        id: nameTip
-        delay: 0
-    }
-
-    ZbTooltip {
-        id: connectAllTip
-        delay: 0
-        timeout: -1
-        visible: graphView.connectFromPortId >= 0 && !graphView.connectBlocking && graphView.connectAllCount > 1
-        text: visible ? Nodes.connectAllText(graphView) : ""
-        x: Math.max(8, Math.min(graphView.width - width - 8, graphView.connectMouseX + 16))
-        y: Math.max(8, Math.min(graphView.height - height - 8, graphView.connectMouseY + 20))
-    }
-    TextMetrics {
-        id: nameMetrics
-        font: nameTip.font
-        text: nameTip.text
+    GraphTips {
+        id: graphTips
+        graph: graphView
     }
     Timer {
         id: volumeTimer
         interval: 35
         onTriggered: graphView.flushVolume()
     }
-    Timer {
-        id: nameTimer
-        interval: 350
-        onTriggered: graphView.showNameTip()
-    }
-    function hideNameTip() {
-        return Input.hideNameTip(graphView);
-    }
-    function showNameTip() {
-        return Input.showNameTip(graphView);
-    }
-    function placeNameTip(n, pos) {
-        return Input.placeNameTip(graphView, n, pos);
-    }
-
-    function bezierCtrl(x1, x2) {
-        return Wires.bezierCtrl(graphView, x1, x2);
-    }
-
-    function isOrthoWire() {
-        return Wires.isOrthoWire(graphView);
-    }
-
-    function wireLane(wid) {
-        return Wires.wireLane(graphView, wid);
-    }
-
-    function orthoPoints(x1, y1, x2, y2, lane) {
-        return Wires.orthoPoints(graphView, x1, y1, x2, y2, lane);
-    }
-
-    function wirePathPoints(x1, y1, x2, y2, wid) {
-        return Wires.wirePathPoints(graphView, x1, y1, x2, y2, wid);
-    }
-
-    function wireObstacles() {
-        return Wires.wireObstacles(graphView);
-    }
-
-    function segmentBlocked(ax, ay, bx, by, obs, shrink) {
-        return Wires.segmentBlocked(graphView, ax, ay, bx, by, obs, shrink);
-    }
-
-    function pathBlocked(pts, x1, y1, x2, y2, obs) {
-        return Wires.pathBlocked(graphView, pts, x1, y1, x2, y2, obs);
-    }
-
-    function uniqueSorted(vals) {
-        return Wires.uniqueSorted(graphView, vals);
-    }
-
-    function nearestIndex(arr, v) {
-        return Wires.nearestIndex(graphView, arr, v);
-    }
-
-    function gridRoute(sx, sy, ex, ey, obs) {
-        return Wires.gridRoute(graphView, sx, sy, ex, ey, obs);
-    }
-
-    function simplifyOrtho(pts) {
-        return Wires.simplifyOrtho(graphView, pts);
-    }
-
-    function routeOrtho(x1, y1, x2, y2, obs) {
-        return Wires.routeOrtho(graphView, x1, y1, x2, y2, obs);
-    }
-
-    function planOrtho(x1, y1, x2, y2, lane, obs, prev) {
-        return Wires.planOrtho(graphView, x1, y1, x2, y2, lane, obs, prev);
-    }
-
-    function nudgeRoutes(routes, obs) {
-        return Wires.nudgeRoutes(graphView, routes, obs);
-    }
-
-    function shiftSegment(seg, offset, obs) {
-        return Wires.shiftSegment(graphView, seg, offset, obs);
-    }
-
-    function updateWireRoutes(positions) {
-        return Wires.updateWireRoutes(graphView, positions);
-    }
-
-    function routeExtraWire(wid, x1, y1, x2, y2) {
-        return Wires.routeExtraWire(graphView, wid, x1, y1, x2, y2);
-    }
-
-    function wirePolyline(x1, y1, x2, y2, wid) {
-        return Wires.wirePolyline(graphView, x1, y1, x2, y2, wid);
-    }
-
-    function wireSamples(x1, y1, x2, y2, wid, step) {
-        return Wires.wireSamples(graphView, x1, y1, x2, y2, wid, step);
-    }
-
-    function wireBounds(x1, y1, x2, y2, wid) {
-        return Wires.wireBounds(graphView, x1, y1, x2, y2, wid);
-    }
-
-    function wireMidpoint(x1, y1, x2, y2, wid) {
-        return Wires.wireMidpoint(graphView, x1, y1, x2, y2, wid);
-    }
-
-    function traceWire(ctx, x1, y1, x2, y2, wid) {
-        return Wires.traceWire(graphView, ctx, x1, y1, x2, y2, wid);
-    }
-
-    function strokeStyleOf(color) {
-        return Wires.strokeStyleOf(graphView, color);
-    }
-
-    function drawWire(ctx, x1, y1, x2, y2, color, lineWidth, wid) {
-        return Wires.drawWire(graphView, ctx, x1, y1, x2, y2, color, lineWidth, wid);
-    }
-
-    function computeWireLanes(positions) {
-        return Wires.computeWireLanes(graphView, positions);
-    }
-
-    function assignLaneGroup(group, lanes) {
-        return Wires.assignLaneGroup(graphView, group, lanes);
-    }
+    function hideNameTip() { return Input.hideNameTip(graphView); }
+    function showNameTip() { return Input.showNameTip(graphView); }
+    function placeNameTip(n, pos) { return Input.placeNameTip(graphView, n, pos); }
+    function bezierCtrl(x1, x2) { return Wires.bezierCtrl(graphView, x1, x2); }
+    function isOrthoWire() { return Wires.isOrthoWire(graphView); }
+    function wireLane(wid) { return Wires.wireLane(graphView, wid); }
+    function orthoPoints(x1, y1, x2, y2, lane) { return Wires.orthoPoints(graphView, x1, y1, x2, y2, lane); }
+    function wirePathPoints(x1, y1, x2, y2, wid) { return Wires.wirePathPoints(graphView, x1, y1, x2, y2, wid); }
+    function wireObstacles() { return Wires.wireObstacles(graphView); }
+    function segmentBlocked(ax, ay, bx, by, obs, shrink) { return Wires.segmentBlocked(graphView, ax, ay, bx, by, obs, shrink); }
+    function pathBlocked(pts, x1, y1, x2, y2, obs) { return Wires.pathBlocked(graphView, pts, x1, y1, x2, y2, obs); }
+    function uniqueSorted(vals) { return Wires.uniqueSorted(graphView, vals); }
+    function nearestIndex(arr, v) { return Wires.nearestIndex(graphView, arr, v); }
+    function gridRoute(sx, sy, ex, ey, obs) { return Wires.gridRoute(graphView, sx, sy, ex, ey, obs); }
+    function simplifyOrtho(pts) { return Wires.simplifyOrtho(graphView, pts); }
+    function routeOrtho(x1, y1, x2, y2, obs) { return Wires.routeOrtho(graphView, x1, y1, x2, y2, obs); }
+    function planOrtho(x1, y1, x2, y2, lane, obs, prev) { return Wires.planOrtho(graphView, x1, y1, x2, y2, lane, obs, prev); }
+    function nudgeRoutes(routes, obs) { return Wires.nudgeRoutes(graphView, routes, obs); }
+    function shiftSegment(seg, offset, obs) { return Wires.shiftSegment(graphView, seg, offset, obs); }
+    function updateWireRoutes(positions) { return Wires.updateWireRoutes(graphView, positions); }
+    function routeExtraWire(wid, x1, y1, x2, y2) { return Wires.routeExtraWire(graphView, wid, x1, y1, x2, y2); }
+    function wirePolyline(x1, y1, x2, y2, wid) { return Wires.wirePolyline(graphView, x1, y1, x2, y2, wid); }
+    function wireSamples(x1, y1, x2, y2, wid, step) { return Wires.wireSamples(graphView, x1, y1, x2, y2, wid, step); }
+    function wireBounds(x1, y1, x2, y2, wid) { return Wires.wireBounds(graphView, x1, y1, x2, y2, wid); }
+    function wireMidpoint(x1, y1, x2, y2, wid) { return Wires.wireMidpoint(graphView, x1, y1, x2, y2, wid); }
+    function traceWire(ctx, x1, y1, x2, y2, wid) { return Wires.traceWire(graphView, ctx, x1, y1, x2, y2, wid); }
+    function strokeStyleOf(color) { return Wires.strokeStyleOf(graphView, color); }
+    function drawWire(ctx, x1, y1, x2, y2, color, lineWidth, wid) { return Wires.drawWire(graphView, ctx, x1, y1, x2, y2, color, lineWidth, wid); }
+    function computeWireLanes(positions) { return Wires.computeWireLanes(graphView, positions); }
+    function assignLaneGroup(group, lanes) { return Wires.assignLaneGroup(graphView, group, lanes); }
 
     readonly property real linkHitPx: 10
-    function linkHit(sx, sy) {
-        return HitTesting.linkHit(graphView, sx, sy);
-    }
-
-    function findLinkAt(sx, sy) {
-        return HitTesting.findLinkAt(graphView, sx, sy);
-    }
-
-    function findLinkUnderNode(nodeId) {
-        return HitTesting.findLinkUnderNode(graphView, nodeId);
-    }
-
-    function distToWire(px, py, x1, y1, x2, y2, wid) {
-        return HitTesting.distToWire(graphView, px, py, x1, y1, x2, y2, wid);
-    }
-
-    function wireIntersectsRect(x1, y1, x2, y2, wid, rx, ry, rw, rh) {
-        return HitTesting.wireIntersectsRect(graphView, x1, y1, x2, y2, wid, rx, ry, rw, rh);
-    }
-
-    function findLinksInRect(sx1, sy1, sx2, sy2) {
-        return HitTesting.findLinksInRect(graphView, sx1, sy1, sx2, sy2);
-    }
-
-    function findNodesInRect(sx1, sy1, sx2, sy2) {
-        return HitTesting.findNodesInRect(graphView, sx1, sy1, sx2, sy2);
-    }
-
-    function deleteSelectedLinks() {
-        return Selection.deleteSelectedLinks(graphView);
-    }
+    function linkHit(sx, sy) { return HitTesting.linkHit(graphView, sx, sy); }
+    function findLinkAt(sx, sy) { return HitTesting.findLinkAt(graphView, sx, sy); }
+    function findLinkUnderNode(nodeId) { return HitTesting.findLinkUnderNode(graphView, nodeId); }
+    function distToWire(px, py, x1, y1, x2, y2, wid) { return HitTesting.distToWire(graphView, px, py, x1, y1, x2, y2, wid); }
+    function wireIntersectsRect(x1, y1, x2, y2, wid, rx, ry, rw, rh) { return HitTesting.wireIntersectsRect(graphView, x1, y1, x2, y2, wid, rx, ry, rw, rh); }
+    function findLinksInRect(sx1, sy1, sx2, sy2) { return HitTesting.findLinksInRect(graphView, sx1, sy1, sx2, sy2); }
+    function findNodesInRect(sx1, sy1, sx2, sy2) { return HitTesting.findNodesInRect(graphView, sx1, sy1, sx2, sy2); }
+    function deleteSelectedLinks() { return Selection.deleteSelectedLinks(graphView); }
 
     property var nodeCues: ({})
     property bool cueQuiet: true
@@ -1506,25 +832,11 @@ Item {
     readonly property int cueMarkerMs: 12000
     property var edgeMarkers: []
 
-    function quietCues() {
-        return Viewport.quietCues(graphView);
-    }
-
-    function noteAppeared(ids) {
-        return Viewport.noteAppeared(graphView, ids);
-    }
-
-    function nodeOnScreen(node) {
-        return Viewport.nodeOnScreen(graphView, node);
-    }
-
-    function updateCues() {
-        return Viewport.updateCues(graphView);
-    }
-
-    function revealNode(nodeId) {
-        return Viewport.revealNode(graphView, nodeId);
-    }
+    function quietCues() { return Viewport.quietCues(graphView); }
+    function noteAppeared(ids) { return Viewport.noteAppeared(graphView, ids); }
+    function nodeOnScreen(node) { return Viewport.nodeOnScreen(graphView, node); }
+    function updateCues() { return Viewport.updateCues(graphView); }
+    function revealNode(nodeId) { return Viewport.revealNode(graphView, nodeId); }
 
     Timer {
         id: cueTimer
@@ -1546,97 +858,31 @@ Item {
     readonly property bool canUndo: undoStack.length > 0
     readonly property bool canRedo: redoStack.length > 0
 
-    function pushUndo(entry) {
-        return History.pushUndo(graphView, entry);
-    }
-
-    function clearUndo() {
-        return History.clearUndo(graphView);
-    }
-
-    function plural(n, one, many) {
-        return History.plural(graphView, n, one, many);
-    }
-    function counted(n, one, many) {
-        return History.counted(graphView, n, one, many);
-    }
-
-    function nodeIdForKey(key) {
-        return History.nodeIdForKey(graphView, key);
-    }
-
-    function markHandPlaced(nodeId) {
-        return History.markHandPlaced(graphView, nodeId);
-    }
-
-    function recordMove(verb, fromById) {
-        return History.recordMove(graphView, verb, fromById);
-    }
-
-    function moveEntry(verb, fromById) {
-        return History.moveEntry(graphView, verb, fromById);
-    }
-
-    function portLinkRecord(outPort, inPort) {
-        return History.portLinkRecord(graphView, outPort, inPort);
-    }
-
-    function insertRewireEntry(linkId, nodeId) {
-        return History.insertRewireEntry(graphView, linkId, nodeId);
-    }
-
-    function applyLinkRecords(recs, make) {
-        return History.applyLinkRecords(graphView, recs, make);
-    }
-
-    function linkRecord(link) {
-        return History.linkRecord(graphView, link);
-    }
-
-    function linkRecordValid(rec) {
-        return History.linkRecordValid(graphView, rec);
-    }
-
-    function findLinkByPorts(outPort, inPort) {
-        return History.findLinkByPorts(graphView, outPort, inPort);
-    }
-
-    function connectPorts(outPort, inPort) {
-        return History.connectPorts(graphView, outPort, inPort);
-    }
-
-    function connectAll(pairs, fromDir) {
-        return History.connectAll(graphView, pairs, fromDir);
-    }
-
-    function disconnectLinks(ids) {
-        return History.disconnectLinks(graphView, ids);
-    }
-
-    function applyHistory(entry, undoing) {
-        return History.applyHistory(graphView, entry, undoing);
-    }
-
-    function undo() {
-        return History.undo(graphView);
-    }
-
-    function redo() {
-        return History.redo(graphView);
-    }
-
-    function selectedNodeIds() {
-        return History.selectedNodeIds(graphView);
-    }
-
-    function selectAll() {
-        return History.selectAll(graphView);
-    }
+    function pushUndo(entry) { return History.pushUndo(graphView, entry); }
+    function clearUndo() { return History.clearUndo(graphView); }
+    function plural(n, one, many) { return History.plural(graphView, n, one, many); }
+    function counted(n, one, many) { return History.counted(graphView, n, one, many); }
+    function nodeIdForKey(key) { return History.nodeIdForKey(graphView, key); }
+    function markHandPlaced(nodeId) { return History.markHandPlaced(graphView, nodeId); }
+    function recordMove(verb, fromById) { return History.recordMove(graphView, verb, fromById); }
+    function moveEntry(verb, fromById) { return History.moveEntry(graphView, verb, fromById); }
+    function portLinkRecord(outPort, inPort) { return History.portLinkRecord(graphView, outPort, inPort); }
+    function insertRewireEntry(linkId, nodeId) { return History.insertRewireEntry(graphView, linkId, nodeId); }
+    function applyLinkRecords(recs, make) { return History.applyLinkRecords(graphView, recs, make); }
+    function linkRecord(link) { return History.linkRecord(graphView, link); }
+    function linkRecordValid(rec) { return History.linkRecordValid(graphView, rec); }
+    function findLinkByPorts(outPort, inPort) { return History.findLinkByPorts(graphView, outPort, inPort); }
+    function connectPorts(outPort, inPort) { return History.connectPorts(graphView, outPort, inPort); }
+    function connectAll(pairs, fromDir) { return History.connectAll(graphView, pairs, fromDir); }
+    function disconnectLinks(ids) { return History.disconnectLinks(graphView, ids); }
+    function applyHistory(entry, undoing) { return History.applyHistory(graphView, entry, undoing); }
+    function undo() { return History.undo(graphView); }
+    function redo() { return History.redo(graphView); }
+    function selectedNodeIds() { return History.selectedNodeIds(graphView); }
+    function selectAll() { return History.selectAll(graphView); }
 
     property var nudgeEntry: null
-    function nudgeSelection(dx, dy, big) {
-        return Selection.nudgeSelection(graphView, dx, dy, big);
-    }
+    function nudgeSelection(dx, dy, big) { return Selection.nudgeSelection(graphView, dx, dy, big); }
 
     Timer {
         id: nudgeTimer
@@ -1648,74 +894,28 @@ Item {
     }
 
     property var deletePlan: null
-    function deleteSelection() {
-        return Selection.deleteSelection(graphView);
-    }
-
-    function deletePlanLines() {
-        return Selection.deletePlanLines(graphView);
-    }
-
-    function performDelete() {
-        return Selection.performDelete(graphView);
-    }
-
-    function blockedReasonFor(fromPort, fromDir, toPort) {
-        return Selection.blockedReasonFor(graphView, fromPort, fromDir, toPort);
-    }
-
-    function blockLinks(linkIds) {
-        return Selection.blockLinks(graphView, linkIds);
-    }
-
-    function blockSelectedLinks() {
-        return Selection.blockSelectedLinks(graphView);
-    }
-
-    function hasSelection() {
-        return Subgraphs.hasSelection(graphView);
-    }
-
-    function selectedPluginIds() {
-        return Subgraphs.selectedPluginIds(graphView);
-    }
-
-    function subgraphInfo(id) {
-        return Subgraphs.subgraphInfo(graphView, id);
-    }
+    function deleteSelection() { return Selection.deleteSelection(graphView); }
+    function deletePlanLines() { return Selection.deletePlanLines(graphView); }
+    function performDelete() { return Selection.performDelete(graphView); }
+    function blockedReasonFor(fromPort, fromDir, toPort) { return Selection.blockedReasonFor(graphView, fromPort, fromDir, toPort); }
+    function blockLinks(linkIds) { return Selection.blockLinks(graphView, linkIds); }
+    function blockSelectedLinks() { return Selection.blockSelectedLinks(graphView); }
+    function hasSelection() { return Subgraphs.hasSelection(graphView); }
+    function selectedPluginIds() { return Subgraphs.selectedPluginIds(graphView); }
+    function subgraphInfo(id) { return Subgraphs.subgraphInfo(graphView, id); }
 
     property var groupAnchor: null
-    function groupIntoSubgraph(nodeId) {
-        return Subgraphs.groupIntoSubgraph(graphView, nodeId);
-    }
-
-    function openSubgraphEditor(id) {
-        return Subgraphs.openSubgraphEditor(graphView, id);
-    }
-
-    function openVdevEditor(id) {
-        return Subgraphs.openVdevEditor(graphView, id);
-    }
-
-    function applyInsertedLayout(resultJson) {
-        return Subgraphs.applyInsertedLayout(graphView, resultJson);
-    }
-
-    function duplicateSubgraph(node) {
-        return Subgraphs.duplicateSubgraph(graphView, node);
-    }
-
-    function insertTemplate(file) {
-        return Subgraphs.insertTemplate(graphView, file);
-    }
-
-    function enterSubgraph(id) {
-        return Subgraphs.enterSubgraph(graphView, id);
-    }
-
-    function exitSubgraph() {
-        return Subgraphs.exitSubgraph(graphView);
-    }
+    function groupIntoSubgraph(nodeId) { return Subgraphs.groupIntoSubgraph(graphView, nodeId); }
+    function openSubgraphEditor(id) { return Subgraphs.openSubgraphEditor(graphView, id); }
+    function openVdevEditor(id) { return Subgraphs.openVdevEditor(graphView, id); }
+    function applyInsertedLayout(resultJson) { return Subgraphs.applyInsertedLayout(graphView, resultJson); }
+    function duplicateSubgraph(node) { return Subgraphs.duplicateSubgraph(graphView, node); }
+    function insertTemplate(file) { return Subgraphs.insertTemplate(graphView, file); }
+    function subgraphPathTo(id) { return Subgraphs.subgraphPathTo(graphView, id); }
+    function newEmptySubgraph() { return Subgraphs.newEmptySubgraph(graphView); }
+    function gotoSubgraph(id) { return Subgraphs.gotoSubgraph(graphView, id); }
+    function enterSubgraph(id) { return Subgraphs.enterSubgraph(graphView, id); }
+    function exitSubgraph() { return Subgraphs.exitSubgraph(graphView); }
 
     Connections {
         target: controller
@@ -1723,16 +923,14 @@ Item {
             if (currentSubgraph === "")
                 return;
             var info = subgraphInfo(currentSubgraph);
-            if (info)
+            if (info) {
                 currentSubgraphName = info.name;
-            else {
-                currentSubgraph = "";
-                currentSubgraphName = "";
+                subgraphPath = subgraphPathTo(currentSubgraph);
+            } else {
+                refreshData();
             }
         }
     }
 
-    function clearSelection() {
-        return Selection.clearSelection(graphView);
-    }
+    function clearSelection() { return Selection.clearSelection(graphView); }
 }

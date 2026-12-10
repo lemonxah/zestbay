@@ -82,6 +82,18 @@ impl RtGate {
         self.suspended.store(false, Ordering::SeqCst);
     }
 
+    pub fn close(&self, timeout: Duration) -> bool {
+        self.suspended.store(true, Ordering::SeqCst);
+        let start = Instant::now();
+        while self.in_process.load(Ordering::SeqCst) {
+            if start.elapsed() > timeout {
+                return false;
+            }
+            std::thread::yield_now();
+        }
+        true
+    }
+
     #[cfg(test)]
     pub fn is_suspended(&self) -> bool {
         self.suspended.load(Ordering::SeqCst)
@@ -158,6 +170,29 @@ mod tests {
         assert!(g.enter());
         let g2 = g.clone();
         let t = std::thread::spawn(move || g2.suspend(Duration::from_secs(5)));
+        std::thread::sleep(Duration::from_millis(20));
+        g.leave();
+        assert!(t.join().unwrap());
+        assert!(!g.enter());
+    }
+
+    #[test]
+    fn a_closed_gate_stays_closed_even_when_the_wait_ran_out() {
+        let g = RtGate::new();
+        assert!(g.enter());
+        assert!(!g.close(Duration::from_millis(5)));
+        assert!(g.is_suspended());
+        g.leave();
+        assert!(!g.enter());
+        assert!(g.close(Duration::from_millis(5)));
+    }
+
+    #[test]
+    fn closing_waits_for_the_cycle_that_is_running() {
+        let g = Arc::new(RtGate::new());
+        assert!(g.enter());
+        let g2 = g.clone();
+        let t = std::thread::spawn(move || g2.close(Duration::from_secs(5)));
         std::thread::sleep(Duration::from_millis(20));
         g.leave();
         assert!(t.join().unwrap());

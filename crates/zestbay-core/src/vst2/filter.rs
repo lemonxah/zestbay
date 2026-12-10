@@ -10,7 +10,7 @@ impl FilterProcessor for Vst2PluginInstance {
     const FORMAT: &'static str = "VST2";
 
     unsafe fn process_cycle(
-        instance: *mut Self,
+        instance: *const Self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         samples: usize,

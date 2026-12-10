@@ -1,4 +1,10 @@
 use super::*;
+use rosc::OscType;
+use std::net::SocketAddr;
+
+mod plugins;
+mod sessions;
+mod volume;
 
 impl qobject::AppController {
     pub(super) fn restart_osc(mut self: Pin<&mut Self>) {
@@ -86,296 +92,43 @@ impl qobject::AppController {
     }
 
     pub(super) fn handle_osc(mut self: Pin<&mut Self>, req: crate::osc::OscRequest) -> bool {
-        use crate::osc::{OscAction, slug};
-        use rosc::OscType;
+        use crate::osc::OscAction;
 
-        let reply = |this: &Self, addr: &str, args: Vec<OscType>| {
-            if let Some(server) = this.rust().osc.as_ref() {
-                server.reply(req.from, addr, args);
-            }
-        };
         if self.rust().session_swap.is_some() && !matches!(req.action, OscAction::ListSessions) {
             log::debug!("OSC: ignored while the session is switching");
             return false;
         }
+        let from = req.from;
         match req.action {
-            OscAction::ListSessions => {
-                let current = crate::session::current_name();
-                for name in crate::session::list() {
-                    let is_current = current.as_deref() == Some(name.as_str());
-                    reply(
-                        &self,
-                        "/zestbay/session",
-                        vec![OscType::String(name), OscType::Int(is_current as i32)],
-                    );
-                }
-                false
-            }
-            OscAction::LoadSession { name } => {
-                if let Err(e) = self.as_mut().begin_session_swap(&name) {
-                    log::warn!("OSC: could not load session \"{name}\": {e}");
-                    reply(&self, "/zestbay/error", vec![OscType::String(e)]);
-                }
-                false
-            }
-            OscAction::ListPlugins => {
-                let mut rows: Vec<(u64, String, String, bool, bool)> = self
-                    .rust()
-                    .plugin_manager
-                    .iter()
-                    .flat_map(|m| m.active_instances().iter())
-                    .map(|(id, i)| {
-                        (
-                            *id,
-                            slug(&i.display_name),
-                            i.display_name.clone(),
-                            i.enabled,
-                            i.bypassed,
-                        )
-                    })
-                    .collect();
-                rows.sort();
-                for (_, key, name, enabled, bypassed) in rows {
-                    reply(
-                        &self,
-                        "/zestbay/plugin",
-                        vec![
-                            OscType::String(key),
-                            OscType::String(name),
-                            OscType::Int(enabled as i32),
-                            OscType::Int(bypassed as i32),
-                        ],
-                    );
-                }
-                false
-            }
-            OscAction::ListParams { plugin } => {
-                let Some(id) = self.find_osc_plugin(&plugin) else {
-                    log::debug!("OSC: no plugin \"{plugin}\"");
-                    return false;
-                };
-                let rows: Vec<(String, crate::plugin::ParameterValue)> = self
-                    .rust()
-                    .plugin_manager
-                    .as_ref()
-                    .and_then(|m| m.get_instance(id))
-                    .map(|i| (slug(&i.display_name), i.parameters.clone()))
-                    .map(|(key, params)| params.into_iter().map(|p| (key.clone(), p)).collect())
-                    .unwrap_or_default();
-                for (key, p) in rows {
-                    reply(
-                        &self,
-                        "/zestbay/param",
-                        vec![
-                            OscType::String(key),
-                            OscType::String(p.symbol),
-                            OscType::String(p.name),
-                            OscType::Float(p.value),
-                            OscType::Float(p.min),
-                            OscType::Float(p.max),
-                        ],
-                    );
-                }
-                false
-            }
-            OscAction::Enable { plugin, enabled } => {
-                let Some(id) = self.find_osc_plugin(&plugin) else {
-                    log::debug!("OSC: no plugin \"{plugin}\"");
-                    return false;
-                };
-                self.as_mut().set_instance_enabled(id, enabled);
-                true
-            }
-            OscAction::Bypass { plugin, bypassed } => {
-                let Some(id) = self.find_osc_plugin(&plugin) else {
-                    log::debug!("OSC: no plugin \"{plugin}\"");
-                    return false;
-                };
-                self.as_mut().set_instance_bypass(id, bypassed);
-                true
-            }
-            OscAction::Toggle { plugin } => {
-                let Some(id) = self.find_osc_plugin(&plugin) else {
-                    log::debug!("OSC: no plugin \"{plugin}\"");
-                    return false;
-                };
-                let enabled = self
-                    .rust()
-                    .plugin_manager
-                    .as_ref()
-                    .and_then(|m| m.get_instance(id))
-                    .is_none_or(|i| i.enabled);
-                self.as_mut().set_instance_enabled(id, !enabled);
-                true
-            }
+            OscAction::ListSessions => self.osc_list_sessions(from),
+            OscAction::LoadSession { name } => self.as_mut().osc_load_session(from, name),
+            OscAction::ListPlugins => self.osc_list_plugins(from),
+            OscAction::ListParams { plugin } => self.osc_list_params(from, plugin),
+            OscAction::Enable { plugin, enabled } => self.as_mut().osc_enable_plugin(plugin, enabled),
+            OscAction::Bypass { plugin, bypassed } => self.as_mut().osc_bypass_plugin(plugin, bypassed),
+            OscAction::Toggle { plugin } => self.as_mut().osc_toggle_plugin(plugin),
             OscAction::Param {
                 plugin,
                 param,
                 value,
                 normalized,
-            } => {
-                let Some(id) = self.find_osc_plugin(&plugin) else {
-                    log::debug!("OSC: no plugin \"{plugin}\"");
-                    return false;
-                };
-                let target = self
-                    .rust()
-                    .plugin_manager
-                    .as_ref()
-                    .and_then(|m| m.get_instance(id))
-                    .and_then(|i| {
-                        let want = slug(&param);
-                        i.parameters
-                            .iter()
-                            .find(|p| p.symbol.eq_ignore_ascii_case(&param))
-                            .or_else(|| {
-                                i.parameters
-                                    .iter()
-                                    .find(|p| !p.name.is_empty() && slug(&p.name) == want)
-                            })
-                            .or_else(|| {
-                                let index = param.parse::<usize>().ok()?;
-                                i.parameters.iter().find(|p| p.port_index == index)
-                            })
-                            .cloned()
-                    });
-                let Some(p) = target else {
-                    log::debug!("OSC: plugin \"{plugin}\" has no parameter \"{param}\"");
-                    return false;
-                };
-                let value = if normalized {
-                    p.min + value.clamp(0.0, 1.0) * (p.max - p.min)
-                } else {
-                    value.max(p.min).min(p.max)
-                };
-                self.as_mut()
-                    .set_instance_parameter(id, p.port_index, value);
-                true
-            }
-            OscAction::ListNodes => {
-                let Some(graph) = self.rust().graph.clone() else {
-                    return false;
-                };
-                let mut nodes: Vec<Node> = graph.get_all_nodes().into_iter().filter(|n| n.ready).collect();
-                nodes.sort_by_key(|n| n.id);
-                for n in nodes {
-                    let Some((level, muted)) = self.volume_state(&n) else {
-                        continue;
-                    };
-                    reply(
-                        &self,
-                        "/zestbay/node",
-                        vec![
-                            OscType::String(slug(&self.volume_key(&n))),
-                            OscType::String(self.volume_name(&n)),
-                            OscType::Float(level as f32),
-                            OscType::Int(muted as i32),
-                        ],
-                    );
-                }
-                false
-            }
-            OscAction::NodeVolume { node, value } => {
-                let Some(n) = self.find_osc_node(&node) else {
-                    log::debug!("OSC: no node with a volume called \"{node}\"");
-                    return false;
-                };
-                match value {
-                    Some(v) => {
-                        self.as_mut().set_target_level(n.id, v.clamp(0.0, 1.0) as f64);
-                        true
-                    }
-                    None => {
-                        if let Some((level, muted)) = self.volume_state(&n) {
-                            reply(
-                                &self,
-                                "/zestbay/volume",
-                                vec![
-                                    OscType::String(slug(&self.volume_key(&n))),
-                                    OscType::Float(level as f32),
-                                    OscType::Int(muted as i32),
-                                ],
-                            );
-                        }
-                        false
-                    }
-                }
-            }
-            OscAction::NodeMute { node, muted } => {
-                let Some(n) = self.find_osc_node(&node) else {
-                    log::debug!("OSC: no node with a volume called \"{node}\"");
-                    return false;
-                };
-                let current = self.volume_state(&n).map(|s| s.1).unwrap_or(false);
-                self.as_mut().set_target_muted(n.id, muted.unwrap_or(!current));
-                true
-            }
-            OscAction::MasterVolume { value } => {
-                let Some(n) = self.master_node() else {
-                    log::debug!("OSC: no master volume node");
-                    return false;
-                };
-                match value {
-                    Some(v) => {
-                        self.as_mut().set_target_level(n.id, v.clamp(0.0, 1.0) as f64);
-                        self.show_volume_osd(&n);
-                        true
-                    }
-                    None => {
-                        if let Some((level, muted)) = self.volume_state(&n) {
-                            reply(
-                                &self,
-                                "/zestbay/master",
-                                vec![
-                                    OscType::String(self.volume_name(&n)),
-                                    OscType::Float(level as f32),
-                                    OscType::Int(muted as i32),
-                                ],
-                            );
-                        }
-                        false
-                    }
-                }
-            }
+            } => self.as_mut().osc_set_param(plugin, param, value, normalized),
+            OscAction::ListNodes => self.osc_list_nodes(from),
+            OscAction::NodeVolume { node, value } => self.as_mut().osc_node_volume(from, node, value),
+            OscAction::NodeMute { node, muted } => self.as_mut().osc_node_mute(node, muted),
+            OscAction::MasterVolume { value } => self.as_mut().osc_master_volume(from, value),
             OscAction::MasterStep { steps } => {
                 self.as_mut().step_master(steps);
                 true
             }
-            OscAction::MasterMute { muted } => match muted {
-                None => {
-                    self.as_mut().toggle_master_mute();
-                    true
-                }
-                Some(m) => {
-                    let Some(n) = self.master_node() else {
-                        return false;
-                    };
-                    self.as_mut().set_target_muted(n.id, m);
-                    self.show_volume_osd(&n);
-                    true
-                }
-            },
-            OscAction::Preset { plugin, name } => {
-                let node_id = self.find_osc_plugin(&plugin).and_then(|id| {
-                    self.rust()
-                        .plugin_manager
-                        .as_ref()?
-                        .get_instance(id)?
-                        .pw_node_id
-                });
-                let Some(node_id) = node_id else {
-                    log::debug!("OSC: no running plugin \"{plugin}\"");
-                    return false;
-                };
-                if !self
-                    .as_mut()
-                    .apply_plugin_preset(node_id, QString::from(&name))
-                {
-                    log::debug!("OSC: plugin \"{plugin}\" has no preset \"{name}\"");
-                    return false;
-                }
-                true
-            }
+            OscAction::MasterMute { muted } => self.as_mut().osc_master_mute(muted),
+            OscAction::Preset { plugin, name } => self.as_mut().osc_apply_preset(plugin, name),
+        }
+    }
+
+    fn osc_reply(&self, to: SocketAddr, addr: &str, args: Vec<OscType>) {
+        if let Some(server) = self.rust().osc.as_ref() {
+            server.reply(to, addr, args);
         }
     }
 }

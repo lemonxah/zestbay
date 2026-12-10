@@ -108,6 +108,33 @@ function drawNode(graph, ctx, node, nx, ny) {
     if (graph.snapPreview && graph.snapPreview.meterId === node.id)
         baseAlpha *= 0.45;
 
+    drawNodeBackdrop(graph, ctx, node, nx, ny, nw, nh, baseAlpha, selected);
+    drawNodeCard(graph, ctx, node, nx, ny, nw, nh, baseAlpha, selected, isSubgraph);
+    if (custom)
+        drawNodeCustomColor(graph, ctx, custom, nx, ny, nw, nh, hdr);
+    drawNodeHeader(graph, ctx, node, cat, nx, ny, nw, hdr, baseAlpha, isPlugin, isMeter, isSubgraph, isDefault);
+    drawNodePorts(graph, ctx, node, lay, nx, ny, nw, rowH, portsTop, isMeter, selected);
+
+    var tr = graph.toggleRowRect(node, lay, nx, ny);
+    if (tr)
+        drawToggleRow(graph, ctx, node, lay, nx, nw, tr);
+
+    var volKinds = graph.volumeKinds(node);
+    for (var vk = 0; vk < volKinds.length; vk++)
+        drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, volKinds[vk]);
+    if (graph.hasProfileRow(node))
+        drawProfileRow(graph, ctx, node, nx, ny, nw, nh);
+
+    if (isSubgraph)
+        drawSubgraphFooter(graph, ctx, node, nx, ny, nw, nh);
+    if (isPlugin && !isMeter) {
+        drawPresetRow(graph, ctx, node, nx, ny, nh);
+        drawPluginFooter(graph, ctx, node, nx, ny, nw, nh);
+    }
+    ctx.restore();
+}
+
+function drawNodeBackdrop(graph, ctx, node, nx, ny, nw, nh, baseAlpha, selected) {
     ctx.fillStyle = "" + graph.theme.shadowNode;
     ctx.globalAlpha = baseAlpha * 0.35;
     for (var sh = 0; sh < 3; sh++) {
@@ -135,7 +162,9 @@ function drawNode(graph, ctx, node, nx, ny) {
             ctx.globalAlpha = baseAlpha;
         }
     }
+}
 
+function drawNodeCard(graph, ctx, node, nx, ny, nw, nh, baseAlpha, selected, isSubgraph) {
     if (isSubgraph) {
         graph.roundRectPath(ctx, nx + 4, ny + 4, nw, nh, graph.theme.radiusCard);
         ctx.fillStyle = "" + graph.theme.bgSurface;
@@ -168,18 +197,20 @@ function drawNode(graph, ctx, node, nx, ny) {
         ctx.lineWidth = 2;
         ctx.stroke();
     }
+}
 
-    if (custom) {
-        ctx.save();
-        graph.roundRectPath(ctx, nx, ny, nw, nh, graph.theme.radiusCard);
-        ctx.clip();
-        ctx.fillStyle = "" + graph.theme.tint(custom, graph.theme.chipAlpha * 0.6);
-        ctx.fillRect(nx, ny, nw, hdr);
-        ctx.fillStyle = "" + custom;
-        ctx.fillRect(nx, ny, 3, nh);
-        ctx.restore();
-    }
+function drawNodeCustomColor(graph, ctx, custom, nx, ny, nw, nh, hdr) {
+    ctx.save();
+    graph.roundRectPath(ctx, nx, ny, nw, nh, graph.theme.radiusCard);
+    ctx.clip();
+    ctx.fillStyle = "" + graph.theme.tint(custom, graph.theme.chipAlpha * 0.6);
+    ctx.fillRect(nx, ny, nw, hdr);
+    ctx.fillStyle = "" + custom;
+    ctx.fillRect(nx, ny, 3, nh);
+    ctx.restore();
+}
 
+function drawNodeHeader(graph, ctx, node, cat, nx, ny, nw, hdr, baseAlpha, isPlugin, isMeter, isSubgraph, isDefault) {
     var chip = graph.theme.nodeChip;
     var chipX = nx + 10;
     var chipY = ny + (hdr - chip) / 2;
@@ -188,37 +219,9 @@ function drawNode(graph, ctx, node, nx, ny) {
     ctx.fill();
     graph.drawGlyph(ctx, cat.glyph, chipX + (chip - graph.theme.nodeGlyph) / 2, chipY + (chip - graph.theme.nodeGlyph) / 2, graph.theme.nodeGlyph, cat.color);
 
-    var pinned = !!(node.layoutKey && graph.pinnedNodes[node.layoutKey]);
-    var pinHover = graph.hoveredButton === node.id + ":pin";
-    var pr = graph.pinRect(node, nx, ny);
-    var pinCol = pinned || pinHover ? graph.theme.textIcon : graph.theme.textDisabled;
-    ctx.save();
-    if (!pinned && !pinHover)
-        ctx.globalAlpha = baseAlpha * 0.6;
-    if (pinned) {
-        ctx.save();
-        ctx.translate(pr.x + 3, pr.y + 3);
-        ctx.beginPath();
-        ctx.path = graph.glyphs.icons["pinFill"].d;
-        ctx.fillStyle = "" + pinCol;
-        ctx.fill();
-        ctx.restore();
-    }
-    graph.drawGlyph(ctx, "pin", pr.x + 3, pr.y + 3, 12, pinCol);
-    ctx.restore();
-
-    var tagRight = pr.x - 4;
-    if (graph.showPortsButton(node)) {
-        var fr = graph.portsRect(node, nx, ny);
-        var filtering = graph.isConnectedOnly(node);
-        var filterHover = graph.hoveredButton === node.id + ":ports";
-        ctx.save();
-        if (!filtering && !filterHover)
-            ctx.globalAlpha = baseAlpha * 0.6;
-        graph.drawGlyph(ctx, "portsFilter", fr.x + 3, fr.y + 3, 12, filtering ? graph.theme.accent : (filterHover ? graph.theme.textIcon : graph.theme.textDisabled));
-        ctx.restore();
-        tagRight = fr.x - 2;
-    }
+    var tagRight = drawPinButton(graph, ctx, node, nx, ny, baseAlpha) - 4;
+    if (graph.showPortsButton(node))
+        tagRight = drawPortsButton(graph, ctx, node, nx, ny, baseAlpha) - 2;
     if (isPlugin && node.pluginFormat && !isMeter)
         tagRight = graph.drawTag(ctx, node.pluginFormat, tagRight, ny + hdr / 2) - 6;
     if (isSubgraph) {
@@ -242,7 +245,43 @@ function drawNode(graph, ctx, node, nx, ny) {
 
     ctx.fillStyle = "" + graph.theme.borderHairline;
     ctx.fillRect(nx + 1, ny + hdr, nw - 2, 1);
+}
 
+function drawPinButton(graph, ctx, node, nx, ny, baseAlpha) {
+    var pinned = !!(node.layoutKey && graph.pinnedNodes[node.layoutKey]);
+    var pinHover = graph.hoveredButton === node.id + ":pin";
+    var pr = graph.pinRect(node, nx, ny);
+    var pinCol = pinned || pinHover ? graph.theme.textIcon : graph.theme.textDisabled;
+    ctx.save();
+    if (!pinned && !pinHover)
+        ctx.globalAlpha = baseAlpha * 0.6;
+    if (pinned) {
+        ctx.save();
+        ctx.translate(pr.x + 3, pr.y + 3);
+        ctx.beginPath();
+        ctx.path = graph.glyphs.icons["pinFill"].d;
+        ctx.fillStyle = "" + pinCol;
+        ctx.fill();
+        ctx.restore();
+    }
+    graph.drawGlyph(ctx, "pin", pr.x + 3, pr.y + 3, 12, pinCol);
+    ctx.restore();
+    return pr.x;
+}
+
+function drawPortsButton(graph, ctx, node, nx, ny, baseAlpha) {
+    var fr = graph.portsRect(node, nx, ny);
+    var filtering = graph.isConnectedOnly(node);
+    var filterHover = graph.hoveredButton === node.id + ":ports";
+    ctx.save();
+    if (!filtering && !filterHover)
+        ctx.globalAlpha = baseAlpha * 0.6;
+    graph.drawGlyph(ctx, "portsFilter", fr.x + 3, fr.y + 3, 12, filtering ? graph.theme.accent : (filterHover ? graph.theme.textIcon : graph.theme.textDisabled));
+    ctx.restore();
+    return fr.x;
+}
+
+function drawNodePorts(graph, ctx, node, lay, nx, ny, nw, rowH, portsTop, isMeter, selected) {
     var both = lay.inputs.length > 0 && lay.outputs.length > 0;
     var labelW = both ? (nw - 2 * graph.theme.nodePadX - 8) / 2 : nw - 2 * graph.theme.nodePadX;
     ctx.font = graph.fontSpec(400, graph.theme.sizeMono, true);
@@ -276,137 +315,129 @@ function drawNode(graph, ctx, node, nx, ny) {
         }
         graph.drawPin(ctx, pout, node.id, nx + nw, pyo, selected);
     }
+}
 
-    var tr = graph.toggleRowRect(node, lay, nx, ny);
-    if (tr) {
-        var hidden = lay.hiddenIn + lay.hiddenOut;
-        var what = lay.hiddenIn > 0 && lay.hiddenOut > 0 ? "ports" : lay.hiddenOut > 0 ? (hidden === 1 ? "output" : "outputs") : (hidden === 1 ? "input" : "inputs");
-        var label = lay.expanded ? "show fewer" : hidden + " more " + what;
-        var hoverT = graph.hoveredButton === node.id + ":toggle";
-        ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);
-        var lw = ctx.measureText(label).width + 12;
-        var lx = lay.hiddenIn > 0 && lay.hiddenOut === 0 ? nx + graph.theme.nodePadX : lay.hiddenOut > 0 && lay.hiddenIn === 0 ? nx + nw - graph.theme.nodePadX - lw : nx + (nw - lw) / 2;
-        var cy = tr.y + tr.h / 2;
-        ctx.save();
-        if (lay.expanded) {
-            ctx.translate(lx + 4, cy);
-            ctx.rotate(Math.PI);
-            graph.drawGlyph(ctx, "chevronDown", -4, -4, 8, hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
-        } else {
-            graph.drawGlyph(ctx, "chevronDown", lx, cy - 4, 8, hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
-        }
-        ctx.restore();
-        ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);
-        ctx.fillStyle = "" + (hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, lx + 12, cy);
-    }
-
-    var volKinds = graph.volumeKinds(node);
-    for (var vk = 0; vk < volKinds.length; vk++)
-        drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, volKinds[vk]);
-    if (graph.hasProfileRow(node))
-        drawProfileRow(graph, ctx, node, nx, ny, nw, nh);
-
-    if (isSubgraph) {
-        ctx.fillStyle = "" + graph.theme.borderHairline;
-        ctx.fillRect(nx + 1, ny + nh - graph.theme.nodeFooter, nw - 2, 1);
-        var ob = graph.footerButtons(node, nx, ny, nh)[0];
-        var hoverO = graph.hoveredButton === node.id + ":open";
-        graph.roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, graph.theme.radiusSmall);
-        ctx.fillStyle = "" + (hoverO ? graph.theme.borderStrong : graph.theme.bgSubtle);
-        ctx.fill();
-        ctx.font = graph.fontSpec(500, 11, false);
-        var openTxt = "Open subgraph";
-        var openW = 12 + 6 + ctx.measureText(openTxt).width;
-        var ox = ob.x + (ob.w - openW) / 2;
-        graph.drawGlyph(ctx, "enter", ox, ob.y + (ob.h - 12) / 2, 12, graph.theme.textIcon);
-        ctx.fillStyle = "" + graph.theme.textIcon;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(openTxt, ox + 18, ob.y + ob.h / 2 + 0.5);
-    }
-
-    if (isPlugin && !isMeter) {
-        var pinfo = graph.presetInfo[node.id] || {
-            name: "",
-            isDefault: false,
-            modified: false,
-            count: 0
-        };
-        var prr = graph.presetRects(node, nx, ny, nh);
-        var hoverName = graph.hoveredButton === node.id + ":preset";
-        var hoverSave = graph.hoveredButton === node.id + ":presetsave";
-        graph.roundRectPath(ctx, prr.name.x, prr.name.y, prr.name.w, prr.name.h, graph.theme.radiusSmall);
-        ctx.fillStyle = "" + (hoverName ? graph.theme.borderStrong : graph.theme.bgSubtle);
-        ctx.fill();
-        var hasName = pinfo.name !== "";
-        var label = hasName ? (pinfo.isDefault ? "\u2605 " : "") + pinfo.name + (pinfo.modified ? " *" : "") : (pinfo.count > 0 ? "Preset\u2026" : "No presets");
-        ctx.font = graph.fontSpec(500, 11, false);
-        ctx.fillStyle = "" + (hasName ? graph.theme.textPrimary : graph.theme.textMuted);
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(graph.elide(ctx, label, prr.name.w - 12 - 18), prr.name.x + 8, prr.name.y + prr.name.h / 2 + 0.5);
-        var chx = prr.name.x + prr.name.w - 12;
-        var chy = prr.name.y + prr.name.h / 2;
-        ctx.beginPath();
-        ctx.moveTo(chx - 3.5, chy - 1.5);
-        ctx.lineTo(chx, chy + 2);
-        ctx.lineTo(chx + 3.5, chy - 1.5);
-        ctx.strokeStyle = "" + graph.theme.textIcon;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        graph.roundRectPath(ctx, prr.save.x, prr.save.y, prr.save.w, prr.save.h, graph.theme.radiusSmall);
-        ctx.fillStyle = "" + (hoverSave ? graph.theme.borderStrong : graph.theme.bgSubtle);
-        ctx.fill();
-        ctx.font = graph.fontSpec(500, 11, false);
-        ctx.fillStyle = "" + graph.theme.textIcon;
-        ctx.textAlign = "center";
-        ctx.fillText("Save", prr.save.x + prr.save.w / 2, prr.save.y + prr.save.h / 2 + 0.5);
-    }
-
-    if (isPlugin && !isMeter) {
-        ctx.fillStyle = "" + graph.theme.borderHairline;
-        ctx.fillRect(nx + 1, ny + nh - graph.theme.nodeFooter, nw - 2, 1);
-        var bypassed = graph.isNodeBypassed(node);
-        var enabled = graph.isNodeEnabled(node);
-        var hasUi = node.pluginHasUi !== false;
-        var btns = graph.footerButtons(node, nx, ny, nh);
-        for (var b = 0; b < btns.length; b++) {
-            var bt = btns[b];
-            var hoverB = graph.hoveredButton === node.id + ":" + bt.key;
-            var on = bt.key === "onoff" && enabled;
-            var byp = bt.key === "bypass" && bypassed;
-            graph.roundRectPath(ctx, bt.x, bt.y, bt.w, bt.h, graph.theme.radiusSmall);
-            ctx.fillStyle = "" + (on ? graph.theme.accentFaint : byp ? graph.theme.bypassFaint : (hoverB ? graph.theme.borderStrong : graph.theme.bgSubtle));
-            ctx.fill();
-            var txt = bt.key === "onoff" ? (enabled ? "On" : "Off") : bt.key === "bypass" ? "Bypass" : bt.key === "ui" ? "UI" : "Params";
-            var col = on ? graph.theme.accent : byp ? graph.theme.bypass : bt.key === "ui" && !hasUi ? graph.theme.textDisabled : bt.key === "onoff" || bt.key === "bypass" ? graph.theme.textMuted : graph.theme.textIcon;
-            ctx.font = graph.fontSpec(on || byp ? 600 : 500, 11, false);
-            ctx.fillStyle = "" + col;
-            ctx.textBaseline = "middle";
-            if (bt.key === "onoff") {
-                var groupW = 6 + 5 + ctx.measureText(txt).width;
-                var gx = bt.x + (bt.w - groupW) / 2;
-                ctx.beginPath();
-                ctx.arc(gx + 3, bt.y + bt.h / 2, 3, 0, Math.PI * 2);
-                if (on) {
-                    ctx.fill();
-                } else {
-                    ctx.strokeStyle = "" + col;
-                    ctx.lineWidth = 1.25;
-                    ctx.stroke();
-                }
-                ctx.textAlign = "left";
-                ctx.fillText(txt, gx + 11, bt.y + bt.h / 2 + 0.5);
-            } else {
-                ctx.textAlign = "center";
-                ctx.fillText(txt, bt.x + bt.w / 2, bt.y + bt.h / 2 + 0.5);
-            }
-        }
+function drawToggleRow(graph, ctx, node, lay, nx, nw, tr) {
+    var hidden = lay.hiddenIn + lay.hiddenOut;
+    var what = lay.hiddenIn > 0 && lay.hiddenOut > 0 ? "ports" : lay.hiddenOut > 0 ? (hidden === 1 ? "output" : "outputs") : (hidden === 1 ? "input" : "inputs");
+    var label = lay.expanded ? "show fewer" : hidden + " more " + what;
+    var hoverT = graph.hoveredButton === node.id + ":toggle";
+    ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);
+    var lw = ctx.measureText(label).width + 12;
+    var lx = lay.hiddenIn > 0 && lay.hiddenOut === 0 ? nx + graph.theme.nodePadX : lay.hiddenOut > 0 && lay.hiddenIn === 0 ? nx + nw - graph.theme.nodePadX - lw : nx + (nw - lw) / 2;
+    var cy = tr.y + tr.h / 2;
+    ctx.save();
+    if (lay.expanded) {
+        ctx.translate(lx + 4, cy);
+        ctx.rotate(Math.PI);
+        graph.drawGlyph(ctx, "chevronDown", -4, -4, 8, hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
+    } else {
+        graph.drawGlyph(ctx, "chevronDown", lx, cy - 4, 8, hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
     }
     ctx.restore();
+    ctx.font = graph.fontSpec(400, graph.theme.sizeBadge, true);
+    ctx.fillStyle = "" + (hoverT ? graph.theme.textPrimary : graph.theme.textMuted);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, lx + 12, cy);
+}
+
+function drawSubgraphFooter(graph, ctx, node, nx, ny, nw, nh) {
+    ctx.fillStyle = "" + graph.theme.borderHairline;
+    ctx.fillRect(nx + 1, ny + nh - graph.theme.nodeFooter, nw - 2, 1);
+    var ob = graph.footerButtons(node, nx, ny, nh)[0];
+    var hoverO = graph.hoveredButton === node.id + ":open";
+    graph.roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, graph.theme.radiusSmall);
+    ctx.fillStyle = "" + (hoverO ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fill();
+    ctx.font = graph.fontSpec(500, 11, false);
+    var openTxt = "Open subgraph";
+    var openW = 12 + 6 + ctx.measureText(openTxt).width;
+    var ox = ob.x + (ob.w - openW) / 2;
+    graph.drawGlyph(ctx, "enter", ox, ob.y + (ob.h - 12) / 2, 12, graph.theme.textIcon);
+    ctx.fillStyle = "" + graph.theme.textIcon;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(openTxt, ox + 18, ob.y + ob.h / 2 + 0.5);
+}
+
+function drawPresetRow(graph, ctx, node, nx, ny, nh) {
+    var pinfo = graph.presetInfo[node.id] || {
+        name: "",
+        isDefault: false,
+        modified: false,
+        count: 0
+    };
+    var prr = graph.presetRects(node, nx, ny, nh);
+    var hoverName = graph.hoveredButton === node.id + ":preset";
+    var hoverSave = graph.hoveredButton === node.id + ":presetsave";
+    graph.roundRectPath(ctx, prr.name.x, prr.name.y, prr.name.w, prr.name.h, graph.theme.radiusSmall);
+    ctx.fillStyle = "" + (hoverName ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fill();
+    var hasName = pinfo.name !== "";
+    var label = hasName ? (pinfo.isDefault ? "\u2605 " : "") + pinfo.name + (pinfo.modified ? " *" : "") : (pinfo.count > 0 ? "Preset\u2026" : "No presets");
+    ctx.font = graph.fontSpec(500, 11, false);
+    ctx.fillStyle = "" + (hasName ? graph.theme.textPrimary : graph.theme.textMuted);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(graph.elide(ctx, label, prr.name.w - 12 - 18), prr.name.x + 8, prr.name.y + prr.name.h / 2 + 0.5);
+    var chx = prr.name.x + prr.name.w - 12;
+    var chy = prr.name.y + prr.name.h / 2;
+    ctx.beginPath();
+    ctx.moveTo(chx - 3.5, chy - 1.5);
+    ctx.lineTo(chx, chy + 2);
+    ctx.lineTo(chx + 3.5, chy - 1.5);
+    ctx.strokeStyle = "" + graph.theme.textIcon;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    graph.roundRectPath(ctx, prr.save.x, prr.save.y, prr.save.w, prr.save.h, graph.theme.radiusSmall);
+    ctx.fillStyle = "" + (hoverSave ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fill();
+    ctx.font = graph.fontSpec(500, 11, false);
+    ctx.fillStyle = "" + graph.theme.textIcon;
+    ctx.textAlign = "center";
+    ctx.fillText("Save", prr.save.x + prr.save.w / 2, prr.save.y + prr.save.h / 2 + 0.5);
+}
+
+function drawPluginFooter(graph, ctx, node, nx, ny, nw, nh) {
+    ctx.fillStyle = "" + graph.theme.borderHairline;
+    ctx.fillRect(nx + 1, ny + nh - graph.theme.nodeFooter, nw - 2, 1);
+    var bypassed = graph.isNodeBypassed(node);
+    var enabled = graph.isNodeEnabled(node);
+    var hasUi = node.pluginHasUi !== false;
+    var btns = graph.footerButtons(node, nx, ny, nh);
+    for (var b = 0; b < btns.length; b++) {
+        var bt = btns[b];
+        var hoverB = graph.hoveredButton === node.id + ":" + bt.key;
+        var on = bt.key === "onoff" && enabled;
+        var byp = bt.key === "bypass" && bypassed;
+        graph.roundRectPath(ctx, bt.x, bt.y, bt.w, bt.h, graph.theme.radiusSmall);
+        ctx.fillStyle = "" + (on ? graph.theme.accentFaint : byp ? graph.theme.bypassFaint : (hoverB ? graph.theme.borderStrong : graph.theme.bgSubtle));
+        ctx.fill();
+        var txt = bt.key === "onoff" ? (enabled ? "On" : "Off") : bt.key === "bypass" ? "Bypass" : bt.key === "ui" ? "UI" : "Params";
+        var col = on ? graph.theme.accent : byp ? graph.theme.bypass : bt.key === "ui" && !hasUi ? graph.theme.textDisabled : bt.key === "onoff" || bt.key === "bypass" ? graph.theme.textMuted : graph.theme.textIcon;
+        ctx.font = graph.fontSpec(on || byp ? 600 : 500, 11, false);
+        ctx.fillStyle = "" + col;
+        ctx.textBaseline = "middle";
+        if (bt.key === "onoff") {
+            var groupW = 6 + 5 + ctx.measureText(txt).width;
+            var gx = bt.x + (bt.w - groupW) / 2;
+            ctx.beginPath();
+            ctx.arc(gx + 3, bt.y + bt.h / 2, 3, 0, Math.PI * 2);
+            if (on) {
+                ctx.fill();
+            } else {
+                ctx.strokeStyle = "" + col;
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
+            }
+            ctx.textAlign = "left";
+            ctx.fillText(txt, gx + 11, bt.y + bt.h / 2 + 0.5);
+        } else {
+            ctx.textAlign = "center";
+            ctx.fillText(txt, bt.x + bt.w / 2, bt.y + bt.h / 2 + 0.5);
+        }
+    }
 }
 
 function drawProfileRow(graph, ctx, node, nx, ny, nw, nh) {

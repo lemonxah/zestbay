@@ -496,6 +496,10 @@ function findButtonAt(graph, sx, sy) {
     if (!pos)
         return null;
     var c = graph.toCanvas(sx, sy);
+    return headerButtonAt(graph, n, pos, c) || rowButtonAt(graph, n, pos, c) || bottomButtonAt(graph, n, pos, c);
+}
+
+function headerButtonAt(graph, n, pos, c) {
     var pb = graph.pinRect(n, pos.x, pos.y);
     if (c.x >= pb.x && c.x <= pb.x + pb.w && c.y >= pb.y && c.y <= pb.y + pb.h)
         return {
@@ -510,6 +514,10 @@ function findButtonAt(graph, sx, sy) {
                 nodeId: n.id
             };
     }
+    return null;
+}
+
+function rowButtonAt(graph, n, pos, c) {
     var lay = graph.nodeLayout(n);
     var tr = graph.toggleRowRect(n, lay, pos.x, pos.y);
     if (tr && c.x >= tr.x && c.x <= tr.x + tr.w && c.y >= tr.y && c.y <= tr.y + tr.h)
@@ -543,6 +551,10 @@ function findButtonAt(graph, sx, sy) {
                 kind: kind
             };
     }
+    return null;
+}
+
+function bottomButtonAt(graph, n, pos, c) {
     if (n.type !== "Plugin" && n.type !== "Subgraph")
         return null;
     if (graph.isMeterNode(n))
@@ -560,6 +572,10 @@ function findButtonAt(graph, sx, sy) {
                 nodeId: n.id
             };
     }
+    return footerButtonAt(graph, n, pos, c);
+}
+
+function footerButtonAt(graph, n, pos, c) {
     var btns = graph.footerButtons(n, pos.x, pos.y, graph.calculateNodeHeight(n));
     for (var i = 0; i < btns.length; i++) {
         var b = btns[i];

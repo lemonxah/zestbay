@@ -18,7 +18,6 @@ ZbWindow {
     signal cancelled()
     signal templateChosen(string file)
 
-    property bool allowSubgraphs: true
     property var templates: []
     property bool addedPlugin: false
 
@@ -38,8 +37,7 @@ ZbWindow {
         if (!visible && !addedPlugin) cancelled()
     }
 
-    readonly property var formats: allowSubgraphs ? ["All", "LV2", "VST2", "VST3", "CLAP", "LADSPA", "Subgraphs"]
-                                                  : ["All", "LV2", "VST2", "VST3", "CLAP", "LADSPA"]
+    readonly property var formats: ["All", "LV2", "VST2", "VST3", "CLAP", "LADSPA", "Subgraphs"]
     readonly property bool showingTemplates: selectedFormat === "Subgraphs"
 
     property var allPlugins: []
@@ -179,7 +177,6 @@ ZbWindow {
 
     function open() {
         addedPlugin = false
-        if (!allowSubgraphs && selectedFormat === "Subgraphs") selectedFormat = "All"
         searchField.text = ""
         loadPlugins()
         controller.rescan_plugins_if_stale()

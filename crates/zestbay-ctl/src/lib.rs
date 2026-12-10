@@ -35,6 +35,7 @@ pub enum PluginAction {
     Toggle,
     Bypass,
     Unbypass,
+    Start,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,23 @@ pub struct VolumeOptions {
     pub mute: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mute_switch: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct TrayLook {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter: Option<String>,
+}
+
+impl TrayLook {
+    pub fn is_empty(&self) -> bool {
+        self.style.is_none() && self.color.is_none() && self.letter.is_none()
+    }
 }
 
 impl VolumeOptions {
@@ -118,6 +136,8 @@ pub enum Request {
     Tray {
         node: Option<String>,
         state: Option<Switch>,
+        #[serde(default)]
+        look: TrayLook,
     },
     Default {
         node: Option<String>,
@@ -145,6 +165,10 @@ pub enum Request {
     },
     PluginUi {
         plugin: String,
+    },
+    PluginLearn {
+        plugin: Option<String>,
+        param: Option<String>,
     },
     Params {
         plugin: String,
@@ -235,7 +259,6 @@ impl Request {
                     node: None,
                     clear: false
                 }
-                | Request::Tray { state: None, .. }
                 | Request::Param { value: None, .. }
                 | Request::Exclusive { state: None }
                 | Request::Default {
@@ -251,7 +274,7 @@ impl Request {
                 options,
                 ..
             } if options.is_empty()
-        )
+        ) || matches!(self, Request::Tray { state: None, look, .. } if look.is_empty())
     }
 }
 
@@ -470,7 +493,9 @@ mod tests {
             }
             .is_read_only()
         );
-        assert!(Request::Tray { node: None, state: None }.is_read_only());
-        assert!(!Request::Tray { node: Some("x".into()), state: Some(Switch::On) }.is_read_only());
+        assert!(Request::Tray { node: None, state: None, look: TrayLook::default() }.is_read_only());
+        assert!(!Request::Tray { node: Some("x".into()), state: Some(Switch::On), look: TrayLook::default() }.is_read_only());
+        let look = TrayLook { style: Some("mic".into()), ..TrayLook::default() };
+        assert!(!Request::Tray { node: Some("x".into()), state: None, look }.is_read_only());
     }
 }

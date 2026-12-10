@@ -90,7 +90,7 @@ qpwgraph is a straightforward PipeWire graph editor. ZestBay goes further:
 - **Native plugin UIs** -- Open the original plugin interfaces. LV2 UIs (GTK3, X11, Qt5, GTK2, GTK4) via suil, plus KXStudio external UIs (the plugin opens its own window), VST2, VST3, and CLAP UIs via embedded X11 windows. A persistent GTK thread manages LV2 plugin windows without the crash-on-reopen issues common in LV2 hosts.
 - **Plugin presets** -- Save a plugin's settings as named presets, pick them from a dropdown on the plugin node, and apply them to any other instance of that plugin instead of re-entering every value. One preset per plugin can be the default, so new instances start from it. For LV2 plugins a preset also keeps the plugin's saved state (for example the LSP Mixer's channel names), not just the knob positions. See [Plugin Presets](#plugin-presets).
 - **MIDI parameter control** -- Map hardware MIDI controllers to any plugin parameter with one-click learn. Continuous, toggle, and momentary modes with RT-safe processing.
-- **Crash-safe plugin hosting** -- Every third-party plugin runs in its own `zestbay-plugin-host` process, so a plugin that crashes or quits only takes itself down. ZestBay names the plugin and how it stopped, restarts it, and if it keeps dying offers to restart it or keep it off. Plugin discovery runs in the background so startup isn't held up.
+- **Crash-safe plugin hosting** -- Every third-party plugin runs in its own `zestbay-plugin-host` process, so a plugin that crashes or quits only takes itself down. ZestBay names the plugin and how it stopped, restarts it, and if it keeps dying offers to restart it or keep it off. You choose what happens to its audio meanwhile: stay silent, pass through the plugin with its processing off, or connect around it. Plugin discovery runs in the background so startup isn't held up.
 - **Per-plugin CPU load** -- A CPU usage window shows each plugin's DSP load over time, so you can see which effect is costing you.
 - **Built-in level meters** -- Put a meter on any wire, or snap it onto a node's port so the level shows under the port's name, to see where sound is flowing and what is silent. See [Level Meters](#level-meters).
 - **Quick wiring** -- Drag a plugin onto a wire to insert it into that connection (Ctrl+Z takes it out again), remove a plugin and the wires on either side are joined back up, and set a default node so app streams without a rule are routed there.
@@ -245,9 +245,9 @@ Right-click any node → **Meter inputs (n)** or **Meter outputs (n)**. ZestBay 
 - Separate On and Bypass buttons per plugin instance: On is a hard on/off (off = silent), Bypass lets audio pass through unprocessed; rename plugins and their ports (see [Renaming nodes and ports](#renaming-nodes-and-ports))
 - Plugin state (parameters, on/off, bypass, LV2 state, VST2/VST3/CLAP state, connections) persisted across sessions
 - **Persistent LSP input names**: rename channels in an LSP Mixer LV2 editor and the names appear on the corresponding node input ports within about a second. Names are saved with the plugin state and restored after restarting ZestBay. Stereo channels show L/R suffixes; routing keeps its stable port identifiers.
-- **Crash protection**: each plugin runs in its own process. If one crashes or exits, ZestBay restarts it and says which plugin stopped and how; if it stops twice within 30 seconds it stays stopped and you can restart it or keep it off. Audio routed into a stopped plugin stays silent instead of falling back to another device
+- **Crash protection**: each plugin runs in its own process. If one crashes or exits, ZestBay restarts it and says which plugin stopped and how; if it stops twice within 30 seconds ZestBay stops restarting it and you can restart it or keep it off. **Preferences › General › When a plugin keeps crashing** decides what happens to the audio routed into it: **Stay silent** (the default) keeps it muted instead of falling back to another device; **Bypass** starts the plugin once more with its processing switched off, so audio passes through its node unchanged and the plugin's own audio code is not run (it shows as *crash bypass* in Manage plugins, where **Run again** switches it back on); **Direct** leaves it stopped and connects whatever fed it straight to where its output went, using your patchbay rules, and undoes that when the plugin runs again. If a bypassed plugin still crashes it is stopped and connected around instead. Bypass and Direct let unprocessed audio through, so keep Stay silent when a limiter, gate, noise suppressor or gain plugin is what protects your ears or your stream
 - **Presets** per plugin: save a plugin's settings once and reuse them on any other instance (see [Plugin Presets](#plugin-presets))
-- **CPU usage** window: per-plugin DSP load over time; all [level meters](#level-meters) share one **Meters (n)** row, which you click to see each one
+- **CPU usage** window: per-plugin DSP load over time; all [level meters](#level-meters) share one **Meters (n)** row, which you click to see each one. A plugin that took longer than one audio cycle gets an **over budget** line with how often it happened and its worst cycle, and `zbctl plugin show` reports the same count
 - Optional "Let idle devices sleep" (passive effects) so a device linked only through plugins can suspend
 
 ### Renaming nodes and ports
@@ -311,7 +311,8 @@ Any node with a volume can be driven from the mixer, the tray, the keyboard and 
 - **What 100% is:** under the plugin's volume row in the parameter window, **100% is** sets the parameter value the volume reaches at the top, in the parameter's own unit. For LSP Loudness Compensator, set it to −12 dB and the whole volume range sits below −12 dB; the volume and dB readouts then show the plugin's real level. Clear it to go back to the default (0 dB, a gain of 1.0, or the top of the range). With `zbctl`: `--max -12`, or `--max default`.
 - **What mute does:** pick it next to **Mute** in the same row. **Lower** sets the volume parameter to its lowest value, **Off** switches the plugin off (silent, like its **On** button), **Both** does both. **Also flip…** additionally flips one of the plugin's own on/off switches while muted (for example a plugin's Enabled or Mute switch) and flips it back when unmuted. With `zbctl`: `--mute-mode lower|off|both` and `--mute-switch PARAM|none`.
 - **Master volume:** right-click any node with a volume and choose **Master volume** (or use the Master switch in a plugin's parameter window). Scrolling on the ZestBay tray icon changes it, middle-click mutes it, and the tray tooltip and menu show it. When no node is marked, the [default node](#patchbay-rules) is used.
-- **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon: an orange ZestBay speaker whose lime waves show the level (one, two or three) and that shows a cross when muted. Its title and tooltip carry the node's name and level. Scroll it to change the volume, click (or middle-click) it to mute, and use its menu to show ZestBay or remove the icon.
+- **Volume icons in the tray:** right-click a node and choose **Volume icon in tray** to give it its own tray icon. Its title and tooltip carry the node's name and level. Scroll it to change the volume, click (or middle-click) it to mute, and use its menu to show ZestBay or remove the icon.
+- **Telling tray icons apart:** each icon has its own style, colour and letter. Pick them from the icon's own menu (**Icon style**, **Icon colour**, **Show first letter**) or by right-clicking the node › **Tray icon**. Styles for playback are Speaker (waves show the level), Headphones and Studio monitor; for capture, Microphone, Studio mic and Headset. Those five fill up with the level. Sources start as a microphone and everything else as a speaker. Colours are the two-tone Zest default or one of ten others, and `zbctl tray NODE --color '#3b82f6'` takes any hex colour. The letter sits in a corner badge and is the first letter or digit of the node's name; `zbctl tray NODE --letter K` picks a different one. Muted or silent icons show a cross or a slash.
 - **Global volume keys:** turn on Preferences › Master volume › Global volume shortcuts. ZestBay asks the desktop (through the XDG GlobalShortcuts portal) for Master volume up, down and mute shortcuts and suggests the volume keys. Plasma already uses those keys for its own volume, so assign them to ZestBay in System Settings › Shortcuts. On Hyprland the shortcuts show up in `hyprctl globalshortcuts`, and you bind them in `hyprland.conf`:
 
   ```
@@ -321,8 +322,9 @@ Any node with a volume can be driven from the mixer, the tray, the keyboard and 
   ```
 
   On desktops without the portal (or if you want the key to repeat while held), bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead, for example `bindel = , XF86AudioRaiseVolume, exec, zbctl master +5%` on Hyprland.
-- **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows a notification with the node's name, its new level as a bar and the speaker icon. It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
+- **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows a notification with the node's name, its new level as a bar and the node's tray icon (a speaker unless you picked a style). It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
 - Levels show in percent by default. Turn on Preferences › Master volume › Show volumes in dB to see decibels instead on nodes, in the mixer, in the tray and in the pop-up (100% is 0 dB; hardware volumes show the device's own dB).
+- **Remember hardware volume:** some devices, wireless headset dongles in particular, come back at a low hardware volume every time they reconnect. Turn on Preferences › Master volume › Remember hardware volume and ZestBay puts each device's hardware volume (the HW bar) back to the level it last had, both when the device reconnects and when ZestBay starts. Turning it on starts from the levels the devices have at that moment; changes made afterwards, in ZestBay or anywhere else, are remembered. The levels are kept in `hw_volume.json`, for all sessions.
 - The step for a scroll notch or key press is set in Preferences: 5% by default, or 2 dB while volumes show in dB. dB steps snap to whole steps (−6, −4, −2, 0 dB) and stepping below −60 dB goes silent. Tray hosts disagree on which way is up: ZestBay follows KDE's convention on Plasma and LXQt and the GTK one everywhere else (Waybar, swaybar, GNOME). If scrolling feels backwards, turn on Preferences › Master volume › Reverse tray scroll. The marked nodes and plugin volumes are saved with the session in `volume.json`.
 
 ### Supported LV2 Extensions
@@ -356,10 +358,12 @@ ZestBay provides a comprehensive set of LV2 host features, allowing it to load t
 
 ### Subgraphs and Virtual Devices
 - **Group** plugins into a subgraph (select them → right-click → Group into subgraph…) with a chosen number of inputs and outputs and optional MIDI; wires from outside are rerouted through it without dropping audio, and rules move with them
-- **Open** a subgraph (button on its card, or double-click) to edit the plugins between its Input and Output nodes; Graph or Escape goes back
-- **Edit** name, channels, MIDI and device options; **Ungroup** to turn it back into plain plugins; **Delete** removes it with its plugins
-- **Show as a device**: the subgraph's input can be an output device apps play into, its output an input device apps record from (e.g. a "Mic Chain" microphone you pick in Discord)
-- **Templates**: save a subgraph (plugins, settings, wiring, layout) and insert it again from Add plugin › Subgraphs, or Duplicate it
+- **Start empty**: right-click the canvas → New empty subgraph… creates one with only its inputs and outputs, placed where you clicked; open it and add plugins
+- **Open** a subgraph (button on its card, or double-click) to edit the plugins between its Input and Output nodes; Escape goes back one level
+- **Nest** subgraphs: inside a subgraph you can group plugins, start an empty subgraph, duplicate one or insert a template, as deep as you like. The path at the top left (Main › Outer › Inner) shows where you are, each name is a button, and zoom and position are remembered per level
+- **Edit** name, channels, MIDI and device options; **Ungroup** moves its plugins and nested subgraphs up one level; **Delete** removes it with everything inside, nested subgraphs included, after showing how much that is
+- **Show as a device**: the subgraph's input can be an output device apps play into, its output an input device apps record from (e.g. a "Mic Chain" microphone you pick in Discord). Top-level subgraphs only; a nested one is wired inside its parent
+- **Templates**: save a subgraph (plugins, nested subgraphs, settings, wiring, layout) and insert it again from Add plugin › Subgraphs, or Duplicate it
 - **Virtual devices**: create virtual sinks and sources (like "Comms Sink") from the canvas menu instead of PipeWire config; edit or remove them from their node menu. They exist while ZestBay runs; a name another device already uses is skipped
 
 ### Sessions
@@ -470,14 +474,16 @@ zbctl plugin volume "LSP Loudness" volume      # use a plugin parameter as the p
 zbctl plugin volume "LSP Loudness" --max -12 --mute-mode both   # 100% is -12 dB; mute lowers it and switches the plugin off
 zbctl master +5%                               # the master volume; -5%, +2dB, --mute [on|off], --set NODE, --clear
 zbctl tray "Media Sink" on                     # a volume icon in the tray for that node; zbctl tray lists them
+zbctl tray "USB Mic" --style studio-mic --color blue --letter auto   # how that tray icon looks
 zbctl default "Sink:Speakers"                  # where new streams go; --clear to unset
 
 zbctl plugins                                  # loaded plugins with their OSC keys
 zbctl plugins search compressor --format lv2   # the installed catalog
 zbctl plugin add "Zestins EQ"                  # by name or URI
-zbctl plugin bypass zestins_eq                 # enable, disable, toggle, bypass, unbypass, ui, show, remove
+zbctl plugin bypass zestins_eq                 # enable, disable, toggle, bypass, unbypass, start, ui, show, remove
 zbctl param zestins_eq                         # list parameters
 zbctl param zestins_eq low_gain -6             # set: number, +n/-n, n%, min, max, default, on, off, toggle
+zbctl plugin learn zestins_eq low_gain         # the next MIDI control you move drives that parameter; --cancel to stop waiting
 zbctl preset zestins_eq                        # list presets; give a name to load it, add --save to save
 
 zbctl rules                                    # list rules; on, off, toggle, exclusive [on|off], apply
@@ -614,7 +620,7 @@ Press **?** or **F1** (or use the **?** button at the canvas's bottom-right, or 
 | Ctrl+Click | Add to or remove from the selection |
 | Shift or Ctrl (while drawing a selection box) | Add to the selection |
 | Ctrl+A | Select all nodes and wires (not block rules) |
-| Escape | Cancel a drag or placement, clear the selection, then leave a subgraph |
+| Escape | Cancel a drag or placement, clear the selection, then go up one level out of a subgraph |
 
 **Connect and edit**
 
@@ -661,10 +667,10 @@ Everything is saved to `~/.config/zestbay/` as JSON. Settings and libraries sit 
 | `plugin-state/` | State files plugins keep per instance |
 | `links.json` | Connections of plugins, subgraphs and virtual devices |
 | `rules.json`, `rule_backups/` | Patchbay connect and block rules, and their backups |
-| `subgraphs.json` | Subgraphs: settings, member plugins, view |
+| `subgraphs.json` | Subgraphs: settings, member plugins, parent subgraph, view |
 | `virtual_devices.json` | Virtual sinks and sources |
 | `midi_mappings.json` | MIDI CC/note-to-parameter mappings |
-| `volume.json` | Plugin parameters used as volumes, the master volume node and the nodes with a tray volume icon |
+| `volume.json` | Plugin parameters used as volumes, the master volume node, the nodes with a tray volume icon and each icon's style, colour and letter |
 | `layout.json` | Node positions in the graph view |
 | `pinned.json`, `hidden.json` | Pinned and hidden nodes |
 | `docked-meters.json` | Meters snapped onto a port, and to which side |
@@ -825,6 +831,29 @@ cargo test --workspace
 ```
 
 The LADSPA tests compile a small plugin against the system `ladspa.h`, which is in `ladspa-sdk` (Debian/Ubuntu), `ladspa-devel` (Fedora) or `ladspa` (Arch Linux). It is only needed for the tests, not to build or run ZestBay.
+
+The live tests start their own PipeWire, a real ZestBay and real plugin hosts in a throwaway folder, so they never touch the audio you are listening to:
+
+```sh
+just test-live       # every plugin format, crashes, stalled hosts, PipeWire restarts, MIDI, overload, gap-free audio
+just soak 10         # ten minutes of random adds, removals, crashes, restarts, period and sample-rate changes
+just soak 480 30     # the same overnight, with 15 to 30 plugins loaded at all times
+just bench           # 48 and 96 kHz at 256, 128 and 64 frames with 5 to 30 plugins, in a chain and side by side
+just bench-baseline  # keep the last bench as the one later runs are compared with
+just test-plugins    # load every plugin installed on this machine, one after the other
+just test-plugins reverb   # only the plugins whose name or URI contains that word
+just preflight       # what a release must pass: cargo tests, QML tests, sanitizer tests, clippy, then the live tests
+```
+
+`just release` runs `just preflight` first and stops before it changes anything if a test fails or if there are uncommitted changes.
+
+Audio is checked by two small test plugins. One plays a tone and a running sample count; the other listens and counts every gap, every lost, repeated or zeroed sample, every silent stretch and every cycle that arrived late. A test fails when those numbers move where they should not, so "no dropouts" is measured and not assumed.
+
+- `just soak` monitors one tone path while it adds, removes, crashes, bypasses and reconnects other plugins, restarts PipeWire and ZestBay, sends a stream of MIDI controller changes, and switches the period and the sample rate. The second number is the most plugins it loads (8 by default); it keeps at least half that many loaded. Every 20 rounds it removes them, prints memory, open files and threads, and fails if they keep growing. It prints a `ZESTBAY_SOAK_SEED`; set it to replay the same run.
+- `just bench` reports, for each combination, gaps, late cycles, xruns, CPU, memory and the time spent processing against the length of a period, then how long a plugin takes to start, to come back after a crash, and how long a session takes to restore. Results go to `target/debug/live-bench/latest.json`; once a baseline is kept, a run fails when a combination that was clean no longer is or its CPU use rises by more than about 30%. `ZESTBAY_BENCH_RATES`, `ZESTBAY_BENCH_PERIODS`, `ZESTBAY_BENCH_PLUGINS` and `ZESTBAY_BENCH_SECONDS` change the grid.
+- `just test-plugins` loads each plugin, passes the tone through it, moves its first parameter, bypasses it and removes it, and lists the ones that failed with the reason. Results go to `target/debug/live-sweep/latest.json`. `ZESTBAY_SWEEP_LIMIT` stops after that many plugins.
+
+They need `pipewire`, `pw-link`, `pw-dump`, `pw-metadata`, `pw-top`, `pw-midiplay` and `pw-mididump` on the `PATH`, and a C compiler with the LV2 headers for the test plugins. Formats whose test plugin is not installed are skipped and named in the output.
 
 ### Run
 

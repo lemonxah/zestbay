@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,24 +42,46 @@ fn spawn() -> Option<Sender<VolumeEntry>> {
     }
 }
 
-fn icon_paths() -> Vec<String> {
+fn icon_dir() -> Option<PathBuf> {
     let dir = dirs::runtime_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("zestbay")
         .join("osd");
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        log::debug!("Volume pop-up icons unavailable: {e}");
-        return Vec::new();
+    match std::fs::create_dir_all(&dir) {
+        Ok(()) => Some(dir),
+        Err(e) => {
+            log::debug!("Volume pop-up icons unavailable: {e}");
+            None
+        }
     }
-    (0..4)
-        .map(|state| {
-            let path: PathBuf = dir.join(format!("zestvol-{state}.png"));
-            match std::fs::write(&path, crate::tray::volume_png(state)) {
-                Ok(()) => path.to_string_lossy().into_owned(),
-                Err(_) => String::new(),
-            }
-        })
-        .collect()
+}
+
+fn icon_name(entry: &VolumeEntry) -> (String, f64) {
+    let silent = entry.muted || entry.level <= 0.0;
+    let bucket = (entry.level.clamp(0.0, 1.0) * 20.0).round();
+    let look = &entry.look;
+    let name = format!(
+        "zestvol-{}-{}-{}-{}.png",
+        look.style.as_str(),
+        crate::tray_icon::hex(&look.color).trim_start_matches('#'),
+        look.letter.unwrap_or('_'),
+        if silent { "m".to_string() } else { format!("{bucket:.0}") },
+    );
+    (name, if silent { 0.0 } else { bucket / 20.0 })
+}
+
+fn icon_path(dir: Option<&PathBuf>, written: &mut HashSet<String>, entry: &VolumeEntry) -> String {
+    let Some(dir) = dir else { return String::new() };
+    let (name, level) = icon_name(entry);
+    let path = dir.join(&name);
+    if !written.contains(&name) {
+        let png = crate::tray_icon::png(&entry.look, level, level <= 0.0, 64);
+        if std::fs::write(&path, png).is_err() {
+            return String::new();
+        }
+        written.insert(name);
+    }
+    path.to_string_lossy().into_owned()
 }
 
 pub fn body_text(entry: &VolumeEntry) -> String {
@@ -90,13 +112,14 @@ fn run(rx: Receiver<VolumeEntry>) {
             return;
         }
     };
-    let icons = icon_paths();
+    let dir = icon_dir();
+    let mut written = HashSet::new();
     let mut last_id: u32 = 0;
     while let Ok(mut entry) = rx.recv() {
         while let Ok(newer) = rx.try_recv() {
             entry = newer;
         }
-        let icon = icons.get(entry.state()).cloned().unwrap_or_default();
+        let icon = icon_path(dir.as_ref(), &mut written, &entry);
         let percent = (entry.level * 100.0).round() as i32;
         let mut hints: HashMap<&str, Value> = HashMap::new();
         hints.insert("value", Value::from(if entry.muted { 0 } else { percent }));
@@ -135,7 +158,15 @@ mod tests {
 
     #[test]
     fn body_shows_percent_and_mute() {
-        let mut e = VolumeEntry { key: "k".into(), name: "Headphones".into(), level: 0.456, muted: false, db: false, db_offset: 0.0 };
+        let mut e = VolumeEntry {
+            key: "k".into(),
+            name: "Headphones".into(),
+            level: 0.456,
+            muted: false,
+            db: false,
+            db_offset: 0.0,
+            look: crate::tray_icon::Look::default(),
+        };
         assert_eq!(body_text(&e), "46%");
         e.muted = true;
         assert_eq!(body_text(&e), "Muted (46%)");
@@ -144,5 +175,25 @@ mod tests {
         e.muted = false;
         e.level = 0.0;
         assert_eq!(body_text(&e), "-\u{221e} dB");
+    }
+
+    #[test]
+    fn icon_names_cover_the_look() {
+        let mut e = VolumeEntry {
+            key: "k".into(),
+            name: "Mic".into(),
+            level: 0.52,
+            muted: false,
+            db: false,
+            db_offset: 0.0,
+            look: crate::tray_icon::Look {
+                style: crate::tray_icon::IconStyle::StudioMic,
+                color: "blue".into(),
+                letter: Some('M'),
+            },
+        };
+        assert_eq!(icon_name(&e), ("zestvol-studio-mic-3b82f6-M-10.png".to_string(), 0.5));
+        e.muted = true;
+        assert_eq!(icon_name(&e).0, "zestvol-studio-mic-3b82f6-M-m.png");
     }
 }

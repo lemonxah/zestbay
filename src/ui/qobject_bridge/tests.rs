@@ -27,6 +27,39 @@ fn link(a: &str, b: &str) -> SavedPluginLink {
 }
 
 #[test]
+fn only_plugins_that_gave_up_are_routed_around() {
+    use crate::plugin::PluginRunState::*;
+    for state in [Stopped, KeptOff] {
+        assert!(!routes_around("silent", state));
+        assert!(routes_around("direct", state));
+        assert!(routes_around("bypass", state));
+    }
+    for state in [Running, Restarting, Held] {
+        assert!(!routes_around("direct", state));
+        assert!(!routes_around("bypass", state));
+    }
+}
+
+#[test]
+fn a_plugin_death_is_reported_by_what_happens_to_its_audio() {
+    assert_eq!(died_outcome(true, false, false, false), "restarting");
+    assert_eq!(died_outcome(true, true, false, true), "bypassed");
+    assert_eq!(died_outcome(true, true, true, true), "restarting");
+    assert_eq!(died_outcome(false, false, false, false), "stopped");
+    assert_eq!(died_outcome(false, false, true, true), "routed");
+    assert_eq!(died_outcome(false, false, false, true), "routed");
+}
+
+#[test]
+fn recovery_defaults_to_silent_for_old_preference_files() {
+    let prefs: Preferences = serde_json::from_str("{}").unwrap();
+    assert_eq!(prefs.plugin_recovery, "silent");
+    assert_eq!(Preferences::default().plugin_recovery, "silent");
+    let kept: Preferences = serde_json::from_str(r#"{"plugin_recovery":"direct"}"#).unwrap();
+    assert_eq!(kept.plugin_recovery, "direct");
+}
+
+#[test]
 fn midi_mappings_resolve_by_stable_id() {
     let saved = vec![
         SavedMidiMapping {
@@ -43,6 +76,16 @@ fn midi_mappings_resolve_by_stable_id() {
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].target.instance_id, 42);
     assert_eq!(out[0].target.port_index, 1);
+}
+
+#[test]
+fn plugins_lost_in_a_reconnect_are_named() {
+    let one = lost_plugins_message(&["Reverb".to_string()]);
+    assert!(one.starts_with("Reverb did not come back"));
+    assert!(one.contains("It can be started again"));
+    let two = lost_plugins_message(&["EQ".to_string(), "Reverb".to_string()]);
+    assert!(two.starts_with("EQ, Reverb did not come back"));
+    assert!(two.contains("They can be started again"));
 }
 
 #[test]
@@ -104,66 +147,86 @@ fn plugin_state_base64_roundtrip() {
     assert!(legacy.usable_scan_info().is_none());
 }
 
-#[test]
-fn old_config_gains_a_direct_start_descriptor_without_losing_state() {
-    use crate::plugin::{PluginCategory, PluginFormat, PluginInfo, PluginInstanceInfo};
-    for format in [PluginFormat::Clap, PluginFormat::Vst2] {
-        let mut old: SavedPlugin = serde_json::from_str(
-            r#"{
+fn old_synth_config(format: crate::plugin::PluginFormat) -> SavedPlugin {
+    let mut old: SavedPlugin = serde_json::from_str(
+        r#"{
             "stable_id":"stable", "uri":"test.instrument", "display_name":"My synth",
             "format":"CLAP", "bypassed":true, "plugin_state":"AAEC/w==",
             "parameters":[{"port_index":3,"symbol":"gain","value":0.7}]
         }"#,
-        )
-        .unwrap();
-        old.format = format.as_str().into();
+    )
+    .unwrap();
+    old.format = format.as_str().into();
+    old
+}
+
+fn discovered_synth(
+    old: &SavedPlugin,
+    format: crate::plugin::PluginFormat,
+    library: &std::path::Path,
+) -> crate::plugin::PluginInfo {
+    crate::plugin::PluginInfo {
+        uri: old.uri.clone(),
+        name: "Synth".into(),
+        format,
+        category: crate::plugin::PluginCategory::Instrument,
+        author: None,
+        ports: Vec::new(),
+        audio_inputs: 0,
+        audio_outputs: 2,
+        control_inputs: 0,
+        control_outputs: 0,
+        required_features: Vec::new(),
+        compatible: true,
+        has_ui: true,
+        library_path: library.to_str().unwrap().into(),
+        ladspa_ids: Vec::new(),
+    }
+}
+
+fn synth_instance(
+    old: &SavedPlugin,
+    format: crate::plugin::PluginFormat,
+) -> crate::plugin::PluginInstanceInfo {
+    crate::plugin::PluginInstanceInfo {
+        id: 1,
+        stable_id: old.stable_id.clone(),
+        plugin_uri: old.uri.clone(),
+        format,
+        scan_info: None,
+        display_name: old.display_name.clone(),
+        pw_node_id: None,
+        parameters: vec![crate::plugin::ParameterValue {
+            port_index: 3,
+            symbol: "gain".into(),
+            name: "Gain".into(),
+            value: 0.7,
+            min: 0.0,
+            max: 1.0,
+            default: 0.5,
+            is_toggle: false,
+        }],
+        active: true,
+        bypassed: old.bypassed,
+        enabled: old.enabled,
+        lv2_state: Vec::new(),
+        plugin_state: old.decode_plugin_state(),
+        port_names: Default::default(),
+        run_state: Default::default(),
+    }
+}
+
+#[test]
+fn old_config_gains_a_direct_start_descriptor_without_losing_state() {
+    use crate::plugin::{PluginCategory, PluginFormat};
+    for format in [PluginFormat::Clap, PluginFormat::Vst2] {
+        let old = old_synth_config(format);
         assert!(old.usable_scan_info().is_none());
         let library = std::env::temp_dir().join(format!("zestbay-{}.clap", uuid::Uuid::new_v4()));
         std::fs::write(&library, "fixture").unwrap();
-        let discovered = PluginInfo {
-            uri: old.uri.clone(),
-            name: "Synth".into(),
-            format,
-            category: PluginCategory::Instrument,
-            author: None,
-            ports: Vec::new(),
-            audio_inputs: 0,
-            audio_outputs: 2,
-            control_inputs: 0,
-            control_outputs: 0,
-            required_features: Vec::new(),
-            compatible: true,
-            has_ui: true,
-            library_path: library.to_str().unwrap().into(),
-            ladspa_ids: Vec::new(),
-        };
+        let discovered = discovered_synth(&old, format, &library);
         let mut manager = PluginManager::new();
-        manager.register_instance(PluginInstanceInfo {
-            id: 1,
-            stable_id: old.stable_id.clone(),
-            plugin_uri: old.uri.clone(),
-            format,
-            scan_info: None,
-            display_name: old.display_name.clone(),
-            pw_node_id: None,
-            parameters: vec![crate::plugin::ParameterValue {
-                port_index: 3,
-                symbol: "gain".into(),
-                name: "Gain".into(),
-                value: 0.7,
-                min: 0.0,
-                max: 1.0,
-                default: 0.5,
-                is_toggle: false,
-            }],
-            active: true,
-            bypassed: old.bypassed,
-            enabled: old.enabled,
-            lv2_state: Vec::new(),
-            plugin_state: old.decode_plugin_state(),
-            port_names: Default::default(),
-            run_state: Default::default(),
-        });
+        manager.register_instance(synth_instance(&old, format));
         assert!(!manager.startup_complete());
         manager.set_available_plugins(vec![discovered.clone()]);
         assert!(!manager.startup_complete());

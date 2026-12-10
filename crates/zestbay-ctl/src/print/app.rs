@@ -1,0 +1,69 @@
+use super::*;
+
+pub(super) fn version(data: &Value) {
+    println!("ZestBay {}", s(data, "version"));
+}
+
+pub(super) fn status(data: &Value) {
+    println!("ZestBay {}", s(data, "version"));
+    let session = s(data, "session");
+    println!(
+        "Session   {} ({})",
+        if session.is_empty() { "opened from a folder".into() } else { session },
+        s(data, "sessionPath")
+    );
+    println!(
+        "Rules     {}{}",
+        on_off(b(data, "rulesEnabled")),
+        if b(data, "exclusive") { ", exclusive" } else { "" }
+    );
+    println!(
+        "Plugins   {} loaded ({} on, {} bypassed); {} installed{}",
+        s(data, "plugins"),
+        s(data, "pluginsEnabled"),
+        s(data, "pluginsBypassed"),
+        s(data, "catalog"),
+        if b(data, "scanning") { ", scanning" } else { "" }
+    );
+    println!("Graph     {} nodes, {} links", s(data, "nodes"), s(data, "links"));
+    let default = s(data, "defaultNode");
+    println!("Default   {}", if default.is_empty() { "none".into() } else { default });
+    println!("CPU       {}%", num(f(data, "cpu").unwrap_or(0.0)));
+    println!("Window    {}", if b(data, "windowVisible") { "shown" } else { "hidden" });
+    if b(data, "readOnly") {
+        println!("Saving    off (--no-save)");
+    }
+    let manager = s(data, "sessionManager");
+    if !manager.is_empty() {
+        println!("Managed   by {manager} as {}", s(data, "nsmClientId"));
+    }
+    if b(data, "switchingSession") {
+        println!("Note      switching sessions");
+    }
+}
+
+pub(super) fn sessions(data: &Value) {
+    let current = s(data, "current");
+    for name in data["sessions"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        println!("{} {}", if name == current { "*" } else { " " }, name);
+    }
+    if current.is_empty() {
+        println!("Open: {} (a folder)", s(data, "path"));
+    }
+}
+
+pub(super) fn session_switching(data: &Value) {
+    println!("Switching to session \"{}\"", s(data, "switching"));
+}
+
+pub(super) fn session_created(data: &Value) {
+    println!("Created session \"{}\"", s(data, "created"));
+}
+
+pub(super) fn session_deleted(data: &Value) {
+    println!("Deleted session \"{}\"", s(data, "deleted"));
+}
+
+pub(super) fn window(data: &Value) {
+    println!("Window {}", if b(data, "visible") { "shown" } else { "hidden" });
+}

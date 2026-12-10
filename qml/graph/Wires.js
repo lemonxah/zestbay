@@ -121,18 +121,9 @@ function gridRoute(graph, sx, sy, ex, ey, obs) {
     xs = graph.uniqueSorted(xs);
     ys = graph.uniqueSorted(ys);
     var nx = xs.length, ny = ys.length;
-    var e = 0.5;
-    function inside(x, y) {
-        for (var q = 0; q < obs.length; q++) {
-            var r = obs[q];
-            if (x > r.l + e && x < r.r - e && y > r.t + e && y < r.b - e)
-                return true;
-        }
-        return false;
-    }
     var si = graph.nearestIndex(xs, sx), sj = graph.nearestIndex(ys, sy);
     var gi = graph.nearestIndex(xs, ex), gj = graph.nearestIndex(ys, ey);
-    if (inside(xs[si], ys[sj]) || inside(xs[gi], ys[gj]))
+    if (insideObstacle(obs, xs[si], ys[sj]) || insideObstacle(obs, xs[gi], ys[gj]))
         return null;
     if (si === gi && sj === gj)
         return [[sx, sy], [ex, ey]];
@@ -140,61 +131,87 @@ function gridRoute(graph, sx, sy, ex, ey, obs) {
     var blockedPt = new Uint8Array(cells);
     var hOk = new Uint8Array(cells);
     var vOk = new Uint8Array(cells);
+    markGridPassable(obs, xs, ys, blockedPt, hOk, vOk);
+    var prev = new Int32Array(cells * 4).fill(-1);
+    var found = searchGrid(xs, ys, si, sj, gi, gj, ex, ey, graph.wireBendCost, blockedPt, hOk, vOk, prev);
+    if (found < 0)
+        return null;
+    return gridPath(xs, ys, prev, found, sx, sy, ex, ey);
+}
+
+function insideObstacle(obs, x, y) {
+    var e = 0.5;
+    for (var q = 0; q < obs.length; q++) {
+        var r = obs[q];
+        if (x > r.l + e && x < r.r - e && y > r.t + e && y < r.b - e)
+            return true;
+    }
+    return false;
+}
+
+function markGridPassable(obs, xs, ys, blockedPt, hOk, vOk) {
+    var nx = xs.length, ny = ys.length;
     for (var j = 0; j < ny; j++) {
         for (var i = 0; i < nx; i++) {
             var id = j * nx + i;
-            blockedPt[id] = inside(xs[i], ys[j]) ? 1 : 0;
+            blockedPt[id] = insideObstacle(obs, xs[i], ys[j]) ? 1 : 0;
             if (i + 1 < nx)
-                hOk[id] = inside((xs[i] + xs[i + 1]) / 2, ys[j]) ? 0 : 1;
+                hOk[id] = insideObstacle(obs, (xs[i] + xs[i + 1]) / 2, ys[j]) ? 0 : 1;
             if (j + 1 < ny)
-                vOk[id] = inside(xs[i], (ys[j] + ys[j + 1]) / 2) ? 0 : 1;
+                vOk[id] = insideObstacle(obs, xs[i], (ys[j] + ys[j + 1]) / 2) ? 0 : 1;
         }
     }
-    var dist = new Float64Array(cells * 4).fill(Infinity);
-    var prev = new Int32Array(cells * 4).fill(-1);
-    var heap = [];
-    function push(item) {
-        heap.push(item);
-        var c = heap.length - 1;
-        while (c > 0) {
-            var pnt = (c - 1) >> 1;
-            if (heap[pnt][0] <= item[0])
+}
+
+function heapPush(heap, item) {
+    heap.push(item);
+    var c = heap.length - 1;
+    while (c > 0) {
+        var pnt = (c - 1) >> 1;
+        if (heap[pnt][0] <= item[0])
+            break;
+        heap[c] = heap[pnt];
+        c = pnt;
+    }
+    heap[c] = item;
+}
+
+function heapPop(heap) {
+    var top = heap[0];
+    var last = heap.pop();
+    if (heap.length > 0) {
+        var c = 0;
+        for (;;) {
+            var l = 2 * c + 1, r = l + 1, m = c;
+            if (l < heap.length && heap[l][0] < (m === c ? last[0] : heap[m][0]))
+                m = l;
+            if (r < heap.length && heap[r][0] < (m === c ? last[0] : heap[m][0]))
+                m = r;
+            if (m === c)
                 break;
-            heap[c] = heap[pnt];
-            c = pnt;
+            heap[c] = heap[m];
+            c = m;
         }
-        heap[c] = item;
+        heap[c] = last;
     }
-    function pop() {
-        var top = heap[0];
-        var last = heap.pop();
-        if (heap.length > 0) {
-            var c = 0;
-            for (;;) {
-                var l = 2 * c + 1, r = l + 1, m = c;
-                if (l < heap.length && heap[l][0] < (m === c ? last[0] : heap[m][0]))
-                    m = l;
-                if (r < heap.length && heap[r][0] < (m === c ? last[0] : heap[m][0]))
-                    m = r;
-                if (m === c)
-                    break;
-                heap[c] = heap[m];
-                c = m;
-            }
-            heap[c] = last;
-        }
-        return top;
-    }
-    function h(i, j) {
-        return Math.abs(xs[i] - ex) + Math.abs(ys[j] - ey);
-    }
-    var bend = graph.wireBendCost;
+    return top;
+}
+
+function gridDistance(xs, ys, i, j, ex, ey) {
+    return Math.abs(xs[i] - ex) + Math.abs(ys[j] - ey);
+}
+
+function searchGrid(xs, ys, si, sj, gi, gj, ex, ey, bend, blockedPt, hOk, vOk, prev) {
+    var nx = xs.length, ny = ys.length;
+    var cells = nx * ny;
+    var dist = new Float64Array(cells * 4).fill(Infinity);
+    var heap = [];
     var start = (sj * nx + si) * 4;
     dist[start] = 0;
-    push([h(si, sj), 0, start, 0]);
+    heapPush(heap, [gridDistance(xs, ys, si, sj, ex, ey), 0, start, 0]);
     var found = -1;
     while (heap.length > 0) {
-        var it = pop();
+        var it = heapPop(heap);
         if (it[3] === 1) {
             found = it[2];
             break;
@@ -236,14 +253,17 @@ function gridRoute(graph, sx, sy, ex, ey, obs) {
                 dist[nst] = ng;
                 prev[nst] = st;
                 if (ni === gi && nj === gj)
-                    push([ng + (nd !== 0 ? bend : 0), ng, nst, 1]);
+                    heapPush(heap, [ng + (nd !== 0 ? bend : 0), ng, nst, 1]);
                 else
-                    push([ng + h(ni, nj), ng, nst, 0]);
+                    heapPush(heap, [ng + gridDistance(xs, ys, ni, nj, ex, ey), ng, nst, 0]);
             }
         }
     }
-    if (found < 0)
-        return null;
+    return found;
+}
+
+function gridPath(xs, ys, prev, found, sx, sy, ex, ey) {
+    var nx = xs.length;
     var path = [];
     for (var cur = found; cur >= 0; cur = prev[cur]) {
         var cc = cur >> 2;

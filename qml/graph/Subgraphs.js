@@ -28,6 +28,49 @@ function subgraphInfo(graph, id) {
     return null;
 }
 
+function subgraphPathTo(graph, id) {
+    var path = [];
+    if (!id)
+        return path;
+    try {
+        var list = JSON.parse(graph.controller.get_subgraphs_json()).subgraphs;
+        var byId = {};
+        for (var i = 0; i < list.length; i++)
+            byId[list[i].id] = list[i];
+        var cur = id;
+        while (cur && byId[cur] && path.length < 64) {
+            path.unshift({
+                id: cur,
+                name: byId[cur].name
+            });
+            cur = byId[cur].parent;
+        }
+    } catch (e) {}
+    return path;
+}
+
+function newEmptySubgraph(graph) {
+    var at = graph.contextCanvasPos || graph.toCanvas(graph.width / 2, graph.height / 2);
+    graph.groupAnchor = graph.gridPos({
+        x: at.x,
+        y: at.y
+    });
+    var io = {};
+    try {
+        io = JSON.parse(graph.controller.infer_subgraph_io("[]"));
+    } catch (e) {}
+    graph.elements.subgraphDialog.mode = "create";
+    graph.elements.subgraphDialog.nodeIds = [];
+    graph.elements.subgraphDialog.pluginCount = 0;
+    graph.elements.subgraphDialog.nested = graph.currentSubgraph !== "";
+    graph.elements.subgraphDialog.load({
+        name: io.name || "Chain",
+        inputs: 2,
+        outputs: 2
+    });
+    graph.elements.subgraphDialog.open();
+}
+
 function groupIntoSubgraph(graph, nodeId) {
     var ids = graph.selectedPluginIds();
     if (nodeId >= 0 && ids.indexOf(nodeId) < 0)
@@ -53,6 +96,7 @@ function groupIntoSubgraph(graph, nodeId) {
     graph.elements.subgraphDialog.mode = "create";
     graph.elements.subgraphDialog.nodeIds = ids;
     graph.elements.subgraphDialog.pluginCount = io.plugins || ids.length;
+    graph.elements.subgraphDialog.nested = graph.currentSubgraph !== "";
     graph.elements.subgraphDialog.load(io);
     graph.elements.subgraphDialog.open();
 }
@@ -63,6 +107,7 @@ function openSubgraphEditor(graph, id) {
         return;
     graph.elements.subgraphDialog.mode = "edit";
     graph.elements.subgraphDialog.subgraphId = id;
+    graph.elements.subgraphDialog.nested = !!info.parent;
     graph.elements.subgraphDialog.load(info);
     graph.elements.subgraphDialog.open();
 }
@@ -122,50 +167,47 @@ function insertTemplate(graph, file) {
     graph.applyInsertedLayout(graph.controller.insert_subgraph_template(file, at.x, at.y));
 }
 
-function enterSubgraph(graph, id) {
-    if (!id || id === graph.currentSubgraph)
+function gotoSubgraph(graph, id) {
+    id = id || "";
+    if (id === graph.currentSubgraph)
         return;
-    var info = graph.subgraphInfo(id);
-    if (!info)
+    var info = id !== "" ? graph.subgraphInfo(id) : null;
+    if (id !== "" && !info)
         return;
+    var here = {
+        panX: graph.panX,
+        panY: graph.panY,
+        zoom: graph.zoom
+    };
     if (graph.currentSubgraph === "")
-        graph.mainViewport = {
-            panX: graph.panX,
-            panY: graph.panY,
-            zoom: graph.zoom
-        };
+        graph.mainViewport = here;
+    else
+        graph.controller.save_subgraph_view_state(graph.currentSubgraph, JSON.stringify(here));
     graph.clearSelection();
     graph.clearUndo();
     graph.quietCues();
     graph.currentSubgraph = id;
-    graph.currentSubgraphName = info.name;
-    graph.fitAfterRefresh = !(info.view && info.view.zoom);
-    if (!graph.fitAfterRefresh) {
-        graph.zoom = info.view.zoom;
-        graph.panX = info.view.panX;
-        graph.panY = info.view.panY;
+    graph.currentSubgraphName = info ? info.name : "";
+    graph.subgraphPath = subgraphPathTo(graph, id);
+    var view = info ? info.view : graph.mainViewport;
+    var known = !!(view && view.zoom);
+    graph.fitAfterRefresh = id !== "" && !known;
+    if (known) {
+        graph.zoom = view.zoom;
+        graph.panX = view.panX;
+        graph.panY = view.panY;
     }
     graph.controller.set_subgraph_view(id);
+}
+
+function enterSubgraph(graph, id) {
+    if (id)
+        gotoSubgraph(graph, id);
 }
 
 function exitSubgraph(graph) {
     if (graph.currentSubgraph === "")
         return;
-    graph.controller.save_subgraph_view_state(graph.currentSubgraph, JSON.stringify({
-        panX: graph.panX,
-        panY: graph.panY,
-        zoom: graph.zoom
-    }));
-    graph.clearSelection();
-    graph.clearUndo();
-    graph.quietCues();
-    graph.currentSubgraph = "";
-    graph.currentSubgraphName = "";
-    graph.fitAfterRefresh = false;
-    if (graph.mainViewport) {
-        graph.zoom = graph.mainViewport.zoom;
-        graph.panX = graph.mainViewport.panX;
-        graph.panY = graph.mainViewport.panY;
-    }
-    graph.controller.set_subgraph_view("");
+    var path = graph.subgraphPath;
+    gotoSubgraph(graph, path.length > 1 ? path[path.length - 2].id : "");
 }

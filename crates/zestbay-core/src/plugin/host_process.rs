@@ -1,15 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::Mutex;
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crate::pipewire::{PluginEvent, PwCommand, PwEvent};
 
 pub const EXIT_PIPEWIRE_LOST: i32 = 75;
-const COMMAND_QUEUE: usize = 1024;
+const BACKLOG_WARNING: usize = 4096;
 const QUIT_GRACE: Duration = Duration::from_secs(3);
 const CPU_REPORT_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -106,9 +105,148 @@ fn host_command() -> std::io::Result<Command> {
     Ok(cmd)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Slot {
+    Parameter(u64, usize),
+    Bypass(u64),
+}
+
+fn slot_of(cmd: &PwCommand) -> Option<Slot> {
+    match cmd {
+        PwCommand::SetPluginParameter {
+            instance_id,
+            port_index,
+            ..
+        } => Some(Slot::Parameter(*instance_id, *port_index)),
+        PwCommand::SetPluginBypass { instance_id, .. } => Some(Slot::Bypass(*instance_id)),
+        _ => None,
+    }
+}
+
+struct Entry {
+    slot: Option<Slot>,
+    line: String,
+}
+
+#[derive(Default)]
+struct Backlog {
+    queue: VecDeque<Entry>,
+    head: u64,
+    latest: HashMap<Slot, u64>,
+    closed: bool,
+    warned: bool,
+}
+
+impl Backlog {
+    fn push(&mut self, slot: Option<Slot>, line: String) -> bool {
+        if self.closed {
+            return false;
+        }
+        match slot {
+            Some(slot) => {
+                let waiting = self
+                    .latest
+                    .get(&slot)
+                    .and_then(|seq| seq.checked_sub(self.head))
+                    .and_then(|index| self.queue.get_mut(index as usize));
+                if let Some(entry) = waiting {
+                    entry.line = line;
+                    return true;
+                }
+                self.latest.insert(slot, self.head + self.queue.len() as u64);
+            }
+            None => self.latest.clear(),
+        }
+        self.queue.push_back(Entry { slot, line });
+        true
+    }
+
+    fn pop(&mut self) -> Option<String> {
+        let entry = self.queue.pop_front()?;
+        if let Some(slot) = entry.slot
+            && self.latest.get(&slot) == Some(&self.head)
+        {
+            self.latest.remove(&slot);
+        }
+        self.head += 1;
+        if self.queue.is_empty() {
+            self.warned = false;
+        }
+        Some(entry.line)
+    }
+
+    fn fail(&mut self) {
+        self.closed = true;
+        self.queue.clear();
+        self.latest.clear();
+    }
+
+    fn newly_behind(&mut self) -> Option<usize> {
+        if self.warned || self.queue.len() < BACKLOG_WARNING {
+            return None;
+        }
+        self.warned = true;
+        Some(self.queue.len())
+    }
+}
+
+#[derive(Default)]
+struct Outbox {
+    backlog: Mutex<Backlog>,
+    ready: Condvar,
+}
+
+impl Outbox {
+    fn push(&self, slot: Option<Slot>, line: String) -> (bool, Option<usize>) {
+        let Ok(mut backlog) = self.backlog.lock() else {
+            return (false, None);
+        };
+        let queued = backlog.push(slot, line);
+        let behind = backlog.newly_behind();
+        drop(backlog);
+        if queued {
+            self.ready.notify_one();
+        }
+        (queued, behind)
+    }
+
+    fn next(&self) -> Option<String> {
+        let mut backlog = self.backlog.lock().ok()?;
+        loop {
+            if let Some(line) = backlog.pop() {
+                return Some(line);
+            }
+            if backlog.closed {
+                return None;
+            }
+            backlog = self.ready.wait(backlog).ok()?;
+        }
+    }
+
+    fn close(&self) {
+        if let Ok(mut backlog) = self.backlog.lock() {
+            backlog.closed = true;
+        }
+        self.ready.notify_all();
+    }
+
+    fn fail(&self) {
+        if let Ok(mut backlog) = self.backlog.lock() {
+            backlog.fail();
+        }
+        self.ready.notify_all();
+    }
+}
+
 pub struct PluginProcess {
     pid: u32,
-    tx: SyncSender<String>,
+    outbox: Arc<Outbox>,
+}
+
+impl Drop for PluginProcess {
+    fn drop(&mut self) {
+        self.outbox.close();
+    }
 }
 
 impl PluginProcess {
@@ -134,13 +272,15 @@ impl PluginProcess {
             .take()
             .ok_or_else(|| std::io::Error::other("no stdout"))?;
 
-        let (tx, rx) = sync_channel::<String>(COMMAND_QUEUE);
+        let outbox = Arc::new(Outbox::default());
+        let pending = outbox.clone();
         std::thread::Builder::new()
             .name(format!("plugin-{instance_id}-in"))
             .spawn(move || {
                 let mut stdin = stdin;
-                while let Ok(line) = rx.recv() {
+                while let Some(line) = pending.next() {
                     if stdin.write_all(line.as_bytes()).is_err() || stdin.flush().is_err() {
+                        pending.fail();
                         break;
                     }
                 }
@@ -180,7 +320,7 @@ impl PluginProcess {
                 });
             })?;
 
-        Ok(Self { pid, tx })
+        Ok(Self { pid, outbox })
     }
 
     pub fn send(&self, cmd: &PwCommand) -> bool {
@@ -188,19 +328,20 @@ impl PluginProcess {
             return false;
         };
         line.push('\n');
-        match self.tx.try_send(line) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) => {
-                log::warn!("Plugin host {} is not keeping up; command dropped", self.pid);
-                false
-            }
-            Err(TrySendError::Disconnected(_)) => false,
+        let (queued, behind) = self.outbox.push(slot_of(cmd), line);
+        if let Some(waiting) = behind {
+            log::warn!(
+                "Plugin host {} is not reading its commands; {} are waiting for it",
+                self.pid,
+                waiting
+            );
         }
+        queued
     }
 
     pub fn quit(self) {
         let pid = self.pid;
-        drop(self.tx);
+        self.outbox.close();
         let _ = std::thread::Builder::new()
             .name("plugin-reaper".into())
             .spawn(move || {
@@ -307,6 +448,177 @@ mod tests {
         assert_eq!(sig(libc::SIGSEGV), ChildExit::Signal(libc::SIGSEGV));
         assert!(sig(libc::SIGSEGV).describe().contains("SIGSEGV"));
         assert!(code(3).describe().contains("exit code 3"));
+    }
+
+    fn parameter(port_index: usize, value: f32) -> (Option<Slot>, String) {
+        let cmd = PwCommand::SetPluginParameter {
+            instance_id: 7,
+            port_index,
+            value,
+        };
+        (slot_of(&cmd), serde_json::to_string(&cmd).unwrap())
+    }
+
+    fn other(display_name: &str) -> (Option<Slot>, String) {
+        let cmd = PwCommand::RenamePlugin {
+            instance_id: 7,
+            display_name: display_name.to_string(),
+        };
+        (slot_of(&cmd), serde_json::to_string(&cmd).unwrap())
+    }
+
+    fn push(backlog: &mut Backlog, (slot, line): (Option<Slot>, String)) -> bool {
+        backlog.push(slot, line)
+    }
+
+    fn drain(backlog: &mut Backlog) -> Vec<PwCommand> {
+        std::iter::from_fn(|| backlog.pop())
+            .map(|line| serde_json::from_str(&line).unwrap())
+            .collect()
+    }
+
+    fn values(cmds: &[PwCommand]) -> Vec<(usize, f32)> {
+        cmds.iter()
+            .filter_map(|c| match c {
+                PwCommand::SetPluginParameter {
+                    port_index, value, ..
+                } => Some((*port_index, *value)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_parameters_and_bypass_are_replaceable() {
+        assert_eq!(parameter(3, 0.5).0, Some(Slot::Parameter(7, 3)));
+        let bypass = PwCommand::SetPluginBypass {
+            instance_id: 7,
+            bypassed: true,
+        };
+        assert_eq!(slot_of(&bypass), Some(Slot::Bypass(7)));
+        assert_eq!(other("x").0, None);
+        assert_eq!(slot_of(&PwCommand::RequestPluginStates), None);
+        assert_eq!(slot_of(&PwCommand::RemovePlugin { instance_id: 7 }), None);
+    }
+
+    #[test]
+    fn a_dragged_slider_keeps_its_last_value() {
+        let mut backlog = Backlog::default();
+        for step in 0..100_000 {
+            assert!(push(&mut backlog, parameter(3, step as f32)));
+        }
+        assert_eq!(backlog.queue.len(), 1);
+        assert_eq!(values(&drain(&mut backlog)), vec![(3, 99_999.0)]);
+    }
+
+    #[test]
+    fn every_parameter_of_a_big_plugin_is_kept() {
+        let mut backlog = Backlog::default();
+        for port in 0..5000 {
+            assert!(push(&mut backlog, parameter(port, port as f32)));
+        }
+        let sent = values(&drain(&mut backlog));
+        assert_eq!(sent.len(), 5000);
+        assert!(sent.iter().enumerate().all(|(i, (port, value))| *port == i && *value == i as f32));
+    }
+
+    #[test]
+    fn other_commands_are_never_merged_or_reordered() {
+        let mut backlog = Backlog::default();
+        for i in 0..3000 {
+            assert!(push(&mut backlog, other(&format!("name {i}"))));
+        }
+        let sent = drain(&mut backlog);
+        assert_eq!(sent.len(), 3000);
+        assert!(sent.iter().enumerate().all(|(i, c)| matches!(
+            c,
+            PwCommand::RenamePlugin { display_name, .. } if *display_name == format!("name {i}")
+        )));
+    }
+
+    #[test]
+    fn a_value_is_not_moved_ahead_of_an_earlier_command() {
+        let mut backlog = Backlog::default();
+        push(&mut backlog, parameter(3, 1.0));
+        push(&mut backlog, other("reload"));
+        push(&mut backlog, parameter(3, 2.0));
+        push(&mut backlog, parameter(3, 3.0));
+        let sent = drain(&mut backlog);
+        assert_eq!(sent.len(), 3);
+        assert!(matches!(sent[1], PwCommand::RenamePlugin { .. }));
+        assert_eq!(values(&sent), vec![(3, 1.0), (3, 3.0)]);
+    }
+
+    #[test]
+    fn a_value_already_sent_is_not_overwritten() {
+        let mut backlog = Backlog::default();
+        push(&mut backlog, parameter(3, 1.0));
+        push(&mut backlog, parameter(4, 1.0));
+        assert_eq!(values(&[serde_json::from_str(&backlog.pop().unwrap()).unwrap()]), vec![(3, 1.0)]);
+        push(&mut backlog, parameter(3, 2.0));
+        push(&mut backlog, parameter(4, 2.0));
+        assert_eq!(values(&drain(&mut backlog)), vec![(4, 2.0), (3, 2.0)]);
+        push(&mut backlog, parameter(3, 5.0));
+        assert_eq!(values(&drain(&mut backlog)), vec![(3, 5.0)]);
+    }
+
+    #[test]
+    fn a_closed_backlog_delivers_what_it_has_and_takes_no_more() {
+        let outbox = Outbox::default();
+        let (slot, line) = parameter(3, 1.0);
+        assert_eq!(outbox.push(slot, line), (true, None));
+        outbox.close();
+        let (slot, line) = parameter(3, 2.0);
+        assert_eq!(outbox.push(slot, line), (false, None));
+        assert!(outbox.next().is_some());
+        assert!(outbox.next().is_none());
+    }
+
+    #[test]
+    fn a_dead_host_takes_no_more() {
+        let outbox = Outbox::default();
+        let (slot, line) = other("x");
+        outbox.push(slot, line);
+        outbox.fail();
+        let (slot, line) = other("y");
+        assert_eq!(outbox.push(slot, line), (false, None));
+        assert!(outbox.next().is_none());
+    }
+
+    #[test]
+    fn a_waiting_writer_wakes_for_new_commands() {
+        let outbox = Arc::new(Outbox::default());
+        let reader = outbox.clone();
+        let writer = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            while let Some(line) = reader.next() {
+                lines.push(line);
+            }
+            lines
+        });
+        for i in 0..50 {
+            let (slot, line) = other(&format!("n{i}"));
+            assert!(outbox.push(slot, line).0);
+        }
+        outbox.close();
+        assert_eq!(writer.join().unwrap().len(), 50);
+    }
+
+    #[test]
+    fn a_stuck_host_is_reported_once() {
+        let mut backlog = Backlog::default();
+        let mut reports = 0;
+        for i in 0..BACKLOG_WARNING * 2 {
+            push(&mut backlog, other(&format!("n{i}")));
+            reports += backlog.newly_behind().is_some() as usize;
+        }
+        assert_eq!(reports, 1);
+        drain(&mut backlog);
+        for i in 0..BACKLOG_WARNING {
+            push(&mut backlog, other(&format!("n{i}")));
+            reports += backlog.newly_behind().is_some() as usize;
+        }
+        assert_eq!(reports, 2);
     }
 
     #[test]

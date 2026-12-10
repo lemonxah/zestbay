@@ -9,10 +9,11 @@ ZbDialog {
     property var nodeIds: []
     property string subgraphId: ""
     property int pluginCount: 0
+    property bool nested: false
 
     signal submitted(var config)
 
-    title: mode === "create" ? "Group into subgraph" : "Edit subgraph"
+    title: mode !== "create" ? "Edit subgraph" : (nodeIds.length === 0 ? "New subgraph" : "Group into subgraph")
     primaryText: mode === "create" ? "Create subgraph" : "Save"
     secondaryText: "Cancel"
     width: Math.min(parent ? parent.width - 2 * Theme.dialogPadding : 480, 480)
@@ -25,8 +26,8 @@ ZbDialog {
         outputs.value = cfg.outputs !== undefined ? cfg.outputs : 2
         midiIn.checked = !!cfg.midiIn
         midiOut.checked = !!cfg.midiOut
-        asSink.checked = !!cfg.asSink
-        asSource.checked = !!cfg.asSource
+        asSink.checked = !nested && !!cfg.asSink
+        asSource.checked = !nested && !!cfg.asSource
     }
 
     onOpened: {
@@ -95,8 +96,10 @@ ZbDialog {
         Caption {
             Layout.fillWidth: true
             visible: dialog.mode === "create"
-            text: dialog.pluginCount + (dialog.pluginCount === 1 ? " plugin" : " plugins")
-                  + " move into the subgraph. Wires from outside are rerouted through its inputs and outputs."
+            text: dialog.nodeIds.length === 0
+                  ? "Starts empty, with only its inputs and outputs. Open it to add plugins."
+                  : dialog.pluginCount + (dialog.pluginCount === 1 ? " plugin" : " plugins")
+                    + " move into the subgraph. Wires from outside are rerouted through its inputs and outputs."
         }
 
         ZbSectionLabel { text: "Name" }
@@ -122,24 +125,28 @@ ZbDialog {
             enabled: !asSource.checked
         }
 
-        Item { implicitHeight: 4 }
-        ZbSectionLabel { text: "Show to apps as a device" }
+        Item { implicitHeight: 4; visible: !dialog.nested }
+        ZbSectionLabel { text: "Show to apps as a device"; visible: !dialog.nested }
         ZbSwitch {
             id: asSink
             text: "Output device"
+            visible: !dialog.nested
             enabled: inputs.value > 0
         }
         Caption {
             Layout.fillWidth: true
+            visible: !dialog.nested
             text: "Apps can play into “" + (nameField.text.trim() || "the subgraph") + " In”, like any speaker."
         }
         ZbSwitch {
             id: asSource
             text: "Input device"
+            visible: !dialog.nested
             enabled: outputs.value > 0
         }
         Caption {
             Layout.fillWidth: true
+            visible: !dialog.nested
             text: "Apps can record from “" + (nameField.text.trim() || "the subgraph") + " Out”, like a microphone (pick it in Discord)."
         }
     }

@@ -1,5 +1,7 @@
 use super::*;
 
+mod add;
+
 impl qobject::AppController {
     pub(super) fn drop_subgraph_member(mut self: Pin<&mut Self>, stable_id: &str) {
         if self.rust().subgraphs.owner_of(stable_id).is_none() {
@@ -84,154 +86,6 @@ impl qobject::AppController {
 }
 
 impl qobject::AppController {
-    pub fn add_plugin(mut self: Pin<&mut Self>, uri: QString) -> QString {
-        let uri_str: String = uri.to_string();
-
-        let (display_name, initial_params, plugin_format) =
-            if let Some(ref mgr) = self.rust().plugin_manager {
-                let plugin = mgr.find_plugin(&uri_str);
-                let base_name = plugin
-                    .map(|p| p.name.clone())
-                    .unwrap_or_else(|| uri_str.clone());
-                let name = self.unique_display_name(&base_name);
-                let format = plugin
-                    .map(|p| p.format)
-                    .unwrap_or(crate::plugin::PluginFormat::Lv2);
-                let params: Vec<crate::lv2::Lv2ParameterValue> = plugin
-                    .map(|p| {
-                        p.ports
-                            .iter()
-                            .filter(|port| port.port_type == crate::lv2::Lv2PortType::ControlInput)
-                            .map(|port| crate::lv2::Lv2ParameterValue {
-                                port_index: port.index,
-                                symbol: port.symbol.clone(),
-                                name: port.name.clone(),
-                                value: port.default_value,
-                                min: port.min_value,
-                                max: port.max_value,
-                                default: port.default_value,
-                                is_toggle: port.is_toggle,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                (name, params, format)
-            } else {
-                return QString::from("");
-            };
-
-        let mut initial_params = initial_params;
-        let default_preset = self
-            .rust()
-            .presets
-            .default_name(&uri_str)
-            .map(str::to_string);
-        let mut default_values: Vec<(usize, f32)> = Vec::new();
-        let mut default_state: Vec<crate::lv2::state::StateEntry> = Vec::new();
-        if let Some(ref name) = default_preset
-            && let Some(preset) = self.rust().presets.get(&uri_str, name)
-        {
-            if plugin_format == crate::plugin::PluginFormat::Lv2 {
-                default_state = preset.lv2_state.clone();
-            }
-            default_values = crate::presets::values_to_apply(preset, &initial_params);
-            for (port_index, value) in &default_values {
-                if let Some(p) = initial_params
-                    .iter_mut()
-                    .find(|p| p.port_index == *port_index)
-                {
-                    p.value = *value;
-                }
-            }
-        }
-
-        let instance_id = self.rust().next_instance_id;
-        self.as_mut().rust_mut().next_instance_id += 1;
-
-        let format_str = plugin_format.as_str().to_string();
-        let scan_info = self
-            .rust()
-            .plugin_manager
-            .as_ref()
-            .and_then(|mgr| mgr.find_plugin_with_format(&uri_str, plugin_format))
-            .filter(|info| info.format != crate::plugin::PluginFormat::Lv2)
-            .cloned();
-
-        let stable_id = uuid::Uuid::new_v4().to_string();
-        let stable_id_for_group = stable_id.clone();
-        self.as_mut().forget_plugin_links(&display_name);
-        if let Some(ref name) = default_preset {
-            self.as_mut()
-                .rust_mut()
-                .presets
-                .select(&stable_id, Some(name));
-            persist_presets(&self.rust().presets);
-            if plugin_format == crate::plugin::PluginFormat::Lv2 {
-                crate::presets::restore_preset_files(&uri_str, &stable_id, name);
-            }
-        }
-        if let Some(ref mut mgr) = self.as_mut().rust_mut().plugin_manager {
-            let info = crate::lv2::Lv2InstanceInfo {
-                id: instance_id,
-                stable_id: stable_id.clone(),
-                plugin_uri: uri_str.clone(),
-                format: plugin_format,
-                scan_info: scan_info.clone(),
-                display_name: display_name.clone(),
-                pw_node_id: None,
-                parameters: initial_params,
-                active: true,
-                bypassed: false,
-                enabled: true,
-                lv2_state: default_state.clone(),
-                plugin_state: None,
-                port_names: Default::default(),
-                run_state: Default::default(),
-            };
-            mgr.register_instance(info);
-        }
-
-        if let Some(ref tx) = self.rust().cmd_tx {
-            log::info!(
-                "Adding plugin: uri={} instance_id={} name={} format={}",
-                uri_str,
-                instance_id,
-                display_name,
-                format_str
-            );
-            let _ = tx.send(PwCommand::AddPlugin {
-                plugin_uri: uri_str.clone(),
-                instance_id,
-                display_name: display_name.clone(),
-                format: format_str,
-                scan_info,
-                lv2_state: default_state,
-                plugin_state: None,
-                stable_id,
-                enabled: true,
-            });
-            for (port_index, value) in default_values {
-                let _ = tx.send(PwCommand::SetPluginParameter {
-                    instance_id,
-                    port_index,
-                    value,
-                });
-            }
-        }
-
-        persist_active_plugins(self.rust().plugin_manager.as_ref());
-
-        if let Some(view) = self.rust().subgraphs.view.clone() {
-            if let Some(def) = self.as_mut().rust_mut().subgraphs.find_mut(&view) {
-                def.members.push(stable_id_for_group.clone());
-            }
-            self.as_mut().persist_subgraphs();
-            self.as_mut().subgraphs_changed();
-        }
-
-        QString::from(&display_name)
-    }
-
     pub fn remove_plugin(mut self: Pin<&mut Self>, node_id: u32) {
         let instance_id = self.find_instance_id_for_node(node_id);
         if let Some(instance_id) = instance_id {
@@ -312,20 +166,8 @@ impl qobject::AppController {
             if let Some(old_name) = old_name
                 && old_name != name_str
             {
-                self.as_mut().rename_plugin_links(&old_name, &name_str);
-                let renamed = self
-                    .as_mut()
-                    .rust_mut()
-                    .patchbay
-                    .as_mut()
-                    .is_some_and(|pb| pb.rename_node(&old_name, &name_str));
-                if renamed {
-                    if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
-                        patchbay.rules_dirty = false;
-                    }
-                    save_rules(self.rust().patchbay.as_ref());
-                    self.as_mut().rules_changed();
-                }
+                self.as_mut()
+                    .plugin_rename_links_and_rules(&old_name, &name_str);
             }
             self.as_mut()
                 .rust_mut()
@@ -340,6 +182,23 @@ impl qobject::AppController {
                 "rename_plugin: no LV2 instance found for node_id={}",
                 node_id
             );
+        }
+    }
+
+    fn plugin_rename_links_and_rules(mut self: Pin<&mut Self>, old_name: &str, name_str: &str) {
+        self.as_mut().rename_plugin_links(old_name, name_str);
+        let renamed = self
+            .as_mut()
+            .rust_mut()
+            .patchbay
+            .as_mut()
+            .is_some_and(|pb| pb.rename_node(old_name, name_str));
+        if renamed {
+            if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
+                patchbay.rules_dirty = false;
+            }
+            save_rules(self.rust().patchbay.as_ref());
+            self.as_mut().rules_changed();
         }
     }
 
@@ -591,6 +450,23 @@ impl qobject::AppController {
         if info.run_state == crate::plugin::PluginRunState::Running {
             return;
         }
+        if info.run_state == crate::plugin::PluginRunState::Held {
+            log::info!("Running plugin '{}' again", info.display_name);
+            if let Some(mgr) = self.as_mut().rust_mut().plugin_manager.as_mut()
+                && let Some(inst) = mgr.get_instance_mut(info.id)
+            {
+                inst.run_state = crate::plugin::PluginRunState::Running;
+            }
+            if let Some(ref tx) = self.rust().cmd_tx {
+                let _ = tx.send(PwCommand::SetPluginHold {
+                    instance_id: info.id,
+                    hold: false,
+                });
+            }
+            self.as_mut().sync_tray_plugins();
+            self.as_mut().graph_changed();
+            return;
+        }
         log::info!("Starting plugin '{}' again", info.display_name);
         if let Some(mgr) = self.as_mut().rust_mut().plugin_manager.as_mut()
             && let Some(inst) = mgr.get_instance_mut(info.id)
@@ -607,10 +483,19 @@ impl qobject::AppController {
             plugin_state: info.plugin_state.clone(),
             stable_id: info.stable_id.clone(),
             enabled: info.enabled,
+            hold: false,
         });
         persist_active_plugins(self.rust().plugin_manager.as_ref());
         self.as_mut().rust_mut().rules_apply_pending = true;
         self.as_mut().graph_changed();
+    }
+
+    pub(super) fn apply_plugin_recovery(mut self: Pin<&mut Self>) {
+        crate::plugin::HOLD_AFTER_CRASH.store(
+            self.rust().prefs.plugin_recovery == "bypass",
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.as_mut().rust_mut().rules_apply_pending = true;
     }
 
     pub fn keep_plugin_off(mut self: Pin<&mut Self>, stable_id: QString) {

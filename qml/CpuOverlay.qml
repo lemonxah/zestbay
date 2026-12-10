@@ -701,6 +701,16 @@ ZbWindow {
                                         font.pixelSize: Theme.sizeBadge
                                         color: Theme.textMuted
                                     }
+                                    Text {
+                                        visible: (row.plugin.overruns || 0) > 0
+                                        Layout.fillWidth: true
+                                        text: "over budget " + (row.plugin.overruns || 0) + "×"
+                                              + " · peak " + cpuOverlay.formatPct(row.plugin.peakPercent || 0)
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.sizeBadge
+                                        color: Theme.meterHot
+                                    }
                                 }
                             }
 

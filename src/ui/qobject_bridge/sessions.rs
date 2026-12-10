@@ -114,7 +114,7 @@ impl qobject::AppController {
             self.send_owned(key, None);
         }
         if let Some(ref tx) = self.rust().cmd_tx {
-            for instance_id in &running {
+            for instance_id in running.iter().chain(&idle) {
                 let _ = tx.send(PwCommand::RemovePlugin {
                     instance_id: *instance_id,
                 });
@@ -169,6 +169,7 @@ impl qobject::AppController {
             rust.plugins_frozen = false;
             rust.plugins_load_failed = false;
             rust.restore_instance_ids.clear();
+            rust.reconnect_instances.clear();
             rust.restore_started_at = None;
             rust.restore_batch_size = 0;
             rust.pending_links.clear();
@@ -228,6 +229,7 @@ impl qobject::AppController {
         log::info!("Quit requested");
         self.as_mut().rust_mut().control = None;
         self.as_mut().save_session_now();
+        self.as_mut().flush_hw_memory();
         crate::lv2::ui::shutdown_gtk_thread();
         crate::exit_now(0);
     }

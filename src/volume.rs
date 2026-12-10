@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
+
 use crate::plugin::ParameterValue;
+use crate::tray_icon::{IconStyle, Look};
 
 pub const FILE: &str = "volume.json";
 
@@ -158,6 +161,41 @@ pub struct VolumeConfig {
     pub master: Option<String>,
     #[serde(default)]
     pub tray: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub icons: BTreeMap<String, TrayIcon>,
+}
+
+pub const AUTO_LETTER: &str = "auto";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayIcon {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<IconStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter: Option<String>,
+}
+
+impl TrayIcon {
+    pub fn is_default(&self) -> bool {
+        self.style.is_none() && self.color.is_none() && self.letter.is_none()
+    }
+
+    pub fn look(&self, name: &str, capture: bool) -> Look {
+        let fallback = if capture { IconStyle::Microphone } else { IconStyle::Speaker };
+        let letter = match self.letter.as_deref() {
+            None => None,
+            Some(AUTO_LETTER) => crate::tray_icon::first_letter(name),
+            Some(text) => crate::tray_icon::parse_letter(text),
+        };
+        Look {
+            style: self.style.unwrap_or(fallback),
+            color: self.color.clone().unwrap_or_else(|| crate::tray_icon::ZEST.to_string()),
+            letter,
+        }
+    }
 }
 
 impl VolumeConfig {
@@ -178,7 +216,19 @@ impl VolumeConfig {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.plugins.is_empty() && self.master.is_none() && self.tray.is_empty()
+        self.plugins.is_empty() && self.master.is_none() && self.tray.is_empty() && self.icons.is_empty()
+    }
+
+    pub fn icon(&self, key: &str) -> TrayIcon {
+        self.icons.get(key).cloned().unwrap_or_default()
+    }
+
+    pub fn set_icon(&mut self, key: &str, icon: TrayIcon) {
+        if icon.is_default() {
+            self.icons.remove(key);
+        } else {
+            self.icons.insert(key.to_string(), icon);
+        }
     }
 }
 
@@ -562,5 +612,27 @@ mod tests {
         assert_eq!(back, c);
         let empty: VolumeConfig = serde_json::from_str("{}").unwrap();
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn tray_icon_looks() {
+        let mut c = VolumeConfig::default();
+        assert_eq!(c.icon("Sink:A").look("Speakers", false).style, IconStyle::Speaker);
+        assert_eq!(c.icon("Source:B").look("Mic", true).style, IconStyle::Microphone);
+        c.set_icon(
+            "Sink:A",
+            TrayIcon { style: Some(IconStyle::Headphones), color: Some("blue".into()), letter: Some(AUTO_LETTER.into()) },
+        );
+        let look = c.icon("Sink:A").look("speakers", false);
+        assert_eq!(look.style, IconStyle::Headphones);
+        assert_eq!(look.color, "blue");
+        assert_eq!(look.letter, Some('S'));
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(json.contains("\"style\":\"headphones\""));
+        assert_eq!(serde_json::from_str::<VolumeConfig>(&json).unwrap(), c);
+        c.set_icon("Sink:A", TrayIcon { letter: Some("k".into()), ..TrayIcon::default() });
+        assert_eq!(c.icon("Sink:A").look("x", false).letter, Some('K'));
+        c.set_icon("Sink:A", TrayIcon::default());
+        assert!(c.is_empty());
     }
 }

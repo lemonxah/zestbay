@@ -1,7 +1,8 @@
-use std::cell::{RefCell, UnsafeCell};
+use std::cell::UnsafeCell;
 use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pipewire::core::CoreRc;
 
@@ -12,11 +13,31 @@ use crate::midi::rt::{
 use crate::plugin::cpu_stats::global_cpu_tracker;
 use crate::plugin::types::PluginInstanceId;
 
+mod create;
+
+const TEARDOWN_WAIT: Duration = Duration::from_secs(2);
+
+pub struct RtZone<T>(UnsafeCell<T>);
+
+impl<T> RtZone<T> {
+    pub fn new(value: T) -> Self {
+        Self(UnsafeCell::new(value))
+    }
+
+    pub fn get(&self) -> *mut T {
+        self.0.get()
+    }
+
+    pub fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut()
+    }
+}
+
 pub trait FilterProcessor {
     const FORMAT: &'static str;
 
     unsafe fn process_cycle(
-        instance: *mut Self,
+        instance: *const Self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         samples: usize,
@@ -31,7 +52,7 @@ pub struct FilterNode<P: FilterProcessor> {
     _events: Box<pipewire::sys::pw_filter_events>,
     _user_data: *mut FilterData<P>,
     _core: CoreRc,
-    _instance: Rc<RefCell<P>>,
+    _instance: Rc<P>,
     main: FilterMain,
     pub instance_id: PluginInstanceId,
     pub display_name: String,
@@ -46,6 +67,7 @@ pub struct FilterConfig {
     pub midi_outputs: Vec<String>,
     pub midi_ports: bool,
     pub enabled: bool,
+    pub hold: bool,
 }
 
 #[repr(C)]
@@ -56,181 +78,10 @@ struct PortData {
 struct FilterData<P> {
     shared: Arc<FilterShared>,
     rt: UnsafeCell<FilterRt>,
-    instance_ptr: *mut P,
+    instance_ptr: *const P,
 }
 
 impl<P: FilterProcessor> FilterNode<P> {
-    pub fn new(
-        core: &CoreRc,
-        config: FilterConfig,
-        plugin_instance: Rc<RefCell<P>>,
-        _event_tx: std::sync::mpsc::Sender<crate::pipewire::PwEvent>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        let c_name = CString::new(config.display_name.as_str())?;
-        let instance_id_str = config.instance_id.to_string();
-
-        let is_passive = config.audio_inputs > 0
-            && crate::plugin::PASSIVE_EFFECTS.load(std::sync::atomic::Ordering::Relaxed);
-
-        let props = unsafe {
-            let p = pipewire::sys::pw_properties_new(
-                c_str(b"media.type\0"),
-                c_str(b"Audio\0"),
-                c_str(b"media.category\0"),
-                c_str(b"Filter\0"),
-                c_str(b"media.role\0"),
-                c_str(b"DSP\0"),
-                c_str(b"node.virtual\0"),
-                c_str(b"true\0"),
-                std::ptr::null::<std::os::raw::c_char>(),
-            );
-            if is_passive {
-                let key = CString::new("node.passive").unwrap();
-                let val = CString::new("true").unwrap();
-                pipewire::sys::pw_properties_set(p, key.as_ptr(), val.as_ptr());
-            }
-            let key = CString::new("node.name").unwrap();
-            let val = &c_name;
-            pipewire::sys::pw_properties_set(p, key.as_ptr(), val.as_ptr());
-            let key = CString::new("node.description").unwrap();
-            pipewire::sys::pw_properties_set(p, key.as_ptr(), val.as_ptr());
-            let key = CString::new("zestbay.plugin.instance_id").unwrap();
-            let val = CString::new(instance_id_str.as_str()).unwrap();
-            pipewire::sys::pw_properties_set(p, key.as_ptr(), val.as_ptr());
-            p
-        };
-
-        let core_raw = core.as_raw_ptr();
-        let filter = unsafe { pipewire::sys::pw_filter_new(core_raw, c_name.as_ptr(), props) };
-        if filter.is_null() {
-            return Err("Failed to create pw_filter".into());
-        }
-
-        let mut ports = FilterPorts {
-            inputs: Vec::with_capacity(config.audio_inputs),
-            outputs: Vec::with_capacity(config.audio_outputs),
-            midi_in: std::ptr::null_mut(),
-            midi_outs: Vec::new(),
-        };
-
-        for i in 0..config.audio_inputs {
-            let port_name = CString::new(format!("input_{}", i)).unwrap();
-            let port_data = unsafe {
-                add_port(
-                    filter,
-                    libspa::sys::SPA_DIRECTION_INPUT,
-                    &port_name,
-                    b"32 bit float mono audio\0",
-                )
-            };
-            if port_data.is_null() {
-                log::error!("Failed to add input port {}", i);
-            } else {
-                unsafe { (*(port_data as *mut PortData)).index = i as u32 };
-            }
-            ports.inputs.push(port_data);
-        }
-
-        for i in 0..config.audio_outputs {
-            let port_name = CString::new(format!("output_{}", i)).unwrap();
-            let port_data = unsafe {
-                add_port(
-                    filter,
-                    libspa::sys::SPA_DIRECTION_OUTPUT,
-                    &port_name,
-                    b"32 bit float mono audio\0",
-                )
-            };
-            if port_data.is_null() {
-                log::error!("Failed to add output port {}", i);
-            } else {
-                unsafe { (*(port_data as *mut PortData)).index = i as u32 };
-            }
-            ports.outputs.push(port_data);
-        }
-
-        if config.midi_ports {
-            add_midi_ports(
-                &mut ports,
-                &config.display_name,
-                &config.midi_outputs,
-                |direction, name| unsafe { add_port(filter, direction, name, b"8 bit raw midi\0") },
-            );
-        }
-
-        let cpu_slot =
-            global_cpu_tracker().register(config.instance_id, config.display_name.clone());
-        let (main, rt) = new_filter_halves(
-            ports,
-            config.has_midi_in,
-            config.midi_outputs.len(),
-            cpu_slot,
-            config.enabled,
-        );
-
-        let user_data = Box::into_raw(Box::new(FilterData {
-            shared: main.shared.clone(),
-            rt: UnsafeCell::new(rt),
-            instance_ptr: plugin_instance.as_ptr(),
-        }));
-
-        let events = Box::new(pipewire::sys::pw_filter_events {
-            version: pipewire::sys::PW_VERSION_FILTER_EVENTS,
-            destroy: None,
-            state_changed: Some(on_state_changed::<P>),
-            io_changed: None,
-            param_changed: None,
-            add_buffer: None,
-            remove_buffer: None,
-            process: Some(on_process::<P>),
-            drained: None,
-            command: None,
-        });
-
-        let mut hook = Box::new(unsafe { std::mem::zeroed::<libspa::sys::spa_hook>() });
-        unsafe {
-            pipewire::sys::pw_filter_add_listener(
-                filter,
-                hook.as_mut() as *mut libspa::sys::spa_hook,
-                events.as_ref() as *const pipewire::sys::pw_filter_events,
-                user_data as *mut std::ffi::c_void,
-            );
-        }
-
-        let flags = pipewire::sys::pw_filter_flags_PW_FILTER_FLAG_RT_PROCESS;
-        let ret =
-            unsafe { pipewire::sys::pw_filter_connect(filter, flags, std::ptr::null_mut(), 0) };
-        if ret < 0 {
-            unsafe {
-                pipewire::sys::pw_filter_destroy(filter);
-                drop(Box::from_raw(user_data));
-            }
-            global_cpu_tracker().unregister(config.instance_id);
-            return Err(format!("Failed to connect pw_filter: error {}", ret).into());
-        }
-
-        log::info!(
-            "{} filter node created: {} (instance {}, {} in / {} out)",
-            P::FORMAT,
-            config.display_name,
-            config.instance_id,
-            config.audio_inputs,
-            config.audio_outputs,
-        );
-
-        Ok(Self {
-            filter,
-            _hook: hook,
-            _events: events,
-            _user_data: user_data,
-            _core: core.clone(),
-            _instance: plugin_instance,
-            main,
-            instance_id: config.instance_id,
-            display_name: config.display_name,
-        })
-    }
-
     pub fn node_id(&self) -> u32 {
         if self.filter.is_null() {
             return 0;
@@ -264,13 +115,27 @@ impl<P: FilterProcessor> FilterNode<P> {
     pub fn is_enabled(&self) -> bool {
         self.main.is_enabled()
     }
+
+    pub fn set_hold(&self, hold: bool) {
+        self.main.set_hold(hold);
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.main.is_held()
+    }
 }
 
 impl<P: FilterProcessor> Drop for FilterNode<P> {
     fn drop(&mut self) {
         global_cpu_tracker().unregister(self.instance_id);
 
-        self.main.set_shutting_down();
+        if !self.main.stop_cycles(TEARDOWN_WAIT) {
+            log::error!(
+                "{} is still inside an audio cycle after {}s; waiting for PipeWire to stop it",
+                self.display_name,
+                TEARDOWN_WAIT.as_secs()
+            );
+        }
 
         if !self.filter.is_null() {
             unsafe {
@@ -285,37 +150,6 @@ impl<P: FilterProcessor> Drop for FilterNode<P> {
             }
             self._user_data = std::ptr::null_mut();
         }
-    }
-}
-
-#[inline]
-fn c_str(bytes: &[u8]) -> *const std::os::raw::c_char {
-    bytes.as_ptr() as *const std::os::raw::c_char
-}
-
-unsafe fn add_port(
-    filter: *mut pipewire::sys::pw_filter,
-    direction: libspa::sys::spa_direction,
-    name: &CString,
-    format: &[u8],
-) -> *mut std::ffi::c_void {
-    unsafe {
-        let port_props = pipewire::sys::pw_properties_new(
-            c_str(b"port.name\0"),
-            name.as_ptr(),
-            c_str(b"format.dsp\0"),
-            c_str(format),
-            std::ptr::null::<std::os::raw::c_char>(),
-        );
-        pipewire::sys::pw_filter_add_port(
-            filter,
-            direction,
-            pipewire::sys::pw_filter_port_flags_PW_FILTER_PORT_FLAG_MAP_BUFFERS,
-            std::mem::size_of::<PortData>(),
-            port_props,
-            std::ptr::null_mut(),
-            0,
-        )
     }
 }
 

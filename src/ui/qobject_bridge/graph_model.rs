@@ -40,80 +40,11 @@ impl qobject::AppController {
                 if !self.rust().subgraphs.vm.visible_real.contains(&n.id) {
                     continue;
                 }
-                let media_str = match n.media_type {
-                    Some(crate::pipewire::MediaType::Audio) => "Audio",
-                    Some(crate::pipewire::MediaType::Video) => "Video",
-                    Some(crate::pipewire::MediaType::Midi) => "Midi",
-                    None => "Unknown",
-                };
-
                 if n.is_bridge {
-                    let groups = graph.get_bridge_port_groups(n.id);
-                    if groups.is_empty() {
-                        let mgr = self.rust().plugin_manager.as_ref();
-                        json_nodes.push(node_to_json(n, mgr));
-                    } else {
-                        for (group, device_name) in &groups {
-                            let vid = self
-                                .as_mut()
-                                .rust_mut()
-                                .bridge_split
-                                .get_or_create_virtual_id(n.id, group);
-
-                            let group_ports = graph.get_ports_for_bridge_group(n.id, group);
-                            for port in &group_ports {
-                                self.as_mut()
-                                    .rust_mut()
-                                    .bridge_split
-                                    .register_port(port.id, vid);
-                            }
-
-                            let has_inputs = group_ports
-                                .iter()
-                                .any(|p| p.direction == PortDirection::Input);
-                            let has_outputs = group_ports
-                                .iter()
-                                .any(|p| p.direction == PortDirection::Output);
-                            let type_str = if has_inputs && has_outputs {
-                                "Duplex"
-                            } else if has_outputs {
-                                "Source"
-                            } else if has_inputs {
-                                "Sink"
-                            } else {
-                                "Duplex"
-                            };
-
-                            json_nodes.push(serde_json::json!({
-                                "id": vid,
-                                "name": device_name,
-                                "type": type_str,
-                                "mediaType": media_str,
-                                "isVirtual": n.is_virtual,
-                                "isJack": n.is_jack,
-                                "layoutKey": format!("MidiBridge:{}", device_name),
-                                "ready": true,
-                            }));
-                        }
-                    }
+                    self.as_mut()
+                        .graph_json_bridge_nodes(&graph, n, &mut json_nodes);
                 } else {
-                    let mgr = self.rust().plugin_manager.as_ref();
-                    let mut val = node_to_json(n, mgr);
-                    if val.get("hwVolume").is_some()
-                        && let Some(key) = val["layoutKey"].as_str()
-                        && self.rust().prefs.hidden_hw_volume.iter().any(|k| k == key)
-                        && let Some(obj) = val.as_object_mut()
-                    {
-                        obj.remove("hwVolume");
-                        obj.remove("hwDb");
-                        obj.remove("hwMuted");
-                        obj.insert("hwHidden".into(), serde_json::json!(true));
-                    }
-                    if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
-                        val["outNodeId"] = serde_json::json!(out_id);
-                    }
-                    self.decorate_volume(n, &mut val);
-                    json_nodes.push(val);
+                    json_nodes.push(self.graph_json_plain_node(n));
                 }
             }
             json_nodes.extend(self.view_nodes_json());
@@ -123,6 +54,82 @@ impl qobject::AppController {
         } else {
             QString::from("[]")
         }
+    }
+
+    fn graph_json_bridge_nodes(
+        mut self: Pin<&mut Self>,
+        graph: &GraphState,
+        n: &Node,
+        json_nodes: &mut Vec<serde_json::Value>,
+    ) {
+        let groups = graph.get_bridge_port_groups(n.id);
+        if groups.is_empty() {
+            let mgr = self.rust().plugin_manager.as_ref();
+            json_nodes.push(node_to_json(n, mgr));
+        } else {
+            for (group, device_name) in &groups {
+                let val = self
+                    .as_mut()
+                    .graph_json_bridge_group_node(graph, n, group, device_name);
+                json_nodes.push(val);
+            }
+        }
+    }
+
+    fn graph_json_bridge_group_node(
+        mut self: Pin<&mut Self>,
+        graph: &GraphState,
+        n: &Node,
+        group: &str,
+        device_name: &str,
+    ) -> serde_json::Value {
+        let media_str = media_type_str(n.media_type);
+        let vid = self
+            .as_mut()
+            .rust_mut()
+            .bridge_split
+            .get_or_create_virtual_id(n.id, group);
+
+        let group_ports = graph.get_ports_for_bridge_group(n.id, group);
+        for port in &group_ports {
+            self.as_mut()
+                .rust_mut()
+                .bridge_split
+                .register_port(port.id, vid);
+        }
+
+        let type_str = bridge_group_type_str(&group_ports);
+
+        serde_json::json!({
+            "id": vid,
+            "name": device_name,
+            "type": type_str,
+            "mediaType": media_str,
+            "isVirtual": n.is_virtual,
+            "isJack": n.is_jack,
+            "layoutKey": format!("MidiBridge:{}", device_name),
+            "ready": true,
+        })
+    }
+
+    fn graph_json_plain_node(&self, n: &Node) -> serde_json::Value {
+        let mgr = self.rust().plugin_manager.as_ref();
+        let mut val = node_to_json(n, mgr);
+        if val.get("hwVolume").is_some()
+            && let Some(key) = val["layoutKey"].as_str()
+            && self.rust().prefs.hidden_hw_volume.iter().any(|k| k == key)
+            && let Some(obj) = val.as_object_mut()
+        {
+            obj.remove("hwVolume");
+            obj.remove("hwDb");
+            obj.remove("hwMuted");
+            obj.insert("hwHidden".into(), serde_json::json!(true));
+        }
+        if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
+            val["outNodeId"] = serde_json::json!(out_id);
+        }
+        self.decorate_volume(n, &mut val);
+        val
     }
 
     pub fn get_links_json(self: Pin<&mut Self>) -> QString {
@@ -153,73 +160,101 @@ impl qobject::AppController {
     pub fn get_ports_json(self: Pin<&mut Self>, node_id: u32) -> QString {
         log::debug!("get_ports_json: node_id={}", node_id);
         if let Some(ref graph) = self.rust().graph {
-            let ports = if let Some(vn) = self.rust().subgraphs.vm.nodes.get(&node_id) {
-                vn.ports.clone()
-            } else if let Some((real_node_id, group)) = self
-                .rust()
-                .bridge_split
-                .resolve_virtual_node(node_id)
-                .cloned()
-            {
-                graph.get_ports_for_bridge_group(real_node_id, &group)
-            } else {
-                graph.get_ports_for_node(node_id)
-            };
+            let ports = self.graph_json_ports_of(graph, node_id);
 
             let json_ports: Vec<serde_json::Value> = ports
                 .iter()
-                .map(|p| {
-                    let media_str = match p.media_type {
-                        Some(crate::pipewire::MediaType::Audio) => "Audio",
-                        Some(crate::pipewire::MediaType::Video) => "Video",
-                        Some(crate::pipewire::MediaType::Midi) => "Midi",
-                        None => "Unknown",
-                    };
-                    let display_name = if self.rust().subgraphs.vm.nodes.contains_key(&node_id) {
-                        p.display_name().to_string()
-                    } else {
-                        port_ui_name(p, self.rust().bridge_split.is_virtual_id(node_id))
-                    };
-                    let display_name = self
-                        .rust()
-                        .plugin_manager
-                        .as_ref()
-                        .and_then(|m| {
-                            m.active_instances()
-                                .values()
-                                .find(|i| i.pw_node_id == Some(p.node_id))
-                        })
-                        .and_then(|i| {
-                            crate::lv2::atom_state::port_label(&i.plugin_uri, &i.lv2_state, &p.name)
-                        })
-                        .unwrap_or(display_name);
-                    let sort_name = display_name.clone();
-                    let display_name = self
-                        .rust()
-                        .plugin_manager
-                        .as_ref()
-                        .and_then(|m| {
-                            m.active_instances()
-                                .values()
-                                .find(|i| i.pw_node_id == Some(p.node_id))
-                        })
-                        .and_then(|i| i.port_names.get(&p.name).cloned())
-                        .unwrap_or(display_name);
-                    serde_json::json!({
-                        "id": p.id,
-                        "name": display_name,
-                        "sortName": sort_name,
-                        "direction": format!("{:?}", p.direction),
-                        "nodeId": node_id,
-                        "mediaType": media_str,
-                    })
-                })
+                .map(|p| self.graph_json_port(node_id, p))
                 .collect();
             let json = serde_json::to_string(&json_ports).unwrap_or_default();
             QString::from(&json)
         } else {
             QString::from("[]")
         }
+    }
+
+    fn graph_json_ports_of(&self, graph: &GraphState, node_id: u32) -> Vec<Port> {
+        if let Some(vn) = self.rust().subgraphs.vm.nodes.get(&node_id) {
+            vn.ports.clone()
+        } else if let Some((real_node_id, group)) = self
+            .rust()
+            .bridge_split
+            .resolve_virtual_node(node_id)
+            .cloned()
+        {
+            graph.get_ports_for_bridge_group(real_node_id, &group)
+        } else {
+            graph.get_ports_for_node(node_id)
+        }
+    }
+
+    fn graph_json_port(&self, node_id: u32, p: &Port) -> serde_json::Value {
+        let media_str = media_type_str(p.media_type);
+        let display_name = if self.rust().subgraphs.vm.nodes.contains_key(&node_id) {
+            p.display_name().to_string()
+        } else {
+            port_ui_name(p, self.rust().bridge_split.is_virtual_id(node_id))
+        };
+        let display_name = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|m| {
+                m.active_instances()
+                    .values()
+                    .find(|i| i.pw_node_id == Some(p.node_id))
+            })
+            .and_then(|i| {
+                crate::lv2::atom_state::port_label(&i.plugin_uri, &i.lv2_state, &p.name)
+            })
+            .unwrap_or(display_name);
+        let sort_name = display_name.clone();
+        let display_name = self
+            .rust()
+            .plugin_manager
+            .as_ref()
+            .and_then(|m| {
+                m.active_instances()
+                    .values()
+                    .find(|i| i.pw_node_id == Some(p.node_id))
+            })
+            .and_then(|i| i.port_names.get(&p.name).cloned())
+            .unwrap_or(display_name);
+        serde_json::json!({
+            "id": p.id,
+            "name": display_name,
+            "sortName": sort_name,
+            "direction": format!("{:?}", p.direction),
+            "nodeId": node_id,
+            "mediaType": media_str,
+        })
+    }
+}
+
+fn media_type_str(media_type: Option<crate::pipewire::MediaType>) -> &'static str {
+    match media_type {
+        Some(crate::pipewire::MediaType::Audio) => "Audio",
+        Some(crate::pipewire::MediaType::Video) => "Video",
+        Some(crate::pipewire::MediaType::Midi) => "Midi",
+        None => "Unknown",
+    }
+}
+
+fn bridge_group_type_str(group_ports: &[Port]) -> &'static str {
+    let has_inputs = group_ports
+        .iter()
+        .any(|p| p.direction == PortDirection::Input);
+    let has_outputs = group_ports
+        .iter()
+        .any(|p| p.direction == PortDirection::Output);
+    if has_inputs && has_outputs {
+        "Duplex"
+    } else if has_outputs {
+        "Source"
+    } else if has_inputs {
+        "Sink"
+    } else {
+        "Duplex"
     }
 }
 
@@ -263,21 +298,8 @@ pub(super) fn node_to_json(
     n: &Node,
     plugin_manager: Option<&crate::plugin::manager::PluginManager>,
 ) -> serde_json::Value {
-    let type_str = match n.node_type {
-        Some(NodeType::Sink) => "Sink",
-        Some(NodeType::Source) => "Source",
-        Some(NodeType::StreamOutput) => "StreamOutput",
-        Some(NodeType::StreamInput) => "StreamInput",
-        Some(NodeType::Duplex) => "Duplex",
-        Some(NodeType::Plugin) => "Plugin",
-        None => "Unknown",
-    };
-    let media_str = match n.media_type {
-        Some(crate::pipewire::MediaType::Audio) => "Audio",
-        Some(crate::pipewire::MediaType::Video) => "Video",
-        Some(crate::pipewire::MediaType::Midi) => "Midi",
-        None => "Unknown",
-    };
+    let type_str = node_type_str(n);
+    let media_str = media_type_str(n.media_type);
 
     let mut val = serde_json::json!({
         "id": n.id,
@@ -317,6 +339,16 @@ pub(super) fn node_to_json(
         val["mediaName"] = serde_json::json!(n.media_name);
     }
 
+    add_plugin_fields(&mut val, n, plugin_manager);
+
+    val
+}
+
+fn add_plugin_fields(
+    val: &mut serde_json::Value,
+    n: &Node,
+    plugin_manager: Option<&crate::plugin::manager::PluginManager>,
+) {
     if n.node_type == Some(NodeType::Plugin)
         && let Some(mgr) = plugin_manager
         && let Some(instance) = mgr
@@ -339,8 +371,6 @@ pub(super) fn node_to_json(
         val["pluginBypassed"] = serde_json::json!(instance.bypassed);
         val["pluginEnabled"] = serde_json::json!(instance.enabled);
     }
-
-    val
 }
 
 pub(super) fn layout_key(

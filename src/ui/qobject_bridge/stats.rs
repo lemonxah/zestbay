@@ -30,6 +30,8 @@ impl qobject::AppController {
                     "calls": snap.calls,
                     "workerPercent": (snap.worker_percent * 100.0).round() / 100.0,
                     "workerAvgUs": snap.worker_avg_ns / 1000,
+                    "peakPercent": (snap.peak_percent * 100.0).round() / 100.0,
+                    "overruns": snap.over_budget_total,
                 })
             })
             .collect();

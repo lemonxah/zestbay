@@ -49,5 +49,24 @@ clap_complete = "4.6.12"
 [workspace]
 members = [".", "crates/ui-bridge", "crates/zestbay-core", "crates/zestbay-ctl"]
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+not_unsafe_ptr_arg_deref = "deny"
+cast_ptr_alignment = "deny"
+transmute_ptr_to_ptr = "deny"
+mut_from_ref = "deny"
+mut_mut = "deny"
+rc_mutex = "deny"
+debug_assert_with_mut_call = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lints]
+workspace = true
+
 [build-dependencies]
 cxx-qt-build = { version = "0.8", features = ["link_qt_object_files"] }

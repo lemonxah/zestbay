@@ -1,12 +1,55 @@
 use super::*;
 
+mod saved_plugin;
+
 impl qobject::AppController {
     pub fn init(mut self: Pin<&mut Self>) {
         log::info!("AppController::init — starting PipeWire");
 
+        self.as_mut().startup_apply_preferences();
+        self.as_mut().restart_osc();
+        self.as_mut().start_control();
+        self.as_mut().restart_shortcuts();
+
+        let graph = GraphState::new();
+
+        let plugin_manager = PluginManager::new();
+        self.as_mut().startup_begin_plugin_scan();
+
+        let (event_rx, cmd_tx) = crate::pipewire::start(
+            graph.clone(),
+            self.rust().prefs.pw_tick_interval_ms,
+            self.rust().prefs.pw_operation_cooldown_ms,
+        );
+
+        let patchbay = self.as_mut().startup_new_patchbay(&graph);
+
+        self.as_mut().rust_mut().graph = Some(graph);
+        self.as_mut().rust_mut().event_rx = Some(event_rx);
+        self.as_mut().rust_mut().cmd_tx = Some(cmd_tx);
+        self.as_mut().rust_mut().patchbay = Some(patchbay);
+        self.as_mut().rust_mut().plugin_manager = Some(plugin_manager);
+        if crate::cli::options().no_rules {
+            self.as_mut().toggle_patchbay(false);
+        }
+
+        self.as_mut().begin_session_restore();
+
+        self.as_mut().startup_show_tray();
+
+        self.as_mut().finish_plugin_startup();
+
+        log::info!("AppController initialized successfully");
+    }
+
+    fn startup_apply_preferences(mut self: Pin<&mut Self>) {
         let prefs = self.rust().prefs.clone();
         crate::plugin::PASSIVE_EFFECTS
             .store(prefs.passive_plugins, std::sync::atomic::Ordering::Relaxed);
+        crate::plugin::HOLD_AFTER_CRASH.store(
+            prefs.plugin_recovery == "bypass",
+            std::sync::atomic::Ordering::Relaxed,
+        );
         crate::pipewire::HIDE_UNNAMED_NODES.store(
             prefs.hide_unnamed_nodes,
             std::sync::atomic::Ordering::Relaxed,
@@ -27,13 +70,9 @@ impl qobject::AppController {
         crate::tray::set_reverse_scroll(prefs.tray_scroll_reverse);
         crate::osd::set_enabled(prefs.volume_osd);
         self.as_mut().rust_mut().prefs = prefs;
-        self.as_mut().restart_osc();
-        self.as_mut().start_control();
-        self.as_mut().restart_shortcuts();
+    }
 
-        let graph = GraphState::new();
-
-        let plugin_manager = PluginManager::new();
+    fn startup_begin_plugin_scan(mut self: Pin<&mut Self>) {
         self.as_mut().set_plugins_scanning(true);
         match crate::plugin::scan::start() {
             Ok(rx) => self.as_mut().rust_mut().plugin_scan_rx = Some(rx),
@@ -45,13 +84,12 @@ impl qobject::AppController {
                 ));
             }
         }
+    }
 
-        let (event_rx, cmd_tx) = crate::pipewire::start(
-            graph.clone(),
-            self.rust().prefs.pw_tick_interval_ms,
-            self.rust().prefs.pw_operation_cooldown_ms,
-        );
-
+    fn startup_new_patchbay(
+        mut self: Pin<&mut Self>,
+        graph: &Arc<GraphState>,
+    ) -> PatchbayManager {
         let mut patchbay = PatchbayManager::new(graph.clone());
         patchbay.exclusive = self.rust().prefs.patchbay_exclusive;
         let exclusive = patchbay.exclusive;
@@ -59,18 +97,10 @@ impl qobject::AppController {
         patchbay.hide_unnamed = self.rust().prefs.hide_unnamed_nodes;
         let hide_unnamed = patchbay.hide_unnamed;
         self.as_mut().set_patchbay_hide_unnamed(hide_unnamed);
+        patchbay
+    }
 
-        self.as_mut().rust_mut().graph = Some(graph);
-        self.as_mut().rust_mut().event_rx = Some(event_rx);
-        self.as_mut().rust_mut().cmd_tx = Some(cmd_tx);
-        self.as_mut().rust_mut().patchbay = Some(patchbay);
-        self.as_mut().rust_mut().plugin_manager = Some(plugin_manager);
-        if crate::cli::options().no_rules {
-            self.as_mut().toggle_patchbay(false);
-        }
-
-        self.as_mut().begin_session_restore();
-
+    fn startup_show_tray(mut self: Pin<&mut Self>) {
         if crate::cli::options().no_tray {
             log::info!("--no-tray: not showing a tray icon");
         } else {
@@ -83,23 +113,11 @@ impl qobject::AppController {
             self.as_mut().rust_mut().tray_state = Some(tray_state);
             self.as_mut().sync_tray_flags();
         }
-
-        self.as_mut().finish_plugin_startup();
-
-        log::info!("AppController initialized successfully");
     }
 
     pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) {
         self.as_mut().load_volumes();
-        let saved_links = load_saved_links();
-        if !saved_links.is_empty() {
-            log::info!(
-                "Loaded {} saved plugin/MIDI links for restoration",
-                saved_links.len()
-            );
-            self.as_mut().rust_mut().pending_links =
-                saved_links.into_iter().map(PendingLink::new).collect();
-        }
+        self.as_mut().startup_queue_saved_links();
 
         let saved = match load_saved_plugins() {
             Ok(saved) => saved,
@@ -145,145 +163,41 @@ impl qobject::AppController {
         }
 
         if !skip_restore {
-            let saved_midi = load_midi_mappings();
-            if !saved_midi.is_empty() {
-                let resolved =
-                    resolve_saved_midi_mappings(saved_midi, &stable_to_instance, &restore_order);
-                log::info!("Restoring {} saved MIDI mappings", resolved.len());
-                if let Some(ref tx) = self.rust().cmd_tx {
-                    for mapping in &resolved {
-                        let _ = tx.send(PwCommand::AddMidiMapping(mapping.clone()));
-                    }
-                }
-                self.as_mut().rust_mut().midi_mappings = resolved;
-            }
+            self.as_mut()
+                .startup_restore_midi_mappings(&stable_to_instance, &restore_order);
         }
         self.as_mut().load_subgraphs();
     }
 
-    pub(super) fn spawn_saved_plugin(mut self: Pin<&mut Self>, sp: SavedPlugin) -> (u64, String) {
-        let instance_id = self.rust().next_instance_id;
-        self.as_mut().rust_mut().next_instance_id += 1;
-
-        let restored_params: Vec<crate::lv2::Lv2ParameterValue> =
-            if let Some(ref mgr) = self.rust().plugin_manager {
-                if let Some(plugin_info) = mgr.find_plugin(&sp.uri) {
-                    plugin_info
-                        .ports
-                        .iter()
-                        .filter(|port| port.port_type == crate::lv2::Lv2PortType::ControlInput)
-                        .map(|port| {
-                            let saved_value = sp.parameters.iter().find(|s| {
-                                s.port_index == port.index
-                                    || (!s.symbol.is_empty() && s.symbol == port.symbol)
-                            });
-                            crate::lv2::Lv2ParameterValue {
-                                port_index: port.index,
-                                symbol: port.symbol.clone(),
-                                name: port.name.clone(),
-                                value: saved_value.map(|s| s.value).unwrap_or(port.default_value),
-                                min: port.min_value,
-                                max: port.max_value,
-                                default: port.default_value,
-                                is_toggle: port.is_toggle,
-                            }
-                        })
-                        .collect()
-                } else {
-                    sp.parameters
-                        .iter()
-                        .map(|p| crate::lv2::Lv2ParameterValue {
-                            port_index: p.port_index,
-                            symbol: p.symbol.clone(),
-                            name: String::new(),
-                            value: p.value,
-                            min: 0.0,
-                            max: 1.0,
-                            default: 0.0,
-                            is_toggle: false,
-                        })
-                        .collect()
-                }
-            } else {
-                Vec::new()
-            };
-
-        let sid = if sp.stable_id.is_empty() {
-            uuid::Uuid::new_v4().to_string()
-        } else {
-            sp.stable_id.clone()
-        };
-
-        let plugin_format = match sp.format.as_str() {
-            "CLAP" => crate::plugin::PluginFormat::Clap,
-            "VST2" => crate::plugin::PluginFormat::Vst2,
-            "VST3" => crate::plugin::PluginFormat::Vst3,
-            "LADSPA" => crate::plugin::PluginFormat::Ladspa,
-            _ => crate::plugin::PluginFormat::Lv2,
-        };
-
-        let plugin_state = sp.decode_plugin_state();
-        let scan_info = sp.usable_scan_info().or_else(|| {
-            self.rust()
-                .plugin_manager
-                .as_ref()
-                .and_then(|mgr| mgr.find_plugin_with_format(&sp.uri, plugin_format))
-                .filter(|info| info.format != crate::plugin::PluginFormat::Lv2)
-                .cloned()
-        });
-
-        if let Some(ref mut mgr) = self.as_mut().rust_mut().plugin_manager {
-            let info = crate::lv2::Lv2InstanceInfo {
-                id: instance_id,
-                stable_id: sid.clone(),
-                plugin_uri: sp.uri.clone(),
-                format: plugin_format,
-                scan_info: scan_info.clone(),
-                display_name: sp.display_name.clone(),
-                pw_node_id: None,
-                parameters: restored_params,
-                active: true,
-                bypassed: sp.bypassed,
-                enabled: sp.enabled,
-                lv2_state: sp.lv2_state.clone(),
-                plugin_state: plugin_state.clone(),
-                port_names: sp.port_names.clone(),
-                run_state: if sp.kept_off {
-                    crate::plugin::PluginRunState::KeptOff
-                } else {
-                    crate::plugin::PluginRunState::Running
-                },
-            };
-            mgr.register_instance(info);
-        }
-
-        if sp.kept_off {
+    fn startup_queue_saved_links(mut self: Pin<&mut Self>) {
+        let saved_links = load_saved_links();
+        if !saved_links.is_empty() {
             log::info!(
-                "Not loading plugin {} ({}): it is kept off",
-                sp.display_name,
-                sp.uri
+                "Loaded {} saved plugin/MIDI links for restoration",
+                saved_links.len()
             );
-            return (instance_id, sid);
+            self.as_mut().rust_mut().pending_links =
+                saved_links.into_iter().map(PendingLink::new).collect();
         }
+    }
 
-        log::info!(
-            "Restoring plugin: {} ({}) [{}]",
-            sp.display_name,
-            sp.uri,
-            sp.format
-        );
-        self.as_mut().send_or_defer_plugin(PwCommand::AddPlugin {
-            plugin_uri: sp.uri,
-            instance_id,
-            display_name: sp.display_name,
-            format: sp.format,
-            scan_info,
-            lv2_state: sp.lv2_state,
-            plugin_state,
-            stable_id: sid.clone(),
-            enabled: sp.enabled,
-        });
-        (instance_id, sid)
+    fn startup_restore_midi_mappings(
+        mut self: Pin<&mut Self>,
+        stable_to_instance: &HashMap<String, u64>,
+        restore_order: &[u64],
+    ) {
+        let saved_midi = load_midi_mappings();
+        if !saved_midi.is_empty() {
+            let resolved =
+                resolve_saved_midi_mappings(saved_midi, stable_to_instance, restore_order);
+            log::info!("Restoring {} saved MIDI mappings", resolved.len());
+            if let Some(ref tx) = self.rust().cmd_tx {
+                for mapping in &resolved {
+                    let _ = tx.send(PwCommand::AddMidiMapping(mapping.clone()));
+                }
+            }
+            self.as_mut().rust_mut().midi_mappings = resolved;
+        }
     }
 
     pub(super) fn send_or_defer_plugin(mut self: Pin<&mut Self>, command: PwCommand) {

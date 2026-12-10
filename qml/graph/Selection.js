@@ -116,8 +116,19 @@ function deletePlanLines(graph) {
     var lines = [];
     if (plan.plugins.length > 0)
         lines.push("Remove " + graph.counted(plan.plugins.length, "plugin", "plugins"));
-    if (plan.subgraphs.length > 0)
-        lines.push("Delete " + graph.counted(plan.subgraphs.length, "subgraph", "subgraphs") + " and the plugins inside");
+    if (plan.subgraphs.length > 0) {
+        var insidePlugins = 0, insideSubgraphs = 0;
+        for (var gi = 0; gi < plan.subgraphs.length; gi++) {
+            insidePlugins += plan.subgraphs[gi].memberCount || 0;
+            insideSubgraphs += plan.subgraphs[gi].nestedCount || 0;
+        }
+        var inside = [];
+        if (insidePlugins > 0)
+            inside.push(graph.counted(insidePlugins, "plugin", "plugins"));
+        if (insideSubgraphs > 0)
+            inside.push(graph.counted(insideSubgraphs, "nested subgraph", "nested subgraphs"));
+        lines.push("Delete " + graph.counted(plan.subgraphs.length, "subgraph", "subgraphs") + (inside.length > 0 ? " and everything inside (" + inside.join(", ") + ")" : ""));
+    }
     if (plan.vdevs.length > 0)
         lines.push("Remove " + graph.counted(plan.vdevs.length, "virtual device", "virtual devices"));
     if (plan.hide.length > 0)

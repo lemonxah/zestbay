@@ -27,6 +27,7 @@ function reloadSessionData(graph) {
     graph.defaultNodeKey = "";
     graph.currentSubgraph = "";
     graph.currentSubgraphName = "";
+    graph.subgraphPath = [];
     graph.mainViewport = null;
     graph.zoom = 1.0;
     graph.panX = 0;
@@ -119,17 +120,60 @@ function refreshData(graph) {
 }
 
 function refreshDataNow(graph) {
+    syncSubgraphView(graph);
+    loadViewportOnce(graph);
+    loadLayoutOnce(graph);
+    loadHiddenOnce(graph);
+    loadPinnedOnce(graph);
+    loadNodeStylesOnce(graph);
+
+    loadGraphData(graph);
+    var newPorts = loadPorts(graph);
+    markConnectedPorts(graph);
+    rebuildNodeLayouts(graph, newPorts);
+    graph.updateSnapStates();
+    graph.uniqueKeyById = graph.buildUniqueLayoutKeys();
+    graph.calculateNodeWidths();
+    graph.widthsDirty = true;
+
+    indexPortMediaTypes(graph, newPorts);
+    graph.dragSourcePortId = -1;
+
+    forgetGoneNodes(graph);
+    var liveNodeById = liveNodesById(graph);
+    pruneSelection(graph, liveNodeById);
+    pruneLocalPluginState(graph, liveNodeById);
+
+    var appeared = placeAppearedNodes(graph);
+    retryAwaitingPlacement(graph);
+    settleAutoPlaced(graph);
+
+    graph.noteAppeared(appeared);
+    graph.processPendingMeterAttach();
+
+    fitViewIfNeeded(graph);
+
+    graph.elements.canvas.requestPaint();
+    graph.elements.repaintTimer.restart();
+}
+
+function syncSubgraphView(graph) {
     var sgView = graph.controller.get_subgraph_view ? graph.controller.get_subgraph_view() : "";
     if (sgView !== graph.currentSubgraph) {
-        if (sgView === "" && graph.mainViewport) {
-            graph.zoom = graph.mainViewport.zoom;
-            graph.panX = graph.mainViewport.panX;
-            graph.panY = graph.mainViewport.panY;
+        var sgInfo = sgView !== "" ? graph.subgraphInfo(sgView) : null;
+        var sgViewport = sgView === "" ? graph.mainViewport : (sgInfo ? sgInfo.view : null);
+        if (sgViewport && sgViewport.zoom) {
+            graph.zoom = sgViewport.zoom;
+            graph.panX = sgViewport.panX;
+            graph.panY = sgViewport.panY;
         }
         graph.currentSubgraph = sgView;
-        var sgInfo = sgView !== "" ? graph.subgraphInfo(sgView) : null;
         graph.currentSubgraphName = sgInfo ? sgInfo.name : "";
+        graph.subgraphPath = graph.subgraphPathTo(sgView);
     }
+}
+
+function loadViewportOnce(graph) {
     if (!graph.viewportLoaded) {
         try {
             var vp = JSON.parse(graph.controller.get_viewport_json());
@@ -142,7 +186,9 @@ function refreshDataNow(graph) {
         } catch (e) {}
         graph.viewportLoaded = true;
     }
+}
 
+function loadLayoutOnce(graph) {
     if (!graph.layoutLoaded) {
         try {
             graph.savedLayout = JSON.parse(graph.controller.get_layout_json());
@@ -156,6 +202,9 @@ function refreshDataNow(graph) {
                 graph.defaultNodeKey = defNode;
         } catch (e) {}
     }
+}
+
+function loadHiddenOnce(graph) {
     if (!graph.hiddenLoaded) {
         try {
             var hiddenArr = JSON.parse(graph.controller.get_hidden_json());
@@ -177,6 +226,9 @@ function refreshDataNow(graph) {
             graph.hiddenNodes[dockedKey] = true;
         graph.hiddenLoaded = true;
     }
+}
+
+function loadPinnedOnce(graph) {
     if (!graph.pinnedLoaded) {
         try {
             var pinnedArr = JSON.parse(graph.controller.get_pinned_json());
@@ -190,6 +242,9 @@ function refreshDataNow(graph) {
         }
         graph.pinnedLoaded = true;
     }
+}
+
+function loadNodeStylesOnce(graph) {
     if (!graph.nodeStylesLoaded) {
         try {
             var st = JSON.parse(graph.controller.get_node_styles_json());
@@ -199,7 +254,9 @@ function refreshDataNow(graph) {
         }
         graph.nodeStylesLoaded = true;
     }
+}
 
+function loadGraphData(graph) {
     graph.refreshAudioDevices();
     try {
         var nodesJson = graph.controller.get_nodes_json();
@@ -218,7 +275,9 @@ function refreshDataNow(graph) {
         graph.blockedPairs = [];
     }
     graph.pruneSelectedBlocks();
+}
 
+function loadPorts(graph) {
     var newPorts = {};
     for (var i = 0; i < graph.nodes.length; i++) {
         try {
@@ -232,14 +291,19 @@ function refreshDataNow(graph) {
         graph.insertPreview = null;
         graph.updateInsertPreview(graph.dragNodeId);
     }
+    return newPorts;
+}
 
+function markConnectedPorts(graph) {
     var newConnected = {};
     for (var ci = 0; ci < graph.links.length; ci++) {
         newConnected[graph.links[ci].outputPortId] = true;
         newConnected[graph.links[ci].inputPortId] = true;
     }
     graph.connectedPorts = newConnected;
+}
 
+function rebuildNodeLayouts(graph, newPorts) {
     var newSorted = {};
     var newHeights = {};
     var newLayouts = {};
@@ -266,11 +330,9 @@ function refreshDataNow(graph) {
     graph.sortedPortsByNode = newSorted;
     graph.nodeLayouts = newLayouts;
     graph.nodeHeights = newHeights;
-    graph.updateSnapStates();
-    graph.uniqueKeyById = graph.buildUniqueLayoutKeys();
-    graph.calculateNodeWidths();
-    graph.widthsDirty = true;
+}
 
+function indexPortMediaTypes(graph, newPorts) {
     var newPortMedia = {};
     for (var nid in newPorts) {
         var pp = newPorts[nid];
@@ -279,8 +341,9 @@ function refreshDataNow(graph) {
         }
     }
     graph.portMediaTypes = newPortMedia;
-    graph.dragSourcePortId = -1;
+}
 
+function forgetGoneNodes(graph) {
     var liveIds = {};
     for (var lv = 0; lv < graph.nodes.length; lv++)
         liveIds[graph.nodes[lv].id] = true;
@@ -308,10 +371,16 @@ function refreshDataNow(graph) {
         if (!liveIds[staleT])
             delete graph.appearedAt[staleT];
     }
+}
 
+function liveNodesById(graph) {
     var liveNodeById = {};
     for (var ln = 0; ln < graph.nodes.length; ln++)
         liveNodeById[graph.nodes[ln].id] = graph.nodes[ln];
+    return liveNodeById;
+}
+
+function pruneSelection(graph, liveNodeById) {
     var keptNodes = {};
     var nodesPruned = false;
     for (var selN in graph.selectedNodes) {
@@ -339,7 +408,9 @@ function refreshDataNow(graph) {
     }
     if (linksPruned)
         graph.selectedLinks = keptLinks;
+}
 
+function pruneLocalPluginState(graph, liveNodeById) {
     var bypassPruned = false;
     for (var bpId in graph.localBypassState) {
         var bpNode = liveNodeById[bpId];
@@ -360,7 +431,9 @@ function refreshDataNow(graph) {
     }
     if (enabledPruned)
         graph.localEnabledState = graph.localEnabledState;
+}
 
+function placeAppearedNodes(graph) {
     graph.refreshSeq++;
     var nowMs = Date.now();
     var appeared = [];
@@ -369,22 +442,7 @@ function refreshDataNow(graph) {
         var key = graph.uniqueKeyById[n.id] || "";
         var baseKey = n.layoutKey || "";
         if (n.id in graph.nodePositions) {
-            var placedKey = graph.placedKeyById[n.id];
-            if (placedKey !== undefined && placedKey !== key) {
-                if (graph.placedBaseById[n.id] !== baseKey && key && graph.savedLayout[key]) {
-                    var resaved = graph.savedLayout[key];
-                    graph.nodePositions[n.id] = {
-                        x: resaved[0],
-                        y: resaved[1]
-                    };
-                    delete graph.autoPlaced[n.id];
-                    delete graph.awaitingLinkPlacement[n.id];
-                } else {
-                    graph.persistLayout();
-                }
-                graph.placedKeyById[n.id] = key;
-                graph.placedBaseById[n.id] = baseKey;
-            }
+            rekeyPlacedNode(graph, n, key, baseKey);
             continue;
         }
         graph.placedKeyById[n.id] = key;
@@ -395,44 +453,7 @@ function refreshDataNow(graph) {
         };
         appeared.push(n.id);
 
-        if (key && graph.savedLayout[key]) {
-            var saved = graph.savedLayout[key];
-            var restored = {
-                x: saved[0],
-                y: saved[1]
-            };
-            graph.nodePositions[n.id] = restored;
-            if (!graph.nodeIsPinned(n) && !(n.layoutKey && graph.hiddenNodes[n.layoutKey]) && graph.spotIsTaken(n, restored.x, restored.y)) {
-                graph.nodePositions[n.id] = graph.findFreeSpot(n, restored.x, restored.y, 0, false);
-                graph.persistLayout();
-            }
-        } else if (n.type === "Plugin" && graph.pendingPluginPosition && (graph.pendingPluginName === "" || n.name === graph.pendingPluginName)) {
-            var anchor = graph.pendingPluginPosition;
-            graph.pendingPluginPosition = null;
-            graph.pendingPluginName = "";
-            graph.nodePositions[n.id] = {
-                x: anchor.x,
-                y: anchor.y
-            };
-            var spot = graph.findFreeSpot(n, anchor.x, anchor.y, 0, true);
-            if (spot) {
-                graph.nodePositions[n.id] = spot;
-                graph.persistLayout();
-            } else {
-                graph.startPlacing(n.id);
-            }
-        } else {
-            graph.autoPlaced[n.id] = true;
-            if (!graph.placeNearPeer(n)) {
-                var pa = graph.provisionalAnchor(n);
-                graph.nodePositions[n.id] = graph.findFreeSpot(n, pa.x, pa.y, pa.dir, false);
-                graph.persistLayout();
-                if (!graph.nodeIsPinned(n)) {
-                    graph.awaitingLinkPlacement[n.id] = true;
-                    graph.awaitingLinkPlacement = graph.awaitingLinkPlacement;
-                }
-            }
-        }
+        placeNewNode(graph, n, key);
 
         if (n.type === "Plugin" && n.layoutKey && !graph.pinnedNodes[n.layoutKey]) {
             graph.pinnedNodes[n.layoutKey] = true;
@@ -440,7 +461,70 @@ function refreshDataNow(graph) {
             graph.persistPinned();
         }
     }
+    return appeared;
+}
 
+function rekeyPlacedNode(graph, n, key, baseKey) {
+    var placedKey = graph.placedKeyById[n.id];
+    if (placedKey !== undefined && placedKey !== key) {
+        if (graph.placedBaseById[n.id] !== baseKey && key && graph.savedLayout[key]) {
+            var resaved = graph.savedLayout[key];
+            graph.nodePositions[n.id] = {
+                x: resaved[0],
+                y: resaved[1]
+            };
+            delete graph.autoPlaced[n.id];
+            delete graph.awaitingLinkPlacement[n.id];
+        } else {
+            graph.persistLayout();
+        }
+        graph.placedKeyById[n.id] = key;
+        graph.placedBaseById[n.id] = baseKey;
+    }
+}
+
+function placeNewNode(graph, n, key) {
+    if (key && graph.savedLayout[key]) {
+        var saved = graph.savedLayout[key];
+        var restored = {
+            x: saved[0],
+            y: saved[1]
+        };
+        graph.nodePositions[n.id] = restored;
+        if (!graph.nodeIsPinned(n) && !(n.layoutKey && graph.hiddenNodes[n.layoutKey]) && graph.spotIsTaken(n, restored.x, restored.y)) {
+            graph.nodePositions[n.id] = graph.findFreeSpot(n, restored.x, restored.y, 0, false);
+            graph.persistLayout();
+        }
+    } else if (n.type === "Plugin" && graph.pendingPluginPosition && (graph.pendingPluginName === "" || n.name === graph.pendingPluginName)) {
+        var anchor = graph.pendingPluginPosition;
+        graph.pendingPluginPosition = null;
+        graph.pendingPluginName = "";
+        graph.nodePositions[n.id] = {
+            x: anchor.x,
+            y: anchor.y
+        };
+        var spot = graph.findFreeSpot(n, anchor.x, anchor.y, 0, true);
+        if (spot) {
+            graph.nodePositions[n.id] = spot;
+            graph.persistLayout();
+        } else {
+            graph.startPlacing(n.id);
+        }
+    } else {
+        graph.autoPlaced[n.id] = true;
+        if (!graph.placeNearPeer(n)) {
+            var pa = graph.provisionalAnchor(n);
+            graph.nodePositions[n.id] = graph.findFreeSpot(n, pa.x, pa.y, pa.dir, false);
+            graph.persistLayout();
+            if (!graph.nodeIsPinned(n)) {
+                graph.awaitingLinkPlacement[n.id] = true;
+                graph.awaitingLinkPlacement = graph.awaitingLinkPlacement;
+            }
+        }
+    }
+}
+
+function retryAwaitingPlacement(graph) {
     var stillAwaiting = {};
     for (var aid in graph.awaitingLinkPlacement) {
         var anode = graph.findNodeData(parseInt(aid));
@@ -454,7 +538,9 @@ function refreshDataNow(graph) {
             stillAwaiting[aid] = true;
     }
     graph.awaitingLinkPlacement = stillAwaiting;
+}
 
+function settleAutoPlaced(graph) {
     for (var bid in graph.autoPlaced) {
         if (graph.awaitingLinkPlacement[bid])
             continue;
@@ -470,10 +556,9 @@ function refreshDataNow(graph) {
             graph.placeNearPeer(bnode);
         }
     }
+}
 
-    graph.noteAppeared(appeared);
-    graph.processPendingMeterAttach();
-
+function fitViewIfNeeded(graph) {
     if (!graph.initialViewChecked && graph.nodes.length > 0 && graph.width > 0 && graph.height > 0) {
         graph.initialViewChecked = true;
         var b = graph.contentBounds();
@@ -485,7 +570,4 @@ function refreshDataNow(graph) {
         graph.fitAfterRefresh = false;
         Qt.callLater(graph.fitToView);
     }
-
-    graph.elements.canvas.requestPaint();
-    graph.elements.repaintTimer.restart();
 }

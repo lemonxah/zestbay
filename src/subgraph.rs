@@ -35,6 +35,8 @@ pub struct SubgraphDef {
     pub as_source: bool,
     #[serde(default)]
     pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
     #[serde(default)]
     pub view: serde_json::Value,
 }
@@ -92,8 +94,55 @@ pub fn upgrade_subgraphs(list: &mut [SubgraphDef]) -> bool {
         d.name = name;
         names.push(d.name.clone());
     }
+    changed | fix_nesting(list)
+}
+
+pub fn fix_nesting(list: &mut [SubgraphDef]) -> bool {
+    let mut changed = false;
+    let ids: Vec<String> = list.iter().map(|d| d.id.clone()).collect();
+    for d in list.iter_mut() {
+        if d.parent.as_ref().is_some_and(|p| *p == d.id || !ids.contains(p)) {
+            d.parent = None;
+            changed = true;
+        }
+    }
+    for i in 0..list.len() {
+        let mut seen = vec![list[i].id.clone()];
+        let mut cur = list[i].parent.clone();
+        while let Some(p) = cur {
+            if seen.contains(&p) {
+                list[i].parent = None;
+                changed = true;
+                break;
+            }
+            cur = list.iter().find(|d| d.id == p).and_then(|d| d.parent.clone());
+            seen.push(p);
+        }
+    }
+    for d in list.iter_mut().filter(|d| d.parent.is_some()) {
+        if d.as_sink || d.as_source {
+            d.as_sink = false;
+            d.as_source = false;
+            changed = true;
+        }
+    }
     changed
 }
+
+pub fn descendants(defs: &[SubgraphDef], id: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut queue = vec![id.to_string()];
+    while let Some(cur) = queue.pop() {
+        for d in defs.iter().filter(|d| d.parent.as_deref() == Some(cur.as_str())) {
+            if d.id != id && !out.contains(&d.id) {
+                out.push(d.id.clone());
+                queue.push(d.id.clone());
+            }
+        }
+    }
+    out
+}
+
 
 pub fn channel_names(n: u32) -> Vec<String> {
     match n.min(MAX_CHANNELS) {
@@ -551,8 +600,63 @@ mod tests {
             as_sink: false,
             as_source: false,
             members: vec![],
+            parent: None,
             view: serde_json::Value::Null,
         }
+    }
+
+    fn nested(id: &str, parent: Option<&str>) -> SubgraphDef {
+        SubgraphDef { id: id.into(), name: id.into(), parent: parent.map(String::from), ..def(2, 2) }
+    }
+
+    #[test]
+    fn nesting_is_repaired_on_load() {
+        let mut list = vec![
+            nested("a", None),
+            nested("b", Some("a")),
+            nested("c", Some("gone")),
+            nested("d", Some("d")),
+            nested("e", Some("f")),
+            nested("f", Some("e")),
+        ];
+        list[1].as_sink = true;
+        assert!(fix_nesting(&mut list));
+        assert_eq!(list[1].parent.as_deref(), Some("a"));
+        assert!(!list[1].as_sink);
+        assert_eq!(list[2].parent, None);
+        assert_eq!(list[3].parent, None);
+        assert!(list[4].parent.is_none() || list[5].parent.is_none());
+        assert!(!fix_nesting(&mut list));
+        let mut plain = vec![nested("a", None), nested("b", Some("a"))];
+        assert!(!fix_nesting(&mut plain));
+    }
+
+    #[test]
+    fn descendants_follow_parents() {
+        let list = vec![
+            nested("a", None),
+            nested("b", Some("a")),
+            nested("c", Some("b")),
+            nested("d", Some("a")),
+            nested("e", None),
+        ];
+        let mut all = descendants(&list, "a");
+        all.sort();
+        assert_eq!(all, vec!["b", "c", "d"]);
+        assert_eq!(descendants(&list, "c"), Vec::<String>::new());
+        assert_eq!(descendants(&list, "nope"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn parent_is_saved_only_when_nested() {
+        let top = serde_json::to_string(&nested("a", None)).unwrap();
+        assert!(!top.contains("parent"));
+        let inner = serde_json::to_string(&nested("b", Some("a"))).unwrap();
+        assert!(inner.contains("\"parent\":\"a\""));
+        let back: SubgraphDef = serde_json::from_str(&inner).unwrap();
+        assert_eq!(back.parent.as_deref(), Some("a"));
+        let old: SubgraphDef = serde_json::from_str("{\"id\":\"x\",\"name\":\"Old\"}").unwrap();
+        assert_eq!(old.parent, None);
     }
 
     fn link(id: u32, on: &str, op: &str, inn: &str, ip: &str, om: bool, im: bool) -> PlanLink {

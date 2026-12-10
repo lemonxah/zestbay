@@ -167,12 +167,41 @@ Item {
                 id: crumbHome
                 kind: "subtle"
                 compact: true
-                text: "Graph"
+                text: "Main"
                 anchors.verticalCenter: parent.verticalCenter
-                onClicked: graph.exitSubgraph()
+                onClicked: graph.gotoSubgraph("")
                 ZbTooltip {
                     visible: crumbHome.hovered
-                    text: "Back to the main graph (Esc)"
+                    text: graph.subgraphPath.length > 1 ? "Back to the main graph" : "Back to the main graph (Esc)"
+                }
+            }
+            Repeater {
+                model: Math.max(0, graph.subgraphPath.length - 1)
+                delegate: Row {
+                    id: crumb
+                    required property int index
+                    readonly property var level: graph.subgraphPath[index] || ({})
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                    spacing: 4
+                    ZbIcon {
+                        name: "chevronRight"
+                        size: 10
+                        color: Theme.textMuted
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    ZbButton {
+                        id: crumbButton
+                        kind: "subtle"
+                        compact: true
+                        text: crumb.level.name || ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: graph.gotoSubgraph(crumb.level.id)
+                        ZbTooltip {
+                            visible: crumbButton.hovered
+                            text: "Back to \u201c" + (crumb.level.name || "") + "\u201d"
+                                  + (crumb.index === graph.subgraphPath.length - 2 ? " (Esc)" : "")
+                        }
+                    }
                 }
             }
             ZbIcon {

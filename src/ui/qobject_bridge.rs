@@ -463,6 +463,18 @@ pub mod qobject {
         fn set_tray_volume(self: Pin<&mut Self>, node_id: u32, on: bool);
 
         #[qinvokable]
+        fn tray_icon_options_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn set_tray_icon_style(self: Pin<&mut Self>, node_id: u32, style: QString);
+
+        #[qinvokable]
+        fn set_tray_icon_color(self: Pin<&mut Self>, node_id: u32, color: QString);
+
+        #[qinvokable]
+        fn set_tray_icon_letter(self: Pin<&mut Self>, node_id: u32, letter: QString);
+
+        #[qinvokable]
         fn set_master_volume(self: Pin<&mut Self>, node_id: u32, on: bool);
 
         #[qinvokable]
@@ -525,7 +537,7 @@ pub mod qobject {
             stable_id: QString,
             name: QString,
             reason: QString,
-            restarting: bool,
+            outcome: QString,
         );
 
         #[qsignal]
@@ -662,6 +674,7 @@ pub struct AppControllerRust {
     forgotten_link_nodes: std::collections::HashSet<String>,
     docked_meters: std::collections::HashMap<String, String>,
     reconnect_instances: std::collections::HashSet<u64>,
+    reconnect_deadline: Option<Instant>,
     links_retry_due: bool,
 
     links_dirty: bool,
@@ -701,6 +714,8 @@ pub struct AppControllerRust {
 
     volumes: crate::volume::VolumeConfig,
     volume_pending: HashMap<u32, (Option<f64>, Option<bool>, Instant)>,
+    hw_memory: crate::hw_memory::HwMemory,
+    hw_memory_dirty_since: Option<Instant>,
     shortcuts: Option<crate::shortcuts::Shortcuts>,
 
     session_swap: Option<SessionSwap>,
@@ -743,6 +758,7 @@ impl Default for AppControllerRust {
             forgotten_link_nodes: std::collections::HashSet::new(),
             docked_meters: std::collections::HashMap::new(),
             reconnect_instances: std::collections::HashSet::new(),
+            reconnect_deadline: None,
             links_retry_due: false,
             links_dirty: false,
             links_dirty_since: None,
@@ -785,6 +801,8 @@ impl Default for AppControllerRust {
             window_shown: true,
             volumes: crate::volume::VolumeConfig::default(),
             volume_pending: HashMap::new(),
+            hw_memory: load_hw_memory(),
+            hw_memory_dirty_since: None,
             shortcuts: None,
             session_swap: None,
         }
@@ -795,6 +813,7 @@ mod config;
 mod control;
 mod events;
 mod graph_model;
+mod hw_memory;
 mod layout;
 mod links;
 mod meters;
@@ -819,6 +838,7 @@ mod volume;
 
 use config::*;
 use graph_model::*;
+use hw_memory::*;
 use links::*;
 use meters::*;
 use midi::*;

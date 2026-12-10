@@ -240,6 +240,7 @@ pub enum PluginRunState {
     Restarting,
     Stopped,
     KeptOff,
+    Held,
 }
 
 impl PluginRunState {
@@ -249,6 +250,7 @@ impl PluginRunState {
             PluginRunState::Restarting => "restarting",
             PluginRunState::Stopped => "stopped",
             PluginRunState::KeptOff => "kept off",
+            PluginRunState::Held => "crash bypass",
         }
     }
 }

@@ -13,139 +13,9 @@ use crate::plugin::types::PluginInstanceId;
 
 use super::com_host::{HostRunLoop, run_loop_clear, run_loop_tick};
 
-#[repr(C)]
-struct HostPlugFrame {
-    vtbl: *const IPlugFrameVtbl,
-    ref_count: std::sync::atomic::AtomicU32,
-    instance_id: PluginInstanceId,
-    run_loop: *mut HostRunLoop,
-}
+mod plug_frame;
 
-static HOST_PLUG_FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
-    base: FUnknownVtbl {
-        queryInterface: host_plug_frame_query_interface,
-        addRef: host_plug_frame_add_ref,
-        release: host_plug_frame_release,
-    },
-    resizeView: host_plug_frame_resize_view,
-};
-
-unsafe extern "system" fn host_plug_frame_query_interface(
-    this: *mut FUnknown,
-    iid: *const TUID,
-    obj: *mut *mut c_void,
-) -> tresult {
-    unsafe {
-        if iid.is_null() || obj.is_null() {
-            return kInvalidArgument;
-        }
-        let iid_ref = &*iid;
-        if *iid_ref == FUnknown_iid || *iid_ref == IPlugFrame_iid {
-            host_plug_frame_add_ref(this);
-            *obj = this as *mut c_void;
-            return kResultOk;
-        }
-        if *iid_ref == IRunLoop_iid {
-            let frame = this as *mut HostPlugFrame;
-            if !(*frame).run_loop.is_null() {
-                super::com_host::host_run_loop_add_ref((*frame).run_loop as *mut FUnknown);
-                *obj = (*frame).run_loop as *mut c_void;
-                return kResultOk;
-            }
-        }
-        *obj = std::ptr::null_mut();
-        kNoInterface
-    }
-}
-
-unsafe extern "system" fn host_plug_frame_add_ref(this: *mut FUnknown) -> uint32 {
-    unsafe {
-        let frame = this as *mut HostPlugFrame;
-        let old = (*frame).ref_count.fetch_add(1, Ordering::Relaxed);
-        old + 1
-    }
-}
-
-unsafe extern "system" fn host_plug_frame_release(this: *mut FUnknown) -> uint32 {
-    unsafe {
-        let frame = this as *mut HostPlugFrame;
-        let old = (*frame).ref_count.fetch_sub(1, Ordering::AcqRel);
-        if old == 1 {
-            let frame = Box::from_raw(frame);
-            if !frame.run_loop.is_null() {
-                super::com_host::host_run_loop_release(frame.run_loop as *mut FUnknown);
-            }
-            return 0;
-        }
-        old - 1
-    }
-}
-
-unsafe extern "system" fn host_plug_frame_resize_view(
-    this: *mut IPlugFrame,
-    view: *mut IPlugView,
-    new_size: *mut ViewRect,
-) -> tresult {
-    unsafe {
-        if new_size.is_null() {
-            return kInvalidArgument;
-        }
-        let frame = this as *mut HostPlugFrame;
-        let instance_id = (*frame).instance_id;
-        let rect = *new_size;
-        let w = (rect.right - rect.left).max(1) as u32;
-        let h = (rect.bottom - rect.top).max(1) as u32;
-
-        log::debug!(
-            "VST3 IPlugFrame::resizeView {}x{} (instance {})",
-            w,
-            h,
-            instance_id
-        );
-
-        if !threading::is_main_thread() {
-            let known = with_guis(|m| match m.get_mut(&instance_id) {
-                Some(s) => {
-                    s.pending_size = Some(rect);
-                    true
-                }
-                None => false,
-            });
-            return if known { kResultOk } else { kResultFalse };
-        }
-
-        let known = with_guis(|m| match m.get(&instance_id) {
-            Some(s) => {
-                s.window.resize(w, h);
-                true
-            }
-            None => false,
-        });
-        if !known {
-            return kResultFalse;
-        }
-        if !view.is_null() {
-            let mut r = rect;
-            ((*(*view).vtbl).onSize)(view, &mut r);
-        }
-        kResultOk
-    }
-}
-
-fn new_host_plug_frame(instance_id: PluginInstanceId, run_loop: *mut HostRunLoop) -> *mut HostPlugFrame {
-    if !run_loop.is_null() {
-        unsafe {
-            super::com_host::host_run_loop_add_ref(run_loop as *mut FUnknown);
-        }
-    }
-    let frame = Box::new(HostPlugFrame {
-        vtbl: &HOST_PLUG_FRAME_VTBL,
-        ref_count: std::sync::atomic::AtomicU32::new(1),
-        instance_id,
-        run_loop,
-    });
-    Box::into_raw(frame)
-}
+use plug_frame::{HostPlugFrame, host_plug_frame_release, new_host_plug_frame};
 
 struct Vst3GuiState {
     controller: *mut IEditController,
@@ -190,42 +60,11 @@ pub unsafe fn open_vst3_gui(
     }
 
     unsafe {
-        let view = ((*(*controller_ptr).vtbl).createView)(controller_ptr, ViewType::kEditor);
-        if view.is_null() {
-            log::warn!(
-                "VST3: createView returned null for '{}' (instance {}). \
-                 This plugin may not support embedded UI.",
-                display_name,
-                instance_id,
-            );
+        let Some(view) = create_embeddable_view(controller_ptr, instance_id, display_name) else {
             return;
-        }
-
-        let supported =
-            ((*(*view).vtbl).isPlatformTypeSupported)(view, kPlatformTypeX11EmbedWindowID);
-        if supported != kResultOk {
-            log::warn!(
-                "VST3: plugin does not support X11EmbedWindowID (instance {})",
-                instance_id
-            );
-            ((*(*view).vtbl).base.release)(view as *mut FUnknown);
-            return;
-        }
-
-        let run_loop = super::com_host::new_host_run_loop();
-        let plug_frame = new_host_plug_frame(instance_id, run_loop);
-        ((*(*view).vtbl).setFrame)(view, plug_frame as *mut IPlugFrame);
-
-        let mut rect: ViewRect = std::mem::zeroed();
-        let (width, height) = if ((*(*view).vtbl).getSize)(view, &mut rect) == kResultOk {
-            (
-                (rect.right - rect.left).max(100) as u32,
-                (rect.bottom - rect.top).max(100) as u32,
-            )
-        } else {
-            (800, 600)
         };
-        log::info!("VST3 GUI size: {}x{} (instance {})", width, height, instance_id);
+        let (plug_frame, run_loop) = attach_plug_frame(view, instance_id);
+        let (width, height) = initial_view_size(view, instance_id);
 
         let Some(window) = HostWindow::open(display_name, width, height) else {
             release_view(view, plug_frame, run_loop, false);
@@ -248,6 +87,83 @@ pub unsafe fn open_vst3_gui(
             );
         });
 
+        if !attach_view_to_window(view, x11_window, instance_id) {
+            return;
+        }
+
+        log::info!("VST3 embedded X11 GUI opened for instance {}", instance_id);
+        let _ = event_tx.send(crate::pipewire::PwEvent::Plugin(
+            crate::pipewire::PluginEvent::PluginUiOpened { instance_id },
+        ));
+    }
+}
+
+unsafe fn create_embeddable_view(
+    controller_ptr: *mut IEditController,
+    instance_id: PluginInstanceId,
+    display_name: &str,
+) -> Option<*mut IPlugView> {
+    unsafe {
+        let view = ((*(*controller_ptr).vtbl).createView)(controller_ptr, ViewType::kEditor);
+        if view.is_null() {
+            log::warn!(
+                "VST3: createView returned null for '{}' (instance {}). \
+                 This plugin may not support embedded UI.",
+                display_name,
+                instance_id,
+            );
+            return None;
+        }
+
+        let supported =
+            ((*(*view).vtbl).isPlatformTypeSupported)(view, kPlatformTypeX11EmbedWindowID);
+        if supported != kResultOk {
+            log::warn!(
+                "VST3: plugin does not support X11EmbedWindowID (instance {})",
+                instance_id
+            );
+            ((*(*view).vtbl).base.release)(view as *mut FUnknown);
+            return None;
+        }
+
+        Some(view)
+    }
+}
+
+unsafe fn attach_plug_frame(
+    view: *mut IPlugView,
+    instance_id: PluginInstanceId,
+) -> (*mut HostPlugFrame, *mut HostRunLoop) {
+    unsafe {
+        let run_loop = super::com_host::new_host_run_loop();
+        let plug_frame = new_host_plug_frame(instance_id, run_loop);
+        ((*(*view).vtbl).setFrame)(view, plug_frame as *mut IPlugFrame);
+        (plug_frame, run_loop)
+    }
+}
+
+unsafe fn initial_view_size(view: *mut IPlugView, instance_id: PluginInstanceId) -> (u32, u32) {
+    unsafe {
+        let mut rect: ViewRect = std::mem::zeroed();
+        let (width, height) = if ((*(*view).vtbl).getSize)(view, &mut rect) == kResultOk {
+            (
+                (rect.right - rect.left).max(100) as u32,
+                (rect.bottom - rect.top).max(100) as u32,
+            )
+        } else {
+            (800, 600)
+        };
+        log::info!("VST3 GUI size: {}x{} (instance {})", width, height, instance_id);
+        (width, height)
+    }
+}
+
+unsafe fn attach_view_to_window(
+    view: *mut IPlugView,
+    x11_window: std::os::raw::c_ulong,
+    instance_id: PluginInstanceId,
+) -> bool {
+    unsafe {
         let attached = ((*(*view).vtbl).attached)(
             view,
             x11_window as *mut c_void,
@@ -260,7 +176,7 @@ pub unsafe fn open_vst3_gui(
                 release_view(state.view, state.plug_frame, state.run_loop, false);
                 drop(window);
             }
-            return;
+            return false;
         }
 
         with_guis(|m| {
@@ -268,11 +184,7 @@ pub unsafe fn open_vst3_gui(
                 s.window.flush();
             }
         });
-
-        log::info!("VST3 embedded X11 GUI opened for instance {}", instance_id);
-        let _ = event_tx.send(crate::pipewire::PwEvent::Plugin(
-            crate::pipewire::PluginEvent::PluginUiOpened { instance_id },
-        ));
+        true
     }
 }
 

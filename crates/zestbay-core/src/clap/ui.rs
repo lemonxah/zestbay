@@ -9,6 +9,17 @@ use super::x11::HostWindow;
 
 type ClapPlugin = clap_sys::plugin::clap_plugin;
 
+mod fds;
+mod open;
+mod timers;
+
+use fds::*;
+use timers::*;
+
+pub use fds::CLAP_HOST_POSIX_FD_SUPPORT;
+pub use open::open_clap_gui;
+pub use timers::CLAP_HOST_TIMER_SUPPORT;
+
 struct ClapGuiState {
     plugin: *const ClapPlugin,
     gui_ext: *const clap_sys::ext::gui::clap_plugin_gui,
@@ -30,43 +41,6 @@ where
     let mut lock = OPEN_GUIS.lock().unwrap_or_else(|e| e.into_inner());
     let map = lock.get_or_insert_with(HashMap::new);
     f(map)
-}
-
-struct TimerEntry {
-    plugin: *const ClapPlugin,
-    period: Duration,
-    next_due: Instant,
-}
-
-unsafe impl Send for TimerEntry {}
-
-struct FdEntry {
-    plugin: *const ClapPlugin,
-    fd: i32,
-    flags: u32,
-}
-
-unsafe impl Send for FdEntry {}
-
-static TIMERS: Mutex<Option<HashMap<u32, TimerEntry>>> = Mutex::new(None);
-static NEXT_TIMER_ID: Mutex<u32> = Mutex::new(1);
-static FDS: Mutex<Vec<FdEntry>> = Mutex::new(Vec::new());
-
-fn with_timers<F, R>(f: F) -> R
-where
-    F: FnOnce(&mut HashMap<u32, TimerEntry>) -> R,
-{
-    let mut lock = TIMERS.lock().unwrap_or_else(|e| e.into_inner());
-    let map = lock.get_or_insert_with(HashMap::new);
-    f(map)
-}
-
-fn with_fds<F, R>(f: F) -> R
-where
-    F: FnOnce(&mut Vec<FdEntry>) -> R,
-{
-    let mut lock = FDS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut lock)
 }
 
 pub(crate) fn remove_plugin_callbacks(plugin: *const ClapPlugin) {
@@ -118,91 +92,6 @@ fn pump_windows() {
     }
 }
 
-fn fire_timers() {
-    let now = Instant::now();
-    let due: Vec<u32> = with_timers(|timers| {
-        let mut due = Vec::new();
-        for (&id, e) in timers.iter_mut() {
-            if now >= e.next_due {
-                e.next_due = now + e.period;
-                due.push(id);
-            }
-        }
-        due
-    });
-    for id in due {
-        let Some(plugin) = with_timers(|t| t.get(&id).map(|e| e.plugin)) else {
-            continue;
-        };
-        unsafe {
-            let ext = plugin_ext::<clap_sys::ext::timer_support::clap_plugin_timer_support>(
-                plugin,
-                clap_sys::ext::timer_support::CLAP_EXT_TIMER_SUPPORT,
-            );
-            if let Some(on_timer) = ext.and_then(|e| e.on_timer) {
-                on_timer(plugin, id);
-            }
-        }
-    }
-}
-
-fn poll_fds() {
-    use clap_sys::ext::posix_fd_support::*;
-
-    let entries: Vec<(*const ClapPlugin, i32, u32)> =
-        with_fds(|f| f.iter().map(|e| (e.plugin, e.fd, e.flags)).collect());
-    if entries.is_empty() {
-        return;
-    }
-    let mut pfds: Vec<libc::pollfd> = entries
-        .iter()
-        .map(|&(_, fd, flags)| {
-            let mut events: libc::c_short = 0;
-            if flags & CLAP_POSIX_FD_READ != 0 {
-                events |= libc::POLLIN;
-            }
-            if flags & CLAP_POSIX_FD_WRITE != 0 {
-                events |= libc::POLLOUT;
-            }
-            libc::pollfd {
-                fd,
-                events,
-                revents: 0,
-            }
-        })
-        .collect();
-    let ready = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 0) };
-    if ready <= 0 {
-        return;
-    }
-    for (pfd, &(plugin, fd, _)) in pfds.iter().zip(entries.iter()) {
-        if pfd.revents == 0 {
-            continue;
-        }
-        let still_registered =
-            with_fds(|f| f.iter().any(|e| std::ptr::eq(e.plugin, plugin) && e.fd == fd));
-        if !still_registered {
-            continue;
-        }
-        let mut flags = 0;
-        if pfd.revents & libc::POLLIN != 0 {
-            flags |= CLAP_POSIX_FD_READ;
-        }
-        if pfd.revents & libc::POLLOUT != 0 {
-            flags |= CLAP_POSIX_FD_WRITE;
-        }
-        if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-            flags |= CLAP_POSIX_FD_ERROR;
-        }
-        unsafe {
-            let ext = plugin_ext::<clap_plugin_posix_fd_support>(plugin, CLAP_EXT_POSIX_FD_SUPPORT);
-            if let Some(on_fd) = ext.and_then(|e| e.on_fd) {
-                on_fd(plugin, fd, flags);
-            }
-        }
-    }
-}
-
 unsafe fn plugin_ext<'a, T>(plugin: *const ClapPlugin, id: &std::ffi::CStr) -> Option<&'a T> {
     unsafe {
         let get_ext = (*plugin).get_extension?;
@@ -212,129 +101,6 @@ unsafe fn plugin_ext<'a, T>(plugin: *const ClapPlugin, id: &std::ffi::CStr) -> O
         } else {
             Some(&*(ext as *const T))
         }
-    }
-}
-
-pub unsafe fn open_clap_gui(
-    plugin_ptr: *const ClapPlugin,
-    instance_id: PluginInstanceId,
-    display_name: &str,
-    event_tx: &std::sync::mpsc::Sender<crate::pipewire::PwEvent>,
-    _cmd_tx: &std::sync::mpsc::Sender<crate::pipewire::PwCommand>,
-) {
-    threading::set_main_thread();
-
-    if with_guis(|m| m.contains_key(&instance_id)) {
-        log::warn!("CLAP GUI already open for instance {}", instance_id);
-        return;
-    }
-
-    unsafe {
-        let Some(gui) = plugin_ext::<clap_sys::ext::gui::clap_plugin_gui>(
-            plugin_ptr,
-            clap_sys::ext::gui::CLAP_EXT_GUI,
-        ) else {
-            log::warn!(
-                "CLAP plugin does not support gui extension (instance {})",
-                instance_id
-            );
-            return;
-        };
-
-        let supported = match gui.is_api_supported {
-            Some(f) => f(plugin_ptr, clap_sys::ext::gui::CLAP_WINDOW_API_X11.as_ptr(), false),
-            None => false,
-        };
-        if !supported {
-            log::warn!(
-                "CLAP plugin does not support embedded X11 GUI (instance {})",
-                instance_id
-            );
-            return;
-        }
-
-        let created = with_current_plugin(plugin_ptr, || match gui.create {
-            Some(create_fn) => create_fn(
-                plugin_ptr,
-                clap_sys::ext::gui::CLAP_WINDOW_API_X11.as_ptr(),
-                false,
-            ),
-            None => false,
-        });
-        if !created {
-            log::warn!(
-                "CLAP gui.create (embedded) returned false (instance {})",
-                instance_id
-            );
-            destroy_plugin_gui(plugin_ptr, gui, false);
-            return;
-        }
-
-        let mut width: u32 = 800;
-        let mut height: u32 = 600;
-        if let Some(get_size) = gui.get_size
-            && !get_size(plugin_ptr, &mut width, &mut height)
-        {
-            width = 800;
-            height = 600;
-        }
-        log::info!(
-            "CLAP embedded GUI size: {}x{} (instance {})",
-            width,
-            height,
-            instance_id
-        );
-
-        let Some(window) = HostWindow::open(display_name, width, height) else {
-            destroy_plugin_gui(plugin_ptr, gui, true);
-            return;
-        };
-        let x11_window = window.window;
-
-        with_guis(|m| {
-            m.insert(
-                instance_id,
-                ClapGuiState {
-                    plugin: plugin_ptr,
-                    gui_ext: gui as *const _,
-                    window,
-                    event_tx: event_tx.clone(),
-                    pending_size: None,
-                    close_requested: false,
-                    plugin_destroyed: false,
-                },
-            );
-        });
-
-        let clap_window = clap_sys::ext::gui::clap_window {
-            api: clap_sys::ext::gui::CLAP_WINDOW_API_X11.as_ptr(),
-            specific: clap_sys::ext::gui::clap_window_handle { x11: x11_window },
-        };
-        let set_ok = match gui.set_parent {
-            Some(set_parent) => set_parent(plugin_ptr, &clap_window),
-            None => false,
-        };
-        if !set_ok {
-            log::error!("CLAP gui.set_parent failed (instance {})", instance_id);
-            if let Some(state) = with_guis(|m| m.remove(&instance_id)) {
-                teardown(state);
-            }
-            return;
-        }
-
-        if let Some(show_fn) = gui.show {
-            show_fn(plugin_ptr);
-        }
-        with_guis(|m| {
-            if let Some(s) = m.get(&instance_id) {
-                s.window.flush();
-            }
-        });
-
-        log::info!("CLAP embedded X11 GUI opened for instance {}", instance_id);
-        let _ = event_tx.send(crate::pipewire::PwEvent::Plugin(
-            crate::pipewire::PluginEvent::PluginUiOpened { instance_id },
-        ));
     }
 }
 
@@ -465,117 +231,12 @@ unsafe extern "C" fn host_gui_closed(host: *const clap_sys::host::clap_host, was
     });
 }
 
-pub static CLAP_HOST_TIMER_SUPPORT: clap_sys::ext::timer_support::clap_host_timer_support =
-    clap_sys::ext::timer_support::clap_host_timer_support {
-        register_timer: Some(host_timer_register),
-        unregister_timer: Some(host_timer_unregister),
-    };
-
 unsafe fn callback_plugin(host: *const clap_sys::host::clap_host) -> *const ClapPlugin {
     let p = unsafe { host_plugin(host) };
     if !p.is_null() {
         return p;
     }
     CURRENT_PLUGIN_PTR.with(|cell| cell.get())
-}
-
-unsafe extern "C" fn host_timer_register(
-    host: *const clap_sys::host::clap_host,
-    period_ms: u32,
-    timer_id: *mut u32,
-) -> bool {
-    if timer_id.is_null() {
-        return false;
-    }
-    let plugin = unsafe { callback_plugin(host) };
-    if plugin.is_null() {
-        log::warn!("CLAP timer: cannot find plugin for host {:?}", host);
-        return false;
-    }
-    let id = {
-        let mut next = NEXT_TIMER_ID.lock().unwrap_or_else(|e| e.into_inner());
-        let id = *next;
-        *next = next.wrapping_add(1).max(1);
-        id
-    };
-    let period = Duration::from_millis(period_ms.max(1) as u64);
-    with_timers(|t| {
-        t.insert(
-            id,
-            TimerEntry {
-                plugin,
-                period,
-                next_due: Instant::now() + period,
-            },
-        );
-    });
-    unsafe {
-        *timer_id = id;
-    }
-    log::debug!("CLAP timer registered: id={} period={}ms", id, period_ms);
-    true
-}
-
-unsafe extern "C" fn host_timer_unregister(
-    _host: *const clap_sys::host::clap_host,
-    timer_id: u32,
-) -> bool {
-    let removed = with_timers(|timers| timers.remove(&timer_id).is_some());
-    if removed {
-        log::debug!("CLAP timer unregistered: id={}", timer_id);
-    }
-    removed
-}
-
-pub static CLAP_HOST_POSIX_FD_SUPPORT: clap_sys::ext::posix_fd_support::clap_host_posix_fd_support =
-    clap_sys::ext::posix_fd_support::clap_host_posix_fd_support {
-        register_fd: Some(host_register_fd),
-        modify_fd: Some(host_modify_fd),
-        unregister_fd: Some(host_unregister_fd),
-    };
-
-unsafe extern "C" fn host_register_fd(
-    host: *const clap_sys::host::clap_host,
-    fd: i32,
-    flags: u32,
-) -> bool {
-    let plugin = unsafe { callback_plugin(host) };
-    if plugin.is_null() || fd < 0 {
-        return false;
-    }
-    with_fds(|f| {
-        if f.iter().any(|e| std::ptr::eq(e.plugin, plugin) && e.fd == fd) {
-            return false;
-        }
-        f.push(FdEntry { plugin, fd, flags });
-        true
-    })
-}
-
-unsafe extern "C" fn host_modify_fd(
-    host: *const clap_sys::host::clap_host,
-    fd: i32,
-    flags: u32,
-) -> bool {
-    let plugin = unsafe { callback_plugin(host) };
-    with_fds(|f| {
-        match f.iter_mut().find(|e| std::ptr::eq(e.plugin, plugin) && e.fd == fd) {
-            Some(e) => {
-                e.flags = flags;
-                true
-            }
-            None => false,
-        }
-    })
-}
-
-unsafe extern "C" fn host_unregister_fd(host: *const clap_sys::host::clap_host, fd: i32) -> bool {
-    let plugin = unsafe { callback_plugin(host) };
-    with_fds(|f| {
-        let before = f.len();
-        f.retain(|e| !(std::ptr::eq(e.plugin, plugin) && e.fd == fd));
-        f.len() != before
-    })
 }
 
 pub static CLAP_HOST_THREAD_CHECK: clap_sys::ext::thread_check::clap_host_thread_check =

@@ -10,7 +10,7 @@ impl FilterProcessor for ClapPluginInstance {
     const FORMAT: &'static str = "CLAP";
 
     unsafe fn process_cycle(
-        instance: *mut Self,
+        instance: *const Self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         samples: usize,
@@ -18,7 +18,7 @@ impl FilterProcessor for ClapPluginInstance {
         midi_out: &mut MidiSink,
     ) -> u64 {
         unsafe {
-            let instance = &mut *instance;
+            let instance = &*instance;
             instance.process(inputs, outputs, samples, midi, midi_out);
             0
         }

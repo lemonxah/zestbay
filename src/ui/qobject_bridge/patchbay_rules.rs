@@ -160,7 +160,7 @@ impl qobject::AppController {
                     .as_ref()
                     .is_some_and(|t| t.side == crate::pipewire::SubgraphSide::Internal)
             };
-            for n in nodes.iter().filter(|n| n.ready).filter(|n| !internal(n)) {
+            for n in nodes.iter().filter(|n| n.ready).filter(|n| !internal(n) && !self.is_nested_edge(n)) {
                 let media_str = match n.media_type {
                     Some(crate::pipewire::MediaType::Audio) => "Audio",
                     Some(crate::pipewire::MediaType::Video) => "Video",

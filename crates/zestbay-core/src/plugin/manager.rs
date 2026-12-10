@@ -10,6 +10,13 @@ pub struct PluginManager {
     pub sample_rate: f64,
 }
 
+fn first_sharing<'a>(plugins: &'a [PluginInfo], id: &str) -> Option<&'a PluginInfo> {
+    plugins
+        .iter()
+        .filter(|plugin| crate::clap::scanner::shares_id(plugin, id))
+        .min_by(|a, b| a.uri.cmp(&b.uri))
+}
+
 impl PluginManager {
     pub fn new() -> Self {
         Self {
@@ -36,9 +43,10 @@ impl PluginManager {
     pub fn set_available_plugins(&mut self, plugins: Vec<PluginInfo>) {
         for instance in self.active_instances.values_mut() {
             if instance.format != PluginFormat::Lv2
-                && let Some(info) = plugins.iter().find(|p| {
-                    p.uri == instance.plugin_uri && p.format == instance.format
-                })
+                && let Some(info) = plugins
+                    .iter()
+                    .find(|p| p.uri == instance.plugin_uri && p.format == instance.format)
+                    .or_else(|| first_sharing(&plugins, &instance.plugin_uri))
             {
                 instance.scan_info = Some(info.clone());
             }
@@ -54,6 +62,7 @@ impl PluginManager {
         self.available_plugins
             .iter()
             .find(|p| p.uri == uri)
+            .or_else(|| first_sharing(&self.available_plugins, uri))
             .or_else(|| crate::ladspa::builtin::info(uri))
     }
 
@@ -73,6 +82,7 @@ impl PluginManager {
         self.available_plugins
             .iter()
             .find(|p| p.uri == uri && p.format == format)
+            .or_else(|| first_sharing(&self.available_plugins, uri).filter(|p| p.format == format))
             .or_else(|| crate::ladspa::builtin::info(uri).filter(|p| p.format == format))
     }
 

@@ -3,11 +3,15 @@ import QtQuick.Controls
 
 Menu {
     id: control
+    property bool shown: true
     implicitWidth: Theme.menuWidth
     padding: 6
     font.family: Theme.fontSans
     font.pixelSize: Theme.sizeBody
-    delegate: ZbMenuItem {}
+    delegate: ZbMenuItem {
+        visible: !subMenu || subMenu.shown !== false
+        height: visible ? implicitHeight : 0
+    }
     overlap: 6
 
     background: Item {

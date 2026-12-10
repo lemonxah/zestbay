@@ -1,50 +1,9 @@
 use super::*;
 
-impl qobject::AppController {
-    pub(super) fn poll_custom_themes(mut self: Pin<&mut Self>) {
-        if self
-            .rust()
-            .themes_checked_at
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
-        {
-            return;
-        }
-        self.as_mut().rust_mut().themes_checked_at = Some(Instant::now());
-        let stamp: Vec<(String, Option<std::time::SystemTime>, u64)> =
-            crate::theme_css::list_files()
-                .into_iter()
-                .map(|(name, _, modified, len)| (name, modified, len))
-                .collect();
-        if stamp != self.rust().themes_stamp {
-            self.as_mut().rust_mut().themes_stamp = stamp;
-            let rev = self.rust().custom_themes_rev.wrapping_add(1);
-            self.as_mut().set_custom_themes_rev(rev);
-        }
-    }
+mod setters;
+mod themes;
 
-    pub fn get_custom_themes_json(self: Pin<&mut Self>) -> QString {
-        let themes: Vec<serde_json::Value> = crate::theme_css::load_all()
-            .into_iter()
-            .map(|(name, theme)| {
-                serde_json::json!({
-                    "id": format!("custom:{name}"),
-                    "name": name,
-                    "dark": theme.dark,
-                    "light": theme.light,
-                })
-            })
-            .collect();
-        QString::from(&serde_json::Value::Array(themes).to_string())
-    }
-
-    pub fn themes_folder(self: Pin<&mut Self>) -> QString {
-        let dir = crate::theme_css::themes_dir();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            log::warn!("Could not create {}: {}", dir.display(), e);
-        }
-        QString::from(&dir.to_string_lossy().to_string())
-    }
-}
+use setters::PrefOutcome;
 
 impl qobject::AppController {
     pub fn get_preferences_json(self: Pin<&mut Self>) -> QString {
@@ -56,209 +15,10 @@ impl qobject::AppController {
         let key_str: String = key.to_string();
         let val_str: String = value.to_string();
 
-        match key_str.as_str() {
-            "rule_settle_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.rule_settle_ms = v.clamp(0, 10000);
-                }
-            }
-            "params_persist_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.params_persist_ms = v.clamp(100, 30000);
-                }
-            }
-            "links_persist_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.links_persist_ms = v.clamp(100, 30000);
-                }
-            }
-            "poll_interval_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.poll_interval_ms = v.clamp(16, 1000);
-                }
-            }
-            "auto_learn_rules" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.auto_learn_rules = v;
-                }
-            }
-            "start_minimized" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.start_minimized = v;
-                }
-            }
-            "close_to_tray" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.close_to_tray = v;
-                }
-            }
-            "pw_tick_interval_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.pw_tick_interval_ms = v.clamp(1, 200);
-                }
-            }
-            "passive_plugins" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.passive_plugins = v;
-                    crate::plugin::PASSIVE_EFFECTS.store(v, std::sync::atomic::Ordering::Relaxed);
-                }
-            }
-            "hide_unnamed_nodes" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().toggle_patchbay_hide_unnamed(v);
-                }
-            }
-            "media_names" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.media_names = v;
-                    self.as_mut().apply_media_names(v);
-                }
-            }
-            "osc_enabled" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.osc_enabled = v;
-                    self.as_mut().restart_osc();
-                }
-            }
-            "osc_port" => {
-                if let Ok(v) = val_str.parse::<u16>() {
-                    self.as_mut().rust_mut().prefs.osc_port = v.max(1024);
-                    self.as_mut().restart_osc();
-                }
-            }
-            "osc_listen_all" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.osc_listen_all = v;
-                    self.as_mut().restart_osc();
-                }
-            }
-            "snap_to_grid" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.snap_to_grid = v;
-                }
-            }
-            "grid_size_px" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.grid_size_px = v.clamp(8, 96);
-                }
-            }
-            "snap_gap_px" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.snap_gap_px = v.clamp(0, 200);
-                }
-            }
-            "node_spacing_px" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.node_spacing_px = v.clamp(4, 96);
-                }
-            }
-            "card_row_px" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.card_row_px = v.clamp(16, 32);
-                }
-            }
-            "node_max_width_px" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.node_max_width_px = v.clamp(160, 640);
-                }
-            }
-            "wire_style" => {
-                if matches!(
-                    val_str.as_str(),
-                    "bezier" | "straight" | "stepped" | "circuit"
-                ) {
-                    self.as_mut().rust_mut().prefs.wire_style = val_str.clone();
-                } else {
-                    log::warn!("Unknown wire style '{}'", val_str);
-                    return;
-                }
-            }
-            "gradient_wires" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.gradient_wires = v;
-                }
-            }
-            "column_wrap" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.column_wrap = v.min(40);
-                }
-            }
-            "palette" => {
-                if PALETTES.contains(&val_str.as_str())
-                    || val_str
-                        .strip_prefix("custom:")
-                        .is_some_and(crate::theme_css::valid_theme_name)
-                {
-                    self.as_mut().rust_mut().prefs.palette = val_str.clone();
-                } else {
-                    log::warn!("Unknown palette '{}'", val_str);
-                    return;
-                }
-            }
-            "wheel_mode" => {
-                if matches!(val_str.as_str(), "zoom" | "pan") {
-                    self.as_mut().rust_mut().prefs.wheel_mode = val_str.clone();
-                } else {
-                    log::warn!("Unknown wheel mode '{}'", val_str);
-                    return;
-                }
-            }
-            "drag_action" => {
-                if matches!(val_str.as_str(), "pan" | "select") {
-                    self.as_mut().rust_mut().prefs.drag_action = val_str.clone();
-                } else {
-                    log::warn!("Unknown drag action '{}'", val_str);
-                    return;
-                }
-            }
-            "theme" => {
-                if matches!(val_str.as_str(), "system" | "dark" | "light") {
-                    self.as_mut().rust_mut().prefs.theme = val_str.clone();
-                } else {
-                    log::warn!("Unknown theme '{}'", val_str);
-                    return;
-                }
-            }
-            "volume_shortcuts" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.volume_shortcuts = v;
-                    self.as_mut().restart_shortcuts();
-                }
-            }
-            "volume_osd" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.volume_osd = v;
-                    crate::osd::set_enabled(v);
-                }
-            }
-            "volume_in_db" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.volume_in_db = v;
-                    self.as_mut().sync_volume_tray();
-                }
-            }
-            "tray_scroll_reverse" => {
-                if let Ok(v) = val_str.parse::<bool>() {
-                    self.as_mut().rust_mut().prefs.tray_scroll_reverse = v;
-                    crate::tray::set_reverse_scroll(v);
-                }
-            }
-            "volume_step_percent" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.volume_step_percent = v.clamp(1, 25);
-                }
-            }
-            "volume_step_db" => {
-                if let Ok(v) = val_str.parse::<u32>() {
-                    self.as_mut().rust_mut().prefs.volume_step_db = v.clamp(1, 12);
-                }
-            }
-            "pw_operation_cooldown_ms" => {
-                if let Ok(v) = val_str.parse::<u64>() {
-                    self.as_mut().rust_mut().prefs.pw_operation_cooldown_ms = v.clamp(10, 1000);
-                }
-            }
-            _ => {
+        match self.as_mut().pref_apply(&key_str, &val_str) {
+            Some(PrefOutcome::Handled) => {}
+            Some(PrefOutcome::Rejected) => return,
+            None => {
                 log::warn!("Unknown preference key: {}", key_str);
                 return;
             }
@@ -280,9 +40,13 @@ impl qobject::AppController {
     }
 
     pub fn reset_preferences(mut self: Pin<&mut Self>) {
+        if self.rust().prefs.remember_hw_volume {
+            self.as_mut().apply_hw_memory(false);
+        }
         self.as_mut().rust_mut().prefs = Preferences::default();
         save_preferences(&self.rust().prefs);
         crate::plugin::PASSIVE_EFFECTS.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.as_mut().apply_plugin_recovery();
         let exclusive = self.rust().prefs.patchbay_exclusive;
         if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
             patchbay.exclusive = exclusive;
@@ -378,6 +142,9 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_node_max_width_px")]
     pub node_max_width_px: u32,
 
+    #[serde(default = "Preferences::default_plugin_recovery")]
+    pub plugin_recovery: String,
+
     #[serde(default = "Preferences::default_wheel_mode")]
     pub wheel_mode: String,
 
@@ -437,6 +204,9 @@ pub(super) struct Preferences {
 
     #[serde(default = "Preferences::default_volume_step_db")]
     pub volume_step_db: u32,
+
+    #[serde(default)]
+    pub remember_hw_volume: bool,
 }
 
 impl Preferences {
@@ -497,6 +267,9 @@ impl Preferences {
     pub(super) fn default_wheel_mode() -> String {
         "zoom".to_string()
     }
+    pub(super) fn default_plugin_recovery() -> String {
+        "silent".to_string()
+    }
     pub(super) fn default_wire_style() -> String {
         "bezier".to_string()
     }
@@ -540,6 +313,7 @@ impl Default for Preferences {
             node_spacing_px: Self::default_node_spacing_px(),
             card_row_px: Self::default_card_row_px(),
             node_max_width_px: Self::default_node_max_width_px(),
+            plugin_recovery: Self::default_plugin_recovery(),
             wheel_mode: Self::default_wheel_mode(),
             drag_action: Self::default_drag_action(),
             wire_style: Self::default_wire_style(),
@@ -560,6 +334,7 @@ impl Default for Preferences {
             volume_osd: Self::default_volume_osd(),
             volume_in_db: false,
             volume_step_db: Self::default_volume_step_db(),
+            remember_hw_volume: false,
         }
     }
 }

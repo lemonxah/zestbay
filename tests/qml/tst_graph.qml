@@ -58,6 +58,7 @@ TestCase {
         function get_blocked_pairs_json() { return "[]"; }
         function get_default_node() { return ""; }
         function get_subgraph_view() { return ""; }
+        function tray_icon_options_json() { return JSON.stringify({styles: [], colors: []}); }
         function blocked_reason(outPort, inPort) { return ""; }
         function connect_ports(outPort, inPort) { commands.push(["connect", outPort, inPort]); }
         function disconnect_link(id) { commands.push(["disconnect", id]); }

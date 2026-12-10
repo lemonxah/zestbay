@@ -1,8 +1,4 @@
-#![allow(
-    clippy::missing_safety_doc,
-    clippy::new_without_default,
-    clippy::not_unsafe_ptr_arg_deref
-)]
+#![allow(clippy::missing_safety_doc, clippy::new_without_default)]
 
 pub mod clap;
 pub mod ladspa;

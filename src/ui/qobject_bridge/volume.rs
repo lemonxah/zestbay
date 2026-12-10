@@ -1,6 +1,7 @@
 use super::*;
 use crate::tray::VolumeEntry;
-use crate::volume::{self as vol, MuteMode, PluginVolume, Scale, VolumeConfig};
+use crate::tray_icon::IconStyle;
+use crate::volume::{self as vol, MuteMode, PluginVolume, Scale, TrayIcon, VolumeConfig};
 
 pub(super) struct PluginVolumeState {
     pub instance_id: u64,
@@ -422,6 +423,23 @@ impl qobject::AppController {
         self.as_mut().graph_changed();
     }
 
+    pub(super) fn update_tray_icon(mut self: Pin<&mut Self>, key: &str, edit: impl FnOnce(&mut TrayIcon)) {
+        let mut icon = self.rust().volumes.icon(key);
+        edit(&mut icon);
+        if self.rust().volumes.icon(key) == icon {
+            return;
+        }
+        self.as_mut().rust_mut().volumes.set_icon(key, icon);
+        self.persist_volumes();
+        self.as_mut().graph_changed();
+        self.as_mut().sync_volume_tray();
+    }
+
+    pub(super) fn tray_look(&self, n: &Node, key: &str) -> crate::tray_icon::Look {
+        let capture = matches!(n.node_type, Some(NodeType::Source) | Some(NodeType::StreamInput));
+        self.rust().volumes.icon(key).look(&self.volume_name(n), capture)
+    }
+
     pub(super) fn set_tray_key(mut self: Pin<&mut Self>, key: &str, on: bool) {
         let tray = &mut self.as_mut().rust_mut().volumes.tray;
         tray.retain(|k| k != key);
@@ -516,7 +534,14 @@ impl qobject::AppController {
         }
         val["volumeKey"] = serde_json::json!(key);
         if self.rust().volumes.in_tray(&key) {
+            let icon = self.rust().volumes.icon(&key);
+            let look = self.tray_look(n, &key);
             val["trayVolume"] = serde_json::json!(true);
+            val["trayStyle"] = serde_json::json!(look.style.as_str());
+            val["trayStyleSet"] = serde_json::json!(icon.style.is_some());
+            val["trayColor"] = serde_json::json!(look.color);
+            val["trayColorHex"] = serde_json::json!(crate::tray_icon::hex(&look.color));
+            val["trayLetter"] = serde_json::json!(icon.letter.unwrap_or_default());
         }
         if self.rust().volumes.is_master(&key) {
             val["masterVolume"] = serde_json::json!(true);
@@ -526,6 +551,7 @@ impl qobject::AppController {
     fn volume_entry(&self, n: &Node, key: String) -> Option<VolumeEntry> {
         let (level, muted) = self.volume_state(n)?;
         let range = self.plugin_volume(n.id).is_some_and(|s| s.mapping.scale == Scale::Range);
+        let look = self.tray_look(n, &key);
         Some(VolumeEntry {
             key,
             name: self.volume_name(n),
@@ -533,6 +559,7 @@ impl qobject::AppController {
             muted,
             db: self.rust().prefs.volume_in_db && !range,
             db_offset: self.volume_db_offset(n),
+            look,
         })
     }
 
@@ -581,6 +608,15 @@ impl qobject::AppController {
                 }
             }
             TrayAction::RemoveFromTray(key) => self.as_mut().set_tray_key(&key, false),
+            TrayAction::IconStyle(key, style) => self.as_mut().update_tray_icon(&key, |i| i.style = Some(style)),
+            TrayAction::IconColor(key, color) => {
+                let color = (color != crate::tray_icon::ZEST).then_some(color);
+                self.as_mut().update_tray_icon(&key, |i| i.color = color)
+            }
+            TrayAction::IconLetter(key, on) => {
+                self.as_mut()
+                    .update_tray_icon(&key, |i| i.letter = on.then(|| vol::AUTO_LETTER.to_string()))
+            }
             _ => {}
         }
     }
@@ -722,6 +758,46 @@ impl qobject::AppController {
         };
         let key = self.volume_key(&n);
         self.as_mut().set_tray_key(&key, on);
+    }
+
+    pub fn tray_icon_options_json(self: Pin<&mut Self>) -> QString {
+        let styles: Vec<serde_json::Value> = IconStyle::ALL
+            .iter()
+            .map(|s| serde_json::json!({ "key": s.as_str(), "label": s.label() }))
+            .collect();
+        let colors: Vec<serde_json::Value> = crate::tray_icon::COLORS
+            .iter()
+            .map(|(key, label, _)| serde_json::json!({ "key": key, "label": label, "hex": crate::tray_icon::hex(key) }))
+            .collect();
+        QString::from(&serde_json::json!({ "styles": styles, "colors": colors }).to_string())
+    }
+
+    fn tray_key_for(&self, node_id: u32) -> Option<String> {
+        let n = self.rust().graph.as_ref()?.get_node(node_id)?;
+        Some(self.volume_key(&n))
+    }
+
+    pub fn set_tray_icon_style(mut self: Pin<&mut Self>, node_id: u32, style: QString) {
+        let Some(key) = self.tray_key_for(node_id) else { return };
+        let style = IconStyle::parse(&style.to_string());
+        self.as_mut().update_tray_icon(&key, |i| i.style = style);
+    }
+
+    pub fn set_tray_icon_color(mut self: Pin<&mut Self>, node_id: u32, color: QString) {
+        let Some(key) = self.tray_key_for(node_id) else { return };
+        let color = crate::tray_icon::parse_color(&color.to_string()).filter(|c| c != crate::tray_icon::ZEST);
+        self.as_mut().update_tray_icon(&key, |i| i.color = color);
+    }
+
+    pub fn set_tray_icon_letter(mut self: Pin<&mut Self>, node_id: u32, letter: QString) {
+        let Some(key) = self.tray_key_for(node_id) else { return };
+        let text = letter.to_string();
+        let letter = if text.trim().eq_ignore_ascii_case(vol::AUTO_LETTER) {
+            Some(vol::AUTO_LETTER.to_string())
+        } else {
+            crate::tray_icon::parse_letter(&text).map(String::from)
+        };
+        self.as_mut().update_tray_icon(&key, |i| i.letter = letter);
     }
 
     pub fn set_master_volume(mut self: Pin<&mut Self>, node_id: u32, on: bool) {

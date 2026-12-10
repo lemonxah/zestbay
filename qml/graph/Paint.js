@@ -19,6 +19,49 @@ function paint(graph) {
     var visRight = (graph.width - graph.panX) / graph.zoom;
     var visBottom = (graph.height - graph.panY) / graph.zoom;
 
+    paintGrid(graph, ctx, visLeft, visTop, visRight, visBottom);
+
+    var newPortPositions = computePortPositions(graph);
+    var newDockFrames = {};
+    var newDockIds = [];
+    var newRedirect = {};
+    var bypassLinks = {};
+    placeDockedMeters(graph, newPortPositions, newDockFrames, newDockIds, newRedirect, bypassLinks);
+
+    ctx.lineCap = "round";
+    graph.wireLanes = graph.computeWireLanes(newPortPositions);
+    graph.updateWireRoutes(newPortPositions);
+    paintLinks(graph, ctx, newPortPositions, bypassLinks);
+    graph.blockGeom = paintBlockedPairs(graph, ctx);
+    var newMeterFrames = paintNodes(graph, ctx);
+
+    if (graph.snapPreview)
+        paintSnapPreview(graph, ctx, newPortPositions);
+    if (graph.insertPreview)
+        paintInsertPreview(graph, ctx, newPortPositions);
+
+    var fanOut = graph.connectFromPortId >= 0 && !graph.connectBlocking && graph.shiftHeld && graph.connectAllCount > 1;
+    if (fanOut)
+        paintFanOutWires(graph, ctx, newPortPositions);
+    else if (graph.connectFromPortId >= 0)
+        paintDragWire(graph, ctx, newPortPositions);
+
+    if (graph.selectDragging)
+        paintSelectionRect(graph, ctx);
+    if (graph.activeSnapLines.length > 0)
+        paintSnapLines(graph, ctx, visLeft, visTop, visRight, visBottom);
+
+    ctx.restore();
+    graph.portPositions = newPortPositions;
+    graph.meterFrames = newMeterFrames;
+    graph.dockBarFrames = newDockFrames;
+    graph.snapRedirect = newRedirect;
+    if (newDockIds.join(",") !== graph.dockBarIds.join(","))
+        graph.dockBarIds = newDockIds;
+    graph.updateScrollBars();
+}
+
+function paintGrid(graph, ctx, visLeft, visTop, visRight, visBottom) {
     var pitch = graph.gridSize;
     while (pitch * graph.zoom < 10)
         pitch *= 2;
@@ -31,7 +74,9 @@ function paint(graph) {
             ctx.fillRect(gx, gy, dot, dot);
         }
     }
+}
 
+function computePortPositions(graph) {
     var newPortPositions = {};
     var hdr = graph.theme.nodeHeader;
     var rowH = graph.theme.nodePortRow;
@@ -69,11 +114,10 @@ function paint(graph) {
             };
         }
     }
+    return newPortPositions;
+}
 
-    var newDockFrames = {};
-    var newDockIds = [];
-    var newRedirect = {};
-    var bypassLinks = {};
+function placeDockedMeters(graph, newPortPositions, newDockFrames, newDockIds, newRedirect, bypassLinks) {
     for (var dmi = 0; dmi < graph.nodes.length; dmi++) {
         var dm = graph.nodes[dmi];
         if (!graph.isDockedMeter(dm))
@@ -117,10 +161,9 @@ function paint(graph) {
             };
         }
     }
+}
 
-    ctx.lineCap = "round";
-    graph.wireLanes = graph.computeWireLanes(newPortPositions);
-    graph.updateWireRoutes(newPortPositions);
+function paintLinks(graph, ctx, newPortPositions, bypassLinks) {
     var wireNodeColors = {};
     if (graph.gradientWires) {
         for (var wn = 0; wn < graph.nodes.length; wn++)
@@ -161,7 +204,9 @@ function paint(graph) {
             ctx.setLineDash([]);
     }
     ctx.globalAlpha = 1;
+}
 
+function paintBlockedPairs(graph, ctx) {
     var newBlockGeom = [];
     for (var bi = 0; bi < graph.blockedPairs.length; bi++) {
         var bp = graph.blockedPairs[bi];
@@ -184,38 +229,7 @@ function paint(graph) {
         var bMid = graph.wireMidpoint(bx1, by1, bx2, by2, bWid);
         var bmx = bMid.x;
         var bmy = bMid.y;
-        var bKey = graph.blockKey(bp);
-        var bSel = !!graph.selectedBlocks[bKey];
-        var bHot = bSel || graph.hoveredBlockKey === bKey || (graph.contextBlock && graph.contextBlock.ruleId === bp.ruleId && graph.contextBlock.source === bp.source && graph.contextBlock.target === bp.target);
-        ctx.save();
-        if (bSel) {
-            ctx.globalAlpha = 1;
-            ctx.setLineDash([]);
-            graph.drawWire(ctx, bx1, by1, bx2, by2, graph.theme.tint(graph.theme.textDestructive, 0.28), 8, bWid);
-        }
-        ctx.globalAlpha = bHot ? 1 : 0.8;
-        ctx.setLineDash([6, 4]);
-        graph.drawWire(ctx, bx1, by1, bx2, by2, graph.theme.textDestructive, bHot ? graph.theme.wireWidthActive + (bSel ? 0.5 : 0) : graph.theme.wireWidth, bWid);
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
-        var bR = bHot ? 8.5 : 7;
-        ctx.beginPath();
-        ctx.arc(bmx, bmy, bR, 0, Math.PI * 2);
-        ctx.fillStyle = "" + graph.theme.bgCanvas;
-        ctx.fill();
-        if (bHot) {
-            ctx.fillStyle = "" + graph.theme.tint(graph.theme.textDestructive, bSel ? 0.35 : 0.18);
-            ctx.fill();
-        }
-        ctx.strokeStyle = "" + graph.theme.textDestructive;
-        ctx.lineWidth = bHot ? 2 : 1.5;
-        ctx.stroke();
-        var bK = bHot ? 5.2 : 4.5;
-        ctx.beginPath();
-        ctx.moveTo(bmx - bK, bmy + bK);
-        ctx.lineTo(bmx + bK, bmy - bK);
-        ctx.stroke();
-        ctx.restore();
+        paintBlockedPair(graph, ctx, bp, bWid, bx1, by1, bx2, by2, bmx, bmy);
         newBlockGeom.push({
             x1: bx1,
             y1: by1,
@@ -229,8 +243,45 @@ function paint(graph) {
             target: bp.target
         });
     }
-    graph.blockGeom = newBlockGeom;
+    return newBlockGeom;
+}
 
+function paintBlockedPair(graph, ctx, bp, bWid, bx1, by1, bx2, by2, bmx, bmy) {
+    var bKey = graph.blockKey(bp);
+    var bSel = !!graph.selectedBlocks[bKey];
+    var bHot = bSel || graph.hoveredBlockKey === bKey || (graph.contextBlock && graph.contextBlock.ruleId === bp.ruleId && graph.contextBlock.source === bp.source && graph.contextBlock.target === bp.target);
+    ctx.save();
+    if (bSel) {
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+        graph.drawWire(ctx, bx1, by1, bx2, by2, graph.theme.tint(graph.theme.textDestructive, 0.28), 8, bWid);
+    }
+    ctx.globalAlpha = bHot ? 1 : 0.8;
+    ctx.setLineDash([6, 4]);
+    graph.drawWire(ctx, bx1, by1, bx2, by2, graph.theme.textDestructive, bHot ? graph.theme.wireWidthActive + (bSel ? 0.5 : 0) : graph.theme.wireWidth, bWid);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    var bR = bHot ? 8.5 : 7;
+    ctx.beginPath();
+    ctx.arc(bmx, bmy, bR, 0, Math.PI * 2);
+    ctx.fillStyle = "" + graph.theme.bgCanvas;
+    ctx.fill();
+    if (bHot) {
+        ctx.fillStyle = "" + graph.theme.tint(graph.theme.textDestructive, bSel ? 0.35 : 0.18);
+        ctx.fill();
+    }
+    ctx.strokeStyle = "" + graph.theme.textDestructive;
+    ctx.lineWidth = bHot ? 2 : 1.5;
+    ctx.stroke();
+    var bK = bHot ? 5.2 : 4.5;
+    ctx.beginPath();
+    ctx.moveTo(bmx - bK, bmy + bK);
+    ctx.lineTo(bmx + bK, bmy - bK);
+    ctx.stroke();
+    ctx.restore();
+}
+
+function paintNodes(graph, ctx) {
     var newMeterFrames = {};
     for (var ni2 = 0; ni2 < graph.nodes.length; ni2++) {
         var n2 = graph.nodes[ni2];
@@ -252,150 +303,143 @@ function paint(graph) {
                 rows: graph.meterRows(n2)
             };
     }
+    return newMeterFrames;
+}
 
-    if (graph.snapPreview) {
-        ctx.save();
-        ctx.fillStyle = "" + graph.theme.accent;
-        for (var spi = 0; spi < graph.snapPreview.ports.length; spi++) {
-            var spp = newPortPositions[graph.snapPreview.ports[spi]];
-            if (!spp)
-                continue;
-            var spr = graph.dockBarRect(spp.cx, spp.cy, graph.snapPreview.side === "source");
-            graph.roundRectPath(ctx, spr.x, spr.y, spr.w, spr.h, spr.h / 2);
-            ctx.fill();
-        }
-        ctx.restore();
+function paintSnapPreview(graph, ctx, newPortPositions) {
+    ctx.save();
+    ctx.fillStyle = "" + graph.theme.accent;
+    for (var spi = 0; spi < graph.snapPreview.ports.length; spi++) {
+        var spp = newPortPositions[graph.snapPreview.ports[spi]];
+        if (!spp)
+            continue;
+        var spr = graph.dockBarRect(spp.cx, spp.cy, graph.snapPreview.side === "source");
+        graph.roundRectPath(ctx, spr.x, spr.y, spr.w, spr.h, spr.h / 2);
+        ctx.fill();
     }
+    ctx.restore();
+}
 
-    if (graph.insertPreview) {
-        ctx.save();
-        ctx.setLineDash([6, 4]);
-        for (var gi = 0; gi < graph.insertPreview.add.length; gi++) {
-            var gOut = graph.insertPreview.add[gi][0];
-            var gIn = graph.insertPreview.add[gi][1];
-            var gFrom = newPortPositions[gOut];
-            var gTo = newPortPositions[gIn];
-            if (!gFrom || !gTo)
-                continue;
-            var gmt = graph.portMediaTypes[gOut];
-            if (!gmt || gmt === "Unknown")
-                gmt = graph.portMediaTypes[gIn];
-            ctx.globalAlpha = 0.85;
-            graph.drawWire(ctx, gFrom.cx, gFrom.cy, gTo.cx, gTo.cy, graph.signalColor(gmt), graph.theme.wireWidthActive);
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = "" + graph.signalColor(gmt);
-            ctx.beginPath();
-            ctx.arc(gFrom.cx, gFrom.cy, 3, 0, Math.PI * 2);
-            ctx.moveTo(gTo.cx + 3, gTo.cy);
-            ctx.arc(gTo.cx, gTo.cy, 3, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
+function paintInsertPreview(graph, ctx, newPortPositions) {
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    for (var gi = 0; gi < graph.insertPreview.add.length; gi++) {
+        var gOut = graph.insertPreview.add[gi][0];
+        var gIn = graph.insertPreview.add[gi][1];
+        var gFrom = newPortPositions[gOut];
+        var gTo = newPortPositions[gIn];
+        if (!gFrom || !gTo)
+            continue;
+        var gmt = graph.portMediaTypes[gOut];
+        if (!gmt || gmt === "Unknown")
+            gmt = graph.portMediaTypes[gIn];
+        ctx.globalAlpha = 0.85;
+        graph.drawWire(ctx, gFrom.cx, gFrom.cy, gTo.cx, gTo.cy, graph.signalColor(gmt), graph.theme.wireWidthActive);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "" + graph.signalColor(gmt);
+        ctx.beginPath();
+        ctx.arc(gFrom.cx, gFrom.cy, 3, 0, Math.PI * 2);
+        ctx.moveTo(gTo.cx + 3, gTo.cy);
+        ctx.arc(gTo.cx, gTo.cy, 3, 0, Math.PI * 2);
+        ctx.fill();
     }
+    ctx.restore();
+}
 
-    var fanOut = graph.connectFromPortId >= 0 && !graph.connectBlocking && graph.shiftHeld && graph.connectAllCount > 1;
-    if (fanOut) {
-        var fanDir = graph.connectFromDir;
-        var fanMouse = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);
-        var fanWires = [];
-        if (graph.connectAllPairs.length > 0) {
-            for (var fp = 0; fp < graph.connectAllPairs.length; fp++) {
-                var pair = graph.connectAllPairs[fp];
-                var pa = newPortPositions[pair.from] || graph.portPositions[pair.from];
-                var pb = newPortPositions[pair.to] || graph.portPositions[pair.to];
-                if (pa && pb)
-                    fanWires.push({ a: pa, b: { cx: pb.cx, cy: pb.cy }, port: pair.from, blocked: pair.blocked });
-            }
+function paintFanOutWires(graph, ctx, newPortPositions) {
+    var fanDir = graph.connectFromDir;
+    var fanMouse = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);
+    var fanWires = [];
+    if (graph.connectAllPairs.length > 0) {
+        for (var fp = 0; fp < graph.connectAllPairs.length; fp++) {
+            var pair = graph.connectAllPairs[fp];
+            var pa = newPortPositions[pair.from] || graph.portPositions[pair.from];
+            var pb = newPortPositions[pair.to] || graph.portPositions[pair.to];
+            if (pa && pb)
+                fanWires.push({ a: pa, b: { cx: pb.cx, cy: pb.cy }, port: pair.from, blocked: pair.blocked });
+        }
+    } else {
+        var fanSources = graph.connectAllSources(graph.connectFromPortId, fanDir);
+        for (var fs = 0; fs < fanSources.length; fs++) {
+            var sp = newPortPositions[fanSources[fs].id] || graph.portPositions[fanSources[fs].id];
+            if (sp)
+                fanWires.push({ a: sp, b: { cx: fanMouse.x, cy: fanMouse.y }, port: fanSources[fs].id, blocked: false });
+        }
+    }
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    for (var fw = 0; fw < fanWires.length; fw++) {
+        var w = fanWires[fw];
+        var wid = fw === 0 ? "drag" : "drag|" + fw;
+        var wcol = w.blocked ? graph.theme.textDestructive : graph.signalColor(graph.portMediaTypes[w.port]);
+        if (fanDir === "Input") {
+            graph.routeExtraWire(wid, w.b.cx, w.b.cy, w.a.cx, w.a.cy);
+            graph.drawWire(ctx, w.b.cx, w.b.cy, w.a.cx, w.a.cy, wcol, graph.theme.wireWidthActive, wid);
         } else {
-            var fanSources = graph.connectAllSources(graph.connectFromPortId, fanDir);
-            for (var fs = 0; fs < fanSources.length; fs++) {
-                var sp = newPortPositions[fanSources[fs].id] || graph.portPositions[fanSources[fs].id];
-                if (sp)
-                    fanWires.push({ a: sp, b: { cx: fanMouse.x, cy: fanMouse.y }, port: fanSources[fs].id, blocked: false });
-            }
+            graph.routeExtraWire(wid, w.a.cx, w.a.cy, w.b.cx, w.b.cy);
+            graph.drawWire(ctx, w.a.cx, w.a.cy, w.b.cx, w.b.cy, wcol, graph.theme.wireWidthActive, wid);
         }
+    }
+    ctx.restore();
+}
+
+function paintDragWire(graph, ctx, newPortPositions) {
+    var dragFrom = newPortPositions[graph.connectFromPortId] || graph.portPositions[graph.connectFromPortId];
+    if (dragFrom) {
+        var dragToC = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);
+        var dragColor = graph.connectBlocking || graph.connectTargetBlocked ? graph.theme.textDestructive : graph.signalColor(graph.portMediaTypes[graph.connectFromPortId]);
         ctx.save();
         ctx.setLineDash([4, 4]);
-        for (var fw = 0; fw < fanWires.length; fw++) {
-            var w = fanWires[fw];
-            var wid = fw === 0 ? "drag" : "drag|" + fw;
-            var wcol = w.blocked ? graph.theme.textDestructive : graph.signalColor(graph.portMediaTypes[w.port]);
-            if (fanDir === "Input") {
-                graph.routeExtraWire(wid, w.b.cx, w.b.cy, w.a.cx, w.a.cy);
-                graph.drawWire(ctx, w.b.cx, w.b.cy, w.a.cx, w.a.cy, wcol, graph.theme.wireWidthActive, wid);
-            } else {
-                graph.routeExtraWire(wid, w.a.cx, w.a.cy, w.b.cx, w.b.cy);
-                graph.drawWire(ctx, w.a.cx, w.a.cy, w.b.cx, w.b.cy, wcol, graph.theme.wireWidthActive, wid);
-            }
+        if (graph.connectFromDir === "Input") {
+            graph.routeExtraWire("drag", dragToC.x, dragToC.y, dragFrom.cx, dragFrom.cy);
+            graph.drawWire(ctx, dragToC.x, dragToC.y, dragFrom.cx, dragFrom.cy, dragColor, graph.theme.wireWidthActive, "drag");
+        } else {
+            graph.routeExtraWire("drag", dragFrom.cx, dragFrom.cy, dragToC.x, dragToC.y);
+            graph.drawWire(ctx, dragFrom.cx, dragFrom.cy, dragToC.x, dragToC.y, dragColor, graph.theme.wireWidthActive, "drag");
         }
-        ctx.restore();
-    } else if (graph.connectFromPortId >= 0) {
-        var dragFrom = newPortPositions[graph.connectFromPortId] || graph.portPositions[graph.connectFromPortId];
-        if (dragFrom) {
-            var dragToC = graph.toCanvas(graph.connectMouseX, graph.connectMouseY);
-            var dragColor = graph.connectBlocking || graph.connectTargetBlocked ? graph.theme.textDestructive : graph.signalColor(graph.portMediaTypes[graph.connectFromPortId]);
-            ctx.save();
-            ctx.setLineDash([4, 4]);
-            if (graph.connectFromDir === "Input") {
-                graph.routeExtraWire("drag", dragToC.x, dragToC.y, dragFrom.cx, dragFrom.cy);
-                graph.drawWire(ctx, dragToC.x, dragToC.y, dragFrom.cx, dragFrom.cy, dragColor, graph.theme.wireWidthActive, "drag");
-            } else {
-                graph.routeExtraWire("drag", dragFrom.cx, dragFrom.cy, dragToC.x, dragToC.y);
-                graph.drawWire(ctx, dragFrom.cx, dragFrom.cy, dragToC.x, dragToC.y, dragColor, graph.theme.wireWidthActive, "drag");
-            }
-            if (graph.connectBlocking || graph.connectTargetBlocked) {
-                ctx.setLineDash([]);
-                ctx.strokeStyle = "" + graph.theme.textDestructive;
-                ctx.lineWidth = 1.5 / graph.zoom;
-                var br = 6 / graph.zoom;
-                ctx.beginPath();
-                ctx.arc(dragToC.x, dragToC.y, br, 0, Math.PI * 2);
-                ctx.moveTo(dragToC.x - br * 0.7, dragToC.y + br * 0.7);
-                ctx.lineTo(dragToC.x + br * 0.7, dragToC.y - br * 0.7);
-                ctx.stroke();
-            }
-            ctx.restore();
-        }
-    }
-
-    if (graph.selectDragging) {
-        var sc1 = graph.toCanvas(graph.selectStartX, graph.selectStartY);
-        var sc2 = graph.toCanvas(graph.selectEndX, graph.selectEndY);
-        ctx.beginPath();
-        ctx.rect(Math.min(sc1.x, sc2.x), Math.min(sc1.y, sc2.y), Math.abs(sc2.x - sc1.x), Math.abs(sc2.y - sc1.y));
-        ctx.fillStyle = "" + graph.theme.accentFaint;
-        ctx.fill();
-        ctx.strokeStyle = "" + graph.theme.accent;
-        ctx.lineWidth = 1 / graph.zoom;
-        ctx.stroke();
-    }
-
-    if (graph.activeSnapLines.length > 0) {
-        ctx.save();
-        ctx.setLineDash([4 / graph.zoom, 4 / graph.zoom]);
-        ctx.strokeStyle = "" + graph.theme.textMuted;
-        ctx.lineWidth = 1 / graph.zoom;
-        for (var si = 0; si < graph.activeSnapLines.length; si++) {
-            var sl = graph.activeSnapLines[si];
+        if (graph.connectBlocking || graph.connectTargetBlocked) {
+            ctx.setLineDash([]);
+            ctx.strokeStyle = "" + graph.theme.textDestructive;
+            ctx.lineWidth = 1.5 / graph.zoom;
+            var br = 6 / graph.zoom;
             ctx.beginPath();
-            if (sl.axis === "x") {
-                ctx.moveTo(sl.pos, visTop);
-                ctx.lineTo(sl.pos, visBottom);
-            } else {
-                ctx.moveTo(visLeft, sl.pos);
-                ctx.lineTo(visRight, sl.pos);
-            }
+            ctx.arc(dragToC.x, dragToC.y, br, 0, Math.PI * 2);
+            ctx.moveTo(dragToC.x - br * 0.7, dragToC.y + br * 0.7);
+            ctx.lineTo(dragToC.x + br * 0.7, dragToC.y - br * 0.7);
             ctx.stroke();
         }
         ctx.restore();
     }
+}
 
+function paintSelectionRect(graph, ctx) {
+    var sc1 = graph.toCanvas(graph.selectStartX, graph.selectStartY);
+    var sc2 = graph.toCanvas(graph.selectEndX, graph.selectEndY);
+    ctx.beginPath();
+    ctx.rect(Math.min(sc1.x, sc2.x), Math.min(sc1.y, sc2.y), Math.abs(sc2.x - sc1.x), Math.abs(sc2.y - sc1.y));
+    ctx.fillStyle = "" + graph.theme.accentFaint;
+    ctx.fill();
+    ctx.strokeStyle = "" + graph.theme.accent;
+    ctx.lineWidth = 1 / graph.zoom;
+    ctx.stroke();
+}
+
+function paintSnapLines(graph, ctx, visLeft, visTop, visRight, visBottom) {
+    ctx.save();
+    ctx.setLineDash([4 / graph.zoom, 4 / graph.zoom]);
+    ctx.strokeStyle = "" + graph.theme.textMuted;
+    ctx.lineWidth = 1 / graph.zoom;
+    for (var si = 0; si < graph.activeSnapLines.length; si++) {
+        var sl = graph.activeSnapLines[si];
+        ctx.beginPath();
+        if (sl.axis === "x") {
+            ctx.moveTo(sl.pos, visTop);
+            ctx.lineTo(sl.pos, visBottom);
+        } else {
+            ctx.moveTo(visLeft, sl.pos);
+            ctx.lineTo(visRight, sl.pos);
+        }
+        ctx.stroke();
+    }
     ctx.restore();
-    graph.portPositions = newPortPositions;
-    graph.meterFrames = newMeterFrames;
-    graph.dockBarFrames = newDockFrames;
-    graph.snapRedirect = newRedirect;
-    if (newDockIds.join(",") !== graph.dockBarIds.join(","))
-        graph.dockBarIds = newDockIds;
-    graph.updateScrollBars();
 }

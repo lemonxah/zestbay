@@ -74,7 +74,8 @@ impl qobject::AppController {
         self.set_target_muted(node_id, mute);
     }
 
-    pub fn set_node_hw_volume(self: Pin<&mut Self>, node_id: u32, volume: f64) {
+    pub fn set_node_hw_volume(mut self: Pin<&mut Self>, node_id: u32, volume: f64) {
+        self.as_mut().release_hw_memory(node_id);
         if let Some(ref tx) = self.rust().cmd_tx {
             let _ = tx.send(PwCommand::SetNodeHwVolume {
                 node_id,

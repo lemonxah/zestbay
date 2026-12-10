@@ -57,6 +57,9 @@ impl qobject::AppController {
     }
 
     pub(super) fn retry_pending_links(mut self: Pin<&mut Self>) {
+        if self.rust().pw_reconnecting {
+            return;
+        }
         let Some(graph) = self.rust().graph.clone() else {
             return;
         };

@@ -10,7 +10,7 @@ impl FilterProcessor for Lv2PluginInstance {
     const FORMAT: &'static str = "LV2";
 
     unsafe fn process_cycle(
-        instance: *mut Self,
+        instance: *const Self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         samples: usize,
@@ -18,9 +18,7 @@ impl FilterProcessor for Lv2PluginInstance {
         midi_out: &mut MidiSink,
     ) -> u64 {
         unsafe {
-            let instance = &mut *instance;
-            instance.process(inputs, outputs, samples, midi, midi_out);
-            instance.last_worker_ns
+            (*instance).process(inputs, outputs, samples, midi, midi_out)
         }
     }
 }

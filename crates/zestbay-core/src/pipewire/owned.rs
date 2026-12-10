@@ -213,12 +213,8 @@ unsafe extern "C" fn on_pass_process(
             }
         }
         if !d.midi_out.is_null() {
-            let midi = if d.midi_in.is_null() {
-                std::ptr::null_mut()
-            } else {
-                pipewire::sys::pw_filter_get_dsp_buffer(d.midi_in, 0)
-            };
-            crate::midi::processing::write_midi_output(d.midi_out, midi);
+            let midi = crate::midi::processing::midi_input(d.midi_in);
+            crate::midi::processing::write_midi_sequence(d.midi_out, midi);
         }
     }
 }

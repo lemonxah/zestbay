@@ -1,4 +1,5 @@
 version := `grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/'`
+manifests := "Cargo.toml crates/ui-bridge/Cargo.toml crates/zestbay-core/Cargo.toml crates/zestbay-ctl/Cargo.toml"
 
 [doc('Show current version')]
 current:
@@ -6,7 +7,7 @@ current:
 
 [doc('Bump version: just bump 0.3.0')]
 bump new_version:
-    sed -i '0,/^version = ".*"/s//version = "{{new_version}}"/' Cargo.toml
+    sed -i '0,/^version = ".*"/s//version = "{{new_version}}"/' {{manifests}}
     cargo update --workspace
     sed -i 's/^pkgver=.*/pkgver={{new_version}}/' pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD
     sed -i 's/^Version:.*/Version:        {{new_version}}/' pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
@@ -41,10 +42,12 @@ install: build
     @echo "Installed"
     @echo "KDE keeps loaded icons in memory: run 'systemctl --user restart plasma-plasmashell' (or log out and in) to see a new icon."
 
-[doc('Bump, commit, tag, and push. Optional message: just release 0.5.0 "fix remapping"')]
+[doc('Test, bump, commit, tag, and push. Stops before changing anything if a test fails. Optional message: just release 0.5.0 "fix remapping"')]
 release new_version msg="":
+    @git diff --quiet HEAD || { echo "There are uncommitted changes. Commit them first: the tests run on the files on disk, but the release is made from what is committed."; exit 1; }
+    just preflight
     just bump {{new_version}}
-    git add Cargo.toml Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
+    git add {{manifests}} Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
     if git diff --cached --quiet; then \
         echo "Version bump already committed; continuing release"; \
     else \
@@ -82,6 +85,30 @@ zestins-deb image="ubuntu:24.04":
 zestins-rpm image="fedora:latest":
     pkg/rpm/build-zestins-rpm.sh --container {{image}}
 
+[doc('Live tests: a private PipeWire, a real ZestBay and real plugin hosts (never touches your own audio)')]
+test-live: zestins
+    cargo build --workspace
+    cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --skip soak:: --skip bench:: --skip sweep::
+
+[doc('Soak: random adds, removals, crashes, restarts, rate and period changes for the given minutes, with up to the given number of plugins')]
+soak minutes="10" plugins="8": zestins
+    cargo build --workspace
+    ZESTBAY_SOAK_SECONDS=$(( {{minutes}} * 60 )) ZESTBAY_SOAK_PLUGINS={{plugins}} cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --nocapture --exact soak::soak
+
+[doc('Measure gaps, late cycles, XRUNs, CPU and memory over sample rates, periods and plugin counts')]
+bench: zestins
+    cargo build --workspace
+    cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --nocapture --exact bench::bench
+
+[doc('Keep the last `just bench` run as the baseline later runs are compared with')]
+bench-baseline:
+    cp target/debug/live-bench/latest.json target/debug/live-bench/baseline.json
+
+[doc('Load every installed plugin in turn in the sandbox (optionally only those matching a word) and report which fail')]
+test-plugins filter="": zestins
+    cargo build --workspace
+    ZESTBAY_SWEEP_FILTER="{{filter}}" cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --nocapture --exact sweep::sweep
+
 test-qml:
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests/qml
 
@@ -90,3 +117,6 @@ test-dsp:
 
 check: test test-qml test-dsp
     cargo clippy --workspace --all-targets --locked -- -D warnings
+
+[doc('What a release must pass: every check, then the live tests')]
+preflight: check test-live

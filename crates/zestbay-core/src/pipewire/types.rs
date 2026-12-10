@@ -201,6 +201,7 @@ pub enum PwEvent {
     LinkChanged(Link),
     LinkRemoved(ObjectId),
     Error(String),
+    Connected,
     BatchComplete,
     DevicesChanged,
     Plugin(PluginEvent),
@@ -227,6 +228,8 @@ pub enum PwCommand {
         plugin_state: Option<Vec<u8>>,
         stable_id: String,
         enabled: bool,
+        #[serde(default)]
+        hold: bool,
     },
     RemovePlugin {
         instance_id: u64,
@@ -243,6 +246,10 @@ pub enum PwCommand {
     SetPluginEnabled {
         instance_id: u64,
         enabled: bool,
+    },
+    SetPluginHold {
+        instance_id: u64,
+        hold: bool,
     },
     RenamePlugin {
         instance_id: u64,
@@ -368,6 +375,8 @@ pub enum PluginEvent {
         instance_id: u64,
         reason: String,
         will_restart: bool,
+        #[serde(default)]
+        held: bool,
     },
     CpuSnapshot {
         instance_id: u64,

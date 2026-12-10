@@ -1,6 +1,6 @@
 [package]
 name = "zestbay-core"
-version = "1.2.13"
+version = "1.4.3"
 edition = "2024"
 rust-version = "1.88"
 description = "PipeWire graph and plugin hosting core for ZestBay"
@@ -33,3 +33,6 @@ uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 rtrb = "0.3"
 alsa = "0.12"
+
+[lints]
+workspace = true

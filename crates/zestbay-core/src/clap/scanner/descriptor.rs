@@ -1,0 +1,256 @@
+use super::*;
+
+pub(super) unsafe fn describe_plugin(
+    desc: &clap_sys::plugin::clap_plugin_descriptor,
+    path_str: &str,
+) -> Option<PluginInfo> {
+    let (id, name, vendor) = unsafe { descriptor_names(desc) }?;
+
+    let features = parse_features(desc.features);
+    let category = category_from_features(&features);
+
+    let is_instrument = features.iter().any(|f| f == "instrument");
+    let (audio_inputs, audio_outputs) = if is_instrument {
+        (0, 2)
+    } else {
+        (2, 2)
+    };
+
+    let has_ui = true;
+
+    Some(PluginInfo {
+        uri: id,
+        name,
+        format: PluginFormat::Clap,
+        category,
+        author: vendor,
+        ports: Vec::new(),
+        audio_inputs,
+        audio_outputs,
+        control_inputs: 0,
+        control_outputs: 0,
+        required_features: Vec::new(),
+        compatible: true,
+        has_ui,
+        library_path: path_str.to_string(),
+        ladspa_ids: Vec::new(),
+    })
+}
+
+unsafe fn descriptor_names(
+    desc: &clap_sys::plugin::clap_plugin_descriptor,
+) -> Option<(String, String, Option<String>)> {
+    unsafe {
+        let id = if desc.id.is_null() {
+            return None;
+        } else {
+            CStr::from_ptr(desc.id)
+                .to_str()
+                .unwrap_or("")
+                .to_string()
+        };
+
+        let name = if desc.name.is_null() {
+            id.clone()
+        } else {
+            CStr::from_ptr(desc.name)
+                .to_str()
+                .unwrap_or(&id)
+                .to_string()
+        };
+
+        let vendor = if !desc.vendor.is_null() {
+            let s = CStr::from_ptr(desc.vendor)
+                .to_str()
+                .unwrap_or("")
+                .to_string();
+            if s.is_empty() { None } else { Some(s) }
+        } else {
+            None
+        };
+
+        Some((id, name, vendor))
+    }
+}
+
+fn parse_features(features_ptr: *const *const std::ffi::c_char) -> Vec<String> {
+    let mut features = Vec::new();
+    if features_ptr.is_null() {
+        return features;
+    }
+    unsafe {
+        let mut i = 0;
+        loop {
+            let p = *features_ptr.add(i);
+            if p.is_null() {
+                break;
+            }
+            if let Ok(s) = CStr::from_ptr(p).to_str() {
+                features.push(s.to_string());
+            }
+            i += 1;
+        }
+    }
+    features
+}
+
+fn category_from_features(features: &[String]) -> PluginCategory {
+    for f in features {
+        let f = f.to_lowercase();
+        match f.as_str() {
+            "reverb" => return PluginCategory::Reverb,
+            "delay" => return PluginCategory::Delay,
+            "distortion" => return PluginCategory::Distortion,
+            "compressor" => return PluginCategory::Compressor,
+            "limiter" => return PluginCategory::Limiter,
+            "equalizer" | "eq" => return PluginCategory::Equaliser,
+            "filter" => return PluginCategory::Filter,
+            "chorus" | "flanger" | "phaser" => return PluginCategory::Chorus,
+            "amplifier" => return PluginCategory::Amplifier,
+            "mixer" => return PluginCategory::Mixer,
+            "instrument" | "synthesizer" | "sampler" => return PluginCategory::Instrument,
+            "analyzer" => return PluginCategory::Analyser,
+            "utility" => return PluginCategory::Utility,
+            "spatial" | "surround" => return PluginCategory::Spatial,
+            "generator" => return PluginCategory::Generator,
+            _ => {}
+        }
+    }
+    if features.iter().any(|f| f == "audio-effect") {
+        return PluginCategory::Filter;
+    }
+    if features.iter().any(|f| f == "instrument") {
+        return PluginCategory::Instrument;
+    }
+    PluginCategory::Other("CLAP".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn category_reverb() {
+        assert_eq!(category_from_features(&[s("reverb")]), PluginCategory::Reverb);
+    }
+
+    #[test]
+    fn category_delay() {
+        assert_eq!(category_from_features(&[s("delay")]), PluginCategory::Delay);
+    }
+
+    #[test]
+    fn category_distortion() {
+        assert_eq!(category_from_features(&[s("distortion")]), PluginCategory::Distortion);
+    }
+
+    #[test]
+    fn category_compressor() {
+        assert_eq!(category_from_features(&[s("compressor")]), PluginCategory::Compressor);
+    }
+
+    #[test]
+    fn category_limiter() {
+        assert_eq!(category_from_features(&[s("limiter")]), PluginCategory::Limiter);
+    }
+
+    #[test]
+    fn category_eq_variants() {
+        assert_eq!(category_from_features(&[s("equalizer")]), PluginCategory::Equaliser);
+        assert_eq!(category_from_features(&[s("eq")]), PluginCategory::Equaliser);
+    }
+
+    #[test]
+    fn category_filter() {
+        assert_eq!(category_from_features(&[s("filter")]), PluginCategory::Filter);
+    }
+
+    #[test]
+    fn category_chorus_variants() {
+        assert_eq!(category_from_features(&[s("chorus")]), PluginCategory::Chorus);
+        assert_eq!(category_from_features(&[s("flanger")]), PluginCategory::Chorus);
+        assert_eq!(category_from_features(&[s("phaser")]), PluginCategory::Chorus);
+    }
+
+    #[test]
+    fn category_amplifier() {
+        assert_eq!(category_from_features(&[s("amplifier")]), PluginCategory::Amplifier);
+    }
+
+    #[test]
+    fn category_mixer() {
+        assert_eq!(category_from_features(&[s("mixer")]), PluginCategory::Mixer);
+    }
+
+    #[test]
+    fn category_instrument_variants() {
+        assert_eq!(category_from_features(&[s("instrument")]), PluginCategory::Instrument);
+        assert_eq!(category_from_features(&[s("synthesizer")]), PluginCategory::Instrument);
+        assert_eq!(category_from_features(&[s("sampler")]), PluginCategory::Instrument);
+    }
+
+    #[test]
+    fn category_analyzer() {
+        assert_eq!(category_from_features(&[s("analyzer")]), PluginCategory::Analyser);
+    }
+
+    #[test]
+    fn category_utility() {
+        assert_eq!(category_from_features(&[s("utility")]), PluginCategory::Utility);
+    }
+
+    #[test]
+    fn category_spatial_variants() {
+        assert_eq!(category_from_features(&[s("spatial")]), PluginCategory::Spatial);
+        assert_eq!(category_from_features(&[s("surround")]), PluginCategory::Spatial);
+    }
+
+    #[test]
+    fn category_generator() {
+        assert_eq!(category_from_features(&[s("generator")]), PluginCategory::Generator);
+    }
+
+    #[test]
+    fn category_audio_effect_fallback() {
+        assert_eq!(category_from_features(&[s("audio-effect")]), PluginCategory::Filter);
+    }
+
+    #[test]
+    fn category_instrument_broad_fallback() {
+        assert_eq!(category_from_features(&[s("instrument")]), PluginCategory::Instrument);
+    }
+
+    #[test]
+    fn category_unknown_fallback() {
+        assert_eq!(
+            category_from_features(&[s("something-unknown")]),
+            PluginCategory::Other("CLAP".to_string()),
+        );
+    }
+
+    #[test]
+    fn category_empty_features() {
+        assert_eq!(
+            category_from_features(&[]),
+            PluginCategory::Other("CLAP".to_string()),
+        );
+    }
+
+    #[test]
+    fn category_first_recognized_wins() {
+        assert_eq!(
+            category_from_features(&[s("audio-effect"), s("reverb"), s("delay")]),
+            PluginCategory::Reverb,
+        );
+    }
+
+    #[test]
+    fn category_case_insensitive() {
+        assert_eq!(category_from_features(&[s("REVERB")]), PluginCategory::Reverb);
+        assert_eq!(category_from_features(&[s("Delay")]), PluginCategory::Delay);
+    }
+
+    fn s(v: &str) -> String {
+        v.to_string()
+    }
+}

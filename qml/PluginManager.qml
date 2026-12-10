@@ -275,8 +275,8 @@ ZbWindow {
 
                         ZbButton {
                             readonly property string runState: pluginManager.selectedPlugin && pluginManager.selectedPlugin.runState ? pluginManager.selectedPlugin.runState : "running"
-                            visible: runState === "stopped" || runState === "kept off"
-                            text: "Start"
+                            visible: runState === "stopped" || runState === "kept off" || runState === "crash bypass"
+                            text: runState === "crash bypass" ? "Run again" : "Start"
                             onClicked: {
                                 if (pluginManager.selectedPlugin) {
                                     pluginManager.controller.start_plugin(pluginManager.selectedPlugin.stableId)

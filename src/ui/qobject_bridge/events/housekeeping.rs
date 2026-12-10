@@ -1,0 +1,47 @@
+use super::*;
+
+impl qobject::AppController {
+    pub(super) fn poll_other_sources(mut self: Pin<&mut Self>) {
+        let scheme = crate::color_scheme::current();
+        if scheme != self.rust().desktop_color_scheme {
+            self.as_mut().set_desktop_color_scheme(scheme);
+        }
+        self.as_mut().poll_custom_themes();
+        self.as_mut().poll_plugin_scan();
+        self.as_mut().poll_osc();
+        self.as_mut().poll_control();
+        self.as_mut().poll_shortcuts();
+        self.as_mut().poll_nsm();
+        self.as_mut().poll_session_swap();
+        if !self.rust().rules_loaded {
+            self.as_mut().rust_mut().rules_loaded = true;
+            self.as_mut().load_rules_and_default_node();
+        }
+    }
+
+    pub(super) fn report_errors(mut self: Pin<&mut Self>, tick: &mut EventTick) {
+        tick.errors.extend(take_config_errors());
+        if !tick.errors.is_empty() {
+            let qmsg = QString::from(&tick.errors.join("\n\n"));
+            self.as_mut().error_occurred(qmsg);
+        }
+    }
+
+    pub(super) fn sample_cpu_usage(mut self: Pin<&mut Self>) {
+        let mut prev_ticks = self.rust().prev_cpu_ticks;
+        let mut prev_time = self.rust().prev_cpu_time;
+        let mut avg = self.rust().cpu_avg;
+        let cpu_str = measure_cpu_usage(&mut prev_ticks, &mut prev_time, &mut avg);
+        self.as_mut().rust_mut().prev_cpu_ticks = prev_ticks;
+        self.as_mut().rust_mut().prev_cpu_time = prev_time;
+        self.as_mut().rust_mut().cpu_avg = avg;
+        {
+            let h = &mut self.as_mut().rust_mut().cpu_history;
+            if h.len() >= 120 {
+                h.remove(0);
+            }
+            h.push(avg);
+        }
+        self.as_mut().set_cpu_usage(QString::from(&cpu_str));
+    }
+}
