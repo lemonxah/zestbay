@@ -26,6 +26,9 @@ pub(super) fn status(data: &Value) {
         if b(data, "scanning") { ", scanning" } else { "" }
     );
     println!("Graph     {} nodes, {} links", s(data, "nodes"), s(data, "links"));
+    for place in data["uneven"].as_array().into_iter().flatten() {
+        println!("Timing    sound reaches {} up to {} apart", s(place, "node"), duration(place, "samples"));
+    }
     let default = s(data, "defaultNode");
     println!("Default   {}", if default.is_empty() { "none".into() } else { default });
     println!("CPU       {}%", num(f(data, "cpu").unwrap_or(0.0)));

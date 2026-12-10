@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_void};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use clap_sys::ext::params::{
     CLAP_PARAM_RESCAN_ALL, CLAP_PARAM_RESCAN_INFO, CLAP_PARAM_RESCAN_VALUES, clap_host_params,
     clap_param_clear_flags, clap_param_rescan_flags, clap_plugin_params,
 };
+use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_host_latency, clap_plugin_latency};
 use clap_sys::ext::state::{clap_host_state, clap_plugin_state};
 use clap_sys::host::clap_host;
 use clap_sys::id::clap_id;
@@ -52,6 +53,7 @@ pub(crate) struct HostData {
     restart_requested: AtomicBool,
     flush_requested: AtomicBool,
     rescan_flags: AtomicU32,
+    latency_changed: AtomicBool,
 }
 
 pub struct ClapPluginInstance {
@@ -72,6 +74,7 @@ pub struct ClapPluginInstance {
 
     pub params: Vec<ClapParam>,
     id_index: Vec<(clap_id, usize)>,
+    cookies: Vec<AtomicPtr<c_void>>,
     params_ext: *const clap_plugin_params,
     state_ext: *const clap_plugin_state,
 
@@ -81,6 +84,7 @@ pub struct ClapPluginInstance {
     pub sample_rate: f64,
     activated: Cell<bool>,
     parked: Cell<bool>,
+    latency: Cell<Option<u32>>,
 
     gate: RtGate,
     process_count: AtomicU64,
@@ -176,6 +180,22 @@ impl ClapPluginInstance {
 
     pub fn set_bypassed(&self, bypassed: bool) {
         self.bypassed.store(bypassed, Ordering::Relaxed);
+    }
+
+    pub fn latency(&self) -> u32 {
+        if !self.activated.get() {
+            return 0;
+        }
+        if !self.host_data.latency_changed.swap(false, Ordering::AcqRel)
+            && let Some(samples) = self.latency.get()
+        {
+            return samples;
+        }
+        let ext: *const clap_plugin_latency = unsafe { get_plugin_ext(self.plugin, CLAP_EXT_LATENCY) };
+        let get = (!ext.is_null()).then(|| unsafe { (*ext).get }).flatten();
+        let samples = get.map_or(0, |get| unsafe { get(self.plugin) });
+        self.latency.set(Some(samples));
+        samples
     }
 
     pub fn is_bypassed(&self) -> bool {

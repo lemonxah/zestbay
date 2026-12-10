@@ -24,6 +24,13 @@ impl Sandbox {
             .unwrap_or_default()
     }
 
+    pub(crate) fn node_latency(&self, name: &str) -> Option<u64> {
+        self.pipewire_nodes()
+            .iter()
+            .find(|o| o["info"]["props"]["node.name"] == name)
+            .and_then(|o| o["info"]["params"]["ProcessLatency"][0]["rate"].as_u64())
+    }
+
     pub(crate) fn host_pid(&self, name: &str) -> Option<u32> {
         let objects = self.pipewire_nodes();
         let client = objects

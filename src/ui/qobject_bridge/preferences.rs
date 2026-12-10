@@ -45,6 +45,7 @@ impl qobject::AppController {
         }
         self.as_mut().rust_mut().prefs = Preferences::default();
         save_preferences(&self.rust().prefs);
+        crate::plugin::ALIGN_LATENCY.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::PASSIVE_EFFECTS.store(false, std::sync::atomic::Ordering::Relaxed);
         self.as_mut().apply_plugin_recovery();
         let exclusive = self.rust().prefs.patchbay_exclusive;
@@ -163,6 +164,9 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_palette")]
     pub palette: String,
 
+    #[serde(default = "Preferences::default_align_latency")]
+    pub align_latency: bool,
+
     #[serde(default)]
     pub passive_plugins: bool,
 
@@ -276,6 +280,9 @@ impl Preferences {
     pub(super) fn default_palette() -> String {
         "zest".to_string()
     }
+    pub(super) fn default_align_latency() -> bool {
+        true
+    }
     pub(super) fn default_hide_unnamed_nodes() -> bool {
         true
     }
@@ -320,6 +327,7 @@ impl Default for Preferences {
             gradient_wires: false,
             column_wrap: 0,
             palette: Self::default_palette(),
+            align_latency: Self::default_align_latency(),
             passive_plugins: false,
             hide_unnamed_nodes: Self::default_hide_unnamed_nodes(),
             media_names: false,

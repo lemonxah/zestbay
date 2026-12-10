@@ -17,6 +17,7 @@ mod features;
 mod instantiate;
 mod params;
 mod ports;
+mod position;
 mod process;
 mod state;
 
@@ -92,10 +93,12 @@ pub struct Lv2PluginInstance {
     pub control_outputs: Vec<ControlPort>,
     pub midi_output_names: Vec<String>,
     midi_out_slots: Vec<usize>,
+    latency_slot: Option<usize>,
     pub port_updates: SharedPortUpdates,
     atom_sequence_urid: u32,
     atom_chunk_urid: u32,
     midi_event_urid: u32,
+    position_event: Box<[u8]>,
     bypassed: AtomicBool,
     pub sample_rate: f64,
     state_iface: Option<std::ptr::NonNull<LV2_State_Interface>>,
@@ -119,6 +122,13 @@ pub struct ControlPort {
 }
 
 impl Lv2PluginInstance {
+    pub fn latency(&self) -> u32 {
+        match self.latency_slot {
+            Some(k) => samples_from_port(self.port_updates.control_outputs[k].value.load()),
+            None => 0,
+        }
+    }
+
     pub fn lv2_handle_ptr(&self) -> *mut c_void {
         self.lv2_handle
     }

@@ -1,3 +1,4 @@
+mod alignment;
 mod alsa_hw;
 mod listen;
 mod manager;
@@ -8,6 +9,7 @@ mod types;
 
 use std::sync::atomic::AtomicBool;
 
+pub(crate) use mixer::process_latency_pod;
 pub use state::GraphState;
 pub use types::*;
 

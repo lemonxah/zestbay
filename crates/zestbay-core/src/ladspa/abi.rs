@@ -120,6 +120,23 @@ pub struct ControlMeta {
     pub steps: u32,
 }
 
+const CRASHES_BELOW: [(c_ulong, usize, f32); 1] = [(1605, 2, 0.001)];
+
+fn safe_range(unique_id: c_ulong, port: usize, mut meta: ControlMeta) -> ControlMeta {
+    for (id, index, lowest) in CRASHES_BELOW {
+        if id == unique_id && index == port {
+            meta.min = meta.min.max(lowest);
+            meta.default = meta.default.max(lowest);
+        }
+    }
+    meta
+}
+
+pub unsafe fn port_control_meta(desc: &Descriptor, port: usize, sample_rate: f64) -> ControlMeta {
+    let hint = unsafe { *desc.port_range_hints.add(port) };
+    safe_range(desc.unique_id, port, control_meta(hint, sample_rate))
+}
+
 pub fn control_meta(hint: PortRangeHint, sample_rate: f64) -> ControlMeta {
     let h = hint.hint;
     let scale = if h & HINT_SAMPLE_RATE != 0 { sample_rate as f32 } else { 1.0 };
@@ -191,6 +208,15 @@ mod tests {
 
     fn hint(h: c_int, lower: f32, upper: f32) -> PortRangeHint {
         PortRangeHint { hint: h, lower, upper }
+    }
+
+    #[test]
+    fn the_reverse_delay_is_kept_off_the_zero_that_crashes_it() {
+        let meta = control_meta(hint(HINT_BOUNDED_BELOW | HINT_BOUNDED_ABOVE, 0.0, 5.0), 48000.0);
+        assert_eq!(safe_range(1605, 2, meta).min, 0.001);
+        assert_eq!(safe_range(1605, 2, meta).default, 0.001);
+        assert_eq!(safe_range(1605, 1, meta), meta);
+        assert_eq!(safe_range(1606, 2, meta), meta);
     }
 
     #[test]

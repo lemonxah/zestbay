@@ -10,6 +10,7 @@ impl Host {
 
         self.drain_filter_events();
         self.report_param_changes(now);
+        self.tick_latency(now);
         self.report_lsp_mixer_labels(now);
         self.release_lv2_zombies();
         self.check_sample_rates(now);

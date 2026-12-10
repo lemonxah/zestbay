@@ -16,6 +16,14 @@ PrefsSection {
     ZbDivider { Layout.fillWidth: true }
     PrefsToggleRow {
         dialog: advancedSection.dialog
+        title: "Keep parallel plugins in time"
+        description: "Some plugins need a moment to work, which puts their sound slightly behind. When sound splits through plugins and meets again, delay the quicker route so both arrive together. A single chain is never delayed."
+        key: "align_latency"
+        fallback: true
+    }
+    ZbDivider { Layout.fillWidth: true }
+    PrefsToggleRow {
+        dialog: advancedSection.dialog
         title: "Let idle devices sleep"
         description: "Mark effect plugins as passive, so a mic or output linked only through plugins can suspend when nothing else uses it. Off keeps chains like mic \u2192 effect \u2192 headset running. Applies to plugins added or reloaded afterwards."
         key: "passive_plugins"

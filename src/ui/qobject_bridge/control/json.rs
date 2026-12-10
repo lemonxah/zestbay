@@ -60,6 +60,10 @@ impl qobject::AppController {
             .selected_name(&info.stable_id, &info.plugin_uri)
             .unwrap_or("")
             .to_string();
+        let alignment = self.rust().graph.as_ref().map(|g| g.alignment()).unwrap_or_default();
+        let samples = |of: &std::collections::HashMap<u32, u32>| {
+            info.pw_node_id.and_then(|node| of.get(&node).copied()).unwrap_or(0)
+        };
         json!({
             "id": id,
             "key": crate::osc::slug(&info.display_name),
@@ -73,6 +77,9 @@ impl qobject::AppController {
             "state": if info.active { info.run_state.as_str() } else { "not loaded" },
             "preset": preset,
             "overruns": crate::plugin::cpu_stats::global_cpu_tracker().overruns(id),
+            "latency": samples(&alignment.latency),
+            "delay": samples(&alignment.delay),
+            "rate": alignment.rate,
         })
     }
 

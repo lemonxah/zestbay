@@ -275,6 +275,12 @@ impl qobject::AppController {
                     self.as_mut().toggle_patchbay_hide_unnamed(v);
                 }
             }
+            "align_latency" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.align_latency = v;
+                    crate::plugin::ALIGN_LATENCY.store(v, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             "passive_plugins" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.passive_plugins = v;

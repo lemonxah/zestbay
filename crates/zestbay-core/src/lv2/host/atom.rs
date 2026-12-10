@@ -72,12 +72,18 @@ pub(super) fn fill_atom_input(
     buf: &mut [u8],
     sequence_type_urid: u32,
     midi_event_urid: u32,
+    position_event: &[u8],
     ui_atoms: &AtomPortBuffer,
     midi_events: &[crate::midi::processing::RawMidiEvent],
 ) -> usize {
     init_atom_input(buf, sequence_type_urid);
     let cap = buf.len();
     let mut write_pos = 16usize;
+    if cap >= write_pos + position_event.len() {
+        buf[write_pos..write_pos + position_event.len()].copy_from_slice(position_event);
+        write_pos += position_event.len();
+    }
+    let first = write_pos;
 
     while cap - write_pos >= 16 {
         match ui_atoms.pop_into_rt(&mut buf[write_pos + 8..]) {
@@ -96,7 +102,7 @@ pub(super) fn fill_atom_input(
                 write_pos = padded_end;
             }
             MsgPop::TooLarge(_) => {
-                if write_pos == 16 {
+                if write_pos == first {
                     ui_atoms.discard_rt();
                     continue;
                 }
@@ -243,7 +249,7 @@ mod tests {
             size: 3,
         }];
         let mut buf = vec![0u8; 256];
-        let total = fill_atom_input(&mut buf, 1, 2, &ui, &midi);
+        let total = fill_atom_input(&mut buf, 1, 2, &[], &ui, &midi);
 
         assert_eq!(total, 16 + 24 + 24 + 24);
         assert_eq!(read_u32(&buf, 0) as usize, total - 8);
@@ -267,7 +273,7 @@ mod tests {
         ui.write(&make_atom(1, &[0u8; 16]));
         ui.write(&make_atom(1, &[0u8; 16]));
         let mut buf = vec![0u8; 16 + 32 + 8];
-        fill_atom_input(&mut buf, 1, 2, &ui, &[]);
+        fill_atom_input(&mut buf, 1, 2, &[], &ui, &[]);
         assert_eq!(read_u32(&buf, 0), 8 + 32);
         assert!(ui.read().is_some());
     }
@@ -278,7 +284,7 @@ mod tests {
         ui.write(&make_atom(1, &[0u8; 200]));
         ui.write(&make_atom(1, &[9u8; 4]));
         let mut buf = vec![0u8; 64];
-        fill_atom_input(&mut buf, 1, 2, &ui, &[]);
+        fill_atom_input(&mut buf, 1, 2, &[], &ui, &[]);
         assert_eq!(read_u32(&buf, 0), 8 + 24);
         assert_eq!(&buf[32..36], &[9, 9, 9, 9]);
     }

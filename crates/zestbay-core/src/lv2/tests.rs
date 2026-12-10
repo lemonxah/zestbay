@@ -6,7 +6,7 @@ use crate::plugin::types::{PluginInfo, PluginPortType};
 use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const RATE: f64 = 48000.0;
 const BLOCK: usize = 256;
@@ -32,7 +32,18 @@ fn bundle_dir() -> &'static PathBuf {
     })
 }
 
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LILV: Mutex<()> = Mutex::new(());
+    LILV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn scanned(world: &lilv::World) -> Vec<PluginInfo> {
+    let _turn = one_at_a_time();
+    scanner::scan_plugins_with_world(world)
+}
+
 fn world() -> lilv::World {
+    let _turn = one_at_a_time();
     let world = lilv::World::new();
     let path = format!("{}/", bundle_dir().display());
     world.load_bundle(&world.new_file_uri(None, &path));
@@ -49,10 +60,11 @@ struct Plug {
 impl Plug {
     fn new(world: &lilv::World, name: &str) -> Self {
         let uri = format!("urn:zestins:{name}");
-        let info = scanner::scan_plugins_with_world(world)
+        let info = scanned(world)
             .into_iter()
             .find(|p| p.uri == uri)
             .unwrap_or_else(|| panic!("{uri} is scanned"));
+        let _turn = one_at_a_time();
         let plugin = world
             .plugins()
             .iter()
@@ -172,7 +184,7 @@ fn secs(s: f32) -> usize {
 #[test]
 fn every_zestin_is_found_compatible_and_has_a_ui() {
     let world = world();
-    let found: Vec<PluginInfo> = scanner::scan_plugins_with_world(&world)
+    let found: Vec<PluginInfo> = scanned(&world)
         .into_iter()
         .filter(|p| p.uri.starts_with("urn:zestins:"))
         .collect();

@@ -185,7 +185,7 @@ unsafe fn describe_ports(desc: &Descriptor, port_count: usize) -> DescribedPorts
 
 unsafe fn port_meta(desc: &Descriptor, index: usize, control: bool) -> ControlMeta {
     if control {
-        control_meta(unsafe { *desc.port_range_hints.add(index) }, SCAN_RATE)
+        unsafe { port_control_meta(desc, index, SCAN_RATE) }
     } else {
         ControlMeta { min: -1.0, max: 1.0, default: 0.0, toggled: false, logarithmic: false, steps: 0 }
     }

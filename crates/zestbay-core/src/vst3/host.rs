@@ -90,6 +90,7 @@ pub struct Vst3PluginInstance {
     processing: Cell<bool>,
     needs_restart: Cell<bool>,
     parked: Cell<bool>,
+    latency: Cell<Option<u32>>,
 
     gate: RtGate,
     rt: RtZone<RtState>,
@@ -112,6 +113,17 @@ impl Vst3PluginInstance {
 
     pub fn set_bypassed(&self, bypassed: bool) {
         self.bypassed.store(bypassed, Ordering::Relaxed);
+    }
+
+    pub fn latency(&self) -> u32 {
+        if self.parked.get() {
+            return 0;
+        }
+        self.latency.get().unwrap_or_else(|| {
+            let samples = unsafe { self.processor.getLatencySamples() };
+            self.latency.set(Some(samples));
+            samples
+        })
     }
 
     pub fn is_bypassed(&self) -> bool {

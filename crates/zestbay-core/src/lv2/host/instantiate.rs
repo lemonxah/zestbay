@@ -61,6 +61,9 @@ impl Lv2PluginInstance {
             )
         };
         let port_updates = ports.port_updates();
+        let latency_slot = plugin
+            .latency_port_index()
+            .and_then(|index| ports.control_outputs.iter().position(|p| p.index == index));
 
         let lv2_handle = instance.handle();
         let extensions = unsafe {
@@ -97,10 +100,12 @@ impl Lv2PluginInstance {
             control_outputs: ports.control_outputs,
             midi_output_names: ports.midi_output_names,
             midi_out_slots: ports.midi_out_slots,
+            latency_slot,
             port_updates,
             atom_sequence_urid,
             atom_chunk_urid,
             midi_event_urid,
+            position_event: position::position_event(&plugin_info.uri, urid_mapper),
             bypassed: AtomicBool::new(false),
             sample_rate,
             state_iface: extensions.state_iface,

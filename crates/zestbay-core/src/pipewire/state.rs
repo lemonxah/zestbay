@@ -62,6 +62,7 @@ pub struct GraphState {
     links: RwLock<HashMap<ObjectId, Link>>,
     devices: RwLock<BTreeMap<ObjectId, AudioDevice>>,
     change_counter: RwLock<u64>,
+    alignment: RwLock<Alignment>,
 }
 
 impl GraphState {
@@ -78,7 +79,16 @@ impl GraphState {
         *self.change_counter.read()
     }
 
+    pub fn alignment(&self) -> Alignment {
+        self.alignment.read().clone()
+    }
+
+    pub fn set_alignment(&self, alignment: Alignment) {
+        *self.alignment.write() = alignment;
+    }
+
     pub fn clear(&self) {
+        *self.alignment.write() = Alignment::default();
         self.devices.write().clear();
         self.links.write().clear();
         self.ports.write().clear();

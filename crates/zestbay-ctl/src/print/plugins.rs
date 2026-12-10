@@ -45,6 +45,12 @@ pub(super) fn show(data: &Value) {
         if b(data, "bypassed") { ", bypassed" } else { "" },
         if data["nodeId"].is_null() { "none".into() } else { s(data, "nodeId") }
     );
+    if f(data, "latency").unwrap_or(0.0) > 0.0 {
+        println!("  latency {}", duration(data, "latency"));
+    }
+    if f(data, "delay").unwrap_or(0.0) > 0.0 {
+        println!("  held back {} to stay in time", duration(data, "delay"));
+    }
     let overruns = data["overruns"].as_u64().unwrap_or(0);
     if overruns > 0 {
         println!("  took longer than its audio cycle {overruns} time(s)");

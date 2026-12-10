@@ -30,6 +30,7 @@ impl Host {
             | PwCommand::SetPluginBypass { instance_id, .. }
             | PwCommand::SetPluginEnabled { instance_id, .. }
             | PwCommand::SetPluginHold { instance_id, .. }
+            | PwCommand::SetPluginDelays { instance_id, .. }
             | PwCommand::RenamePlugin { instance_id, .. }
             | PwCommand::ReloadPluginWithState { instance_id, .. }
             | PwCommand::OpenPluginUI { instance_id }
@@ -229,6 +230,7 @@ impl Host {
             match event {
                 PluginEvent::PluginAdded { pw_node_id, .. } => {
                     r.node_id = Some(pw_node_id);
+                    self.align_afresh(instance_id);
                     r.up_since = Some(Instant::now());
                     Some(event)
                 }
@@ -250,6 +252,10 @@ impl Host {
                         r.req.plugin_state = blob.clone();
                     }
                     Some(event)
+                }
+                PluginEvent::LatencyChanged { samples, .. } => {
+                    self.latencies.borrow_mut().insert(instance_id, samples);
+                    None
                 }
                 PluginEvent::CpuSnapshot { snapshot, .. } => {
                     record_cpu_snapshot(r, instance_id, snapshot);
@@ -293,6 +299,7 @@ impl Host {
             if r.generation != generation || r.process.is_none() {
                 return;
             }
+            self.latencies.borrow_mut().remove(&instance_id);
             r.process = None;
             r.node_id = None;
             r.up_since = None;

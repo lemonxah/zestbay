@@ -16,6 +16,7 @@ impl ClapPluginInstance {
             self.refresh_param_values();
         }
         if rescan & (CLAP_PARAM_RESCAN_INFO | CLAP_PARAM_RESCAN_ALL) != 0 {
+            self.refresh_cookies();
             log::warn!(
                 "CLAP: {} changed its parameter list; reload the plugin to pick it up",
                 self.display_name
@@ -54,6 +55,7 @@ impl ClapPluginInstance {
             self.host_data.restart_requested.store(true, Ordering::Release);
             return true;
         }
+        self.latency.set(None);
         unsafe {
             self.stop_and_deactivate();
             let (ins, outs) = query_audio_ports(self.plugin);

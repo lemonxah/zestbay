@@ -493,6 +493,10 @@ impl AtomPortBuffer {
     }
 }
 
+pub fn samples_from_port(value: f32) -> u32 {
+    if value.is_finite() { value.round().max(0.0) as u32 } else { 0 }
+}
+
 pub struct PortUpdates {
     pub control_inputs: Vec<PortSlot>,
     pub control_outputs: Vec<PortSlot>,

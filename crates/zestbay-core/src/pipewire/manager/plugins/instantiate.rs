@@ -46,7 +46,7 @@ impl Host {
                 &self.urid_mapper,
             )
         }
-        .ok_or_else(|| format!("Failed to instantiate plugin: {}", req.plugin_uri))?;
+        .ok_or_else(|| load_failure(&req.plugin_uri, crate::lv2::library_path(&lilv_plugin)))?;
 
         restore_lv2_settings(&mut inst, req);
 
@@ -100,7 +100,7 @@ impl Host {
                 req.plugin_state.as_deref(),
             )
         }
-        .ok_or_else(|| format!("Failed to instantiate CLAP plugin: {}", req.plugin_uri))?;
+        .ok_or_else(|| load_failure(&req.plugin_uri, Some(info.library_path.clone().into())))?;
 
         for &(port_index, value) in &req.params {
             inst.set_parameter(port_index, value);
@@ -153,7 +153,7 @@ impl Host {
                 req.plugin_state.as_deref(),
             )
         }
-        .ok_or_else(|| format!("Failed to instantiate VST3 plugin: {}", req.plugin_uri))?;
+        .ok_or_else(|| load_failure(&req.plugin_uri, Some(info.library_path.clone().into())))?;
 
         for &(port_index, value) in &req.params {
             inst.set_parameter(port_index, value);
@@ -206,7 +206,7 @@ impl Host {
                 req.plugin_state.as_deref(),
             )
         }
-        .ok_or_else(|| format!("Failed to instantiate VST2 plugin: {}", req.plugin_uri))?;
+        .ok_or_else(|| load_failure(&req.plugin_uri, Some(info.library_path.clone().into())))?;
 
         for &(port_index, value) in &req.params {
             inst.set_parameter(port_index, value);
@@ -259,7 +259,7 @@ impl Host {
                 None,
             )
         }
-        .ok_or_else(|| format!("Failed to instantiate LADSPA plugin: {}", req.plugin_uri))?;
+        .ok_or_else(|| load_failure(&req.plugin_uri, Some(info.library_path.clone().into())))?;
 
         for &(port_index, value) in &req.params {
             inst.set_parameter(port_index, value);
@@ -363,4 +363,11 @@ pub(crate) fn build_plugin_info(
         library_path: String::new(),
         ladspa_ids: Vec::new(),
     })
+}
+
+fn load_failure(plugin_uri: &str, library: Option<std::path::PathBuf>) -> String {
+    match library.as_deref().and_then(crate::plugin::library_problem) {
+        Some(problem) => format!("Its library could not be loaded ({problem})"),
+        None => format!("Failed to instantiate plugin: {plugin_uri}"),
+    }
 }

@@ -2,6 +2,7 @@ use super::*;
 
 mod audio_path;
 mod crash_policy;
+mod latency;
 mod midi;
 mod overload;
 mod parameters;

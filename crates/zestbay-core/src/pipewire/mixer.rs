@@ -207,6 +207,18 @@ fn encode(value: &Value) -> Option<Vec<u8>> {
         .map(|(c, _)| c.into_inner())
 }
 
+pub fn process_latency_pod(samples: u32) -> Option<Vec<u8>> {
+    encode(&Value::Object(Object {
+        type_: sys::SPA_TYPE_OBJECT_ParamProcessLatency,
+        id: sys::SPA_PARAM_ProcessLatency,
+        properties: vec![
+            Property::new(sys::SPA_PARAM_PROCESS_LATENCY_quantum, Value::Float(0.0)),
+            Property::new(sys::SPA_PARAM_PROCESS_LATENCY_rate, Value::Int(samples as i32)),
+            Property::new(sys::SPA_PARAM_PROCESS_LATENCY_ns, Value::Long(0)),
+        ],
+    }))
+}
+
 pub fn props_pod(volume: &NodeVolume) -> Option<Vec<u8>> {
     encode(&Value::Object(props_object(sys::SPA_PARAM_Props, volume)))
 }

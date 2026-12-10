@@ -97,6 +97,7 @@ impl Lv2PluginInstance {
                 ab.bytes_mut(),
                 self.atom_sequence_urid,
                 self.midi_event_urid,
+                &self.position_event,
                 shared,
                 midi_events,
             );

@@ -84,3 +84,9 @@ pub fn find_in_thread_world(
     let p = find(&world)?;
     Some((world, p))
 }
+
+pub fn library_path(plugin: &lilv::plugin::Plugin) -> Option<std::path::PathBuf> {
+    let node = plugin.library_uri()?;
+    let path = node.as_uri()?.strip_prefix("file://")?;
+    (!path.contains('%')).then(|| path.into())
+}

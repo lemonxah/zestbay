@@ -10,12 +10,17 @@ impl qobject::AppController {
         use crate::plugin::cpu_stats::global_cpu_tracker;
 
         let snapshots = global_cpu_tracker().take_all_snapshots();
+        let alignment = self.rust().graph.as_ref().map(|g| g.alignment()).unwrap_or_default();
+        let instance = |id: u64| {
+            let manager = self.rust().plugin_manager.as_ref()?;
+            manager.get_instance(id)
+        };
         let is_meter = |id: u64| {
-            self.rust()
-                .plugin_manager
-                .as_ref()
-                .and_then(|mgr| mgr.get_instance(id))
-                .is_some_and(|info| crate::ladspa::builtin::is_builtin_uri(&info.plugin_uri))
+            instance(id).is_some_and(|info| crate::ladspa::builtin::is_builtin_uri(&info.plugin_uri))
+        };
+        let samples = |id: u64, of: &std::collections::HashMap<u32, u32>| {
+            let node = instance(id).and_then(|info| info.pw_node_id);
+            node.and_then(|node| of.get(&node).copied()).unwrap_or(0)
         };
         let items: Vec<serde_json::Value> = snapshots
             .into_iter()
@@ -32,6 +37,9 @@ impl qobject::AppController {
                     "workerAvgUs": snap.worker_avg_ns / 1000,
                     "peakPercent": (snap.peak_percent * 100.0).round() / 100.0,
                     "overruns": snap.over_budget_total,
+                    "latency": samples(id, &alignment.latency),
+                    "delay": samples(id, &alignment.delay),
+                    "rate": alignment.rate,
                 })
             })
             .collect();

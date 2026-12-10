@@ -101,6 +101,14 @@ pub struct AudioDevice {
     pub current: Option<i32>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Alignment {
+    pub rate: u32,
+    pub latency: std::collections::HashMap<ObjectId, u32>,
+    pub delay: std::collections::HashMap<ObjectId, u32>,
+    pub uneven: std::collections::BTreeMap<ObjectId, u32>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct HwVolume {
     pub level: f32,
@@ -251,6 +259,11 @@ pub enum PwCommand {
         instance_id: u64,
         hold: bool,
     },
+    SetPluginDelays {
+        instance_id: u64,
+        inputs: Vec<u32>,
+        outputs: Vec<u32>,
+    },
     RenamePlugin {
         instance_id: u64,
         display_name: String,
@@ -377,6 +390,10 @@ pub enum PluginEvent {
         will_restart: bool,
         #[serde(default)]
         held: bool,
+    },
+    LatencyChanged {
+        instance_id: u64,
+        samples: u32,
     },
     CpuSnapshot {
         instance_id: u64,

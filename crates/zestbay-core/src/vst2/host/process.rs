@@ -26,6 +26,15 @@ impl AudioState {
     }
 }
 
+#[inline]
+fn channel_list(channels: &mut [*mut f32]) -> *mut *mut f32 {
+    if channels.is_empty() {
+        std::ptr::null_mut()
+    } else {
+        channels.as_mut_ptr()
+    }
+}
+
 impl Vst2PluginInstance {
     pub unsafe fn process(
         &self,
@@ -67,8 +76,8 @@ impl Vst2PluginInstance {
                 if let Some(process) = (*raw).process_replacing.or((*raw).process) {
                     process(
                         raw,
-                        audio.input_ptrs.as_mut_ptr(),
-                        audio.output_ptrs.as_mut_ptr(),
+                        channel_list(&mut audio.input_ptrs),
+                        channel_list(&mut audio.output_ptrs),
                         n as i32,
                     );
                 }

@@ -10,12 +10,14 @@ use super::processing::{
 use crate::plugin::cpu_stats::PluginTimingSlot;
 
 mod cycle;
+mod delay;
 mod mapping_swap;
 
 #[cfg(test)]
 mod tests;
 
 pub use cycle::{available_frames, block_chunks, pass_through};
+pub use delay::MAX_DELAY;
 pub use mapping_swap::MappingSwap;
 
 pub const MAX_BLOCK: usize = 8192;
@@ -82,11 +84,13 @@ pub fn new_filter_halves(
     let (producer, consumer) = rtrb::RingBuffer::new(RT_EVENT_CAPACITY);
     let n_in = ports.inputs.len();
     let n_out = ports.outputs.len();
+    let (delay_control, delays) = delay::delay_halves(n_in, n_out);
 
     let main = FilterMain {
         shared: shared.clone(),
         events: RefCell::new(consumer),
         retired: RefCell::new(Vec::new()),
+        delays: RefCell::new(delay_control),
         node_id_sent: Cell::new(false),
     };
     let rt = FilterRt {
@@ -105,6 +109,7 @@ pub fn new_filter_halves(
         midi_events: [RawMidiEvent::EMPTY; MAX_MIDI_EVENTS],
         chunk_events: [RawMidiEvent::EMPTY; MAX_MIDI_EVENTS],
         last_rate: 0,
+        delays,
     };
     (main, rt)
 }
@@ -113,6 +118,7 @@ pub struct FilterMain {
     pub shared: Arc<FilterShared>,
     events: RefCell<rtrb::Consumer<RtEvent>>,
     retired: RefCell<Vec<(u64, Arc<ResolvedMappings>)>>,
+    delays: RefCell<delay::DelayControl>,
     node_id_sent: Cell<bool>,
 }
 
@@ -139,6 +145,10 @@ impl FilterMain {
 
     pub fn is_held(&self) -> bool {
         self.shared.hold.load(Ordering::Relaxed)
+    }
+
+    pub fn set_delays(&self, inputs: &[u32], outputs: &[u32]) {
+        self.delays.borrow_mut().set(inputs, outputs);
     }
 
     pub fn stop_cycles(&self, timeout: std::time::Duration) -> bool {
@@ -214,6 +224,7 @@ impl FilterMain {
         drop(events);
 
         self.release_retired();
+        self.delays.borrow_mut().pump();
     }
 }
 
@@ -233,4 +244,5 @@ pub struct FilterRt {
     midi_events: [RawMidiEvent; MAX_MIDI_EVENTS],
     chunk_events: [RawMidiEvent; MAX_MIDI_EVENTS],
     last_rate: u32,
+    delays: delay::DelayBank,
 }

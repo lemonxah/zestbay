@@ -21,11 +21,32 @@ pub fn clamp_to_range(value: f64, a: f64, b: f64) -> f64 {
 
 pub static PASSIVE_EFFECTS: AtomicBool = AtomicBool::new(false);
 
+pub static ALIGN_LATENCY: AtomicBool = AtomicBool::new(true);
+
 pub static HOLD_AFTER_CRASH: AtomicBool = AtomicBool::new(false);
+
+pub fn library_problem(path: &std::path::Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    if crate::ladspa::builtin::is_builtin_library(path) || path.is_dir() {
+        return None;
+    }
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    unsafe {
+        libc::dlerror();
+        let handle = libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+        if !handle.is_null() {
+            libc::dlclose(handle);
+            return None;
+        }
+        let error = libc::dlerror();
+        (!error.is_null())
+            .then(|| std::ffi::CStr::from_ptr(error).to_string_lossy().into_owned())
+    }
+}
 
 #[cfg(test)]
 mod tests {
-    use super::clamp_to_range;
+    use super::{clamp_to_range, library_problem};
 
     #[test]
     fn values_stay_inside_the_range() {
@@ -48,5 +69,13 @@ mod tests {
         assert_eq!(clamp_to_range(0.5, f64::NAN, 1.0), 0.5);
         assert_eq!(clamp_to_range(0.5, 0.0, f64::NAN), 0.5);
         assert_eq!(clamp_to_range(42.0, f64::NAN, f64::NAN), 42.0);
+    }
+
+    #[test]
+    fn a_library_that_cannot_load_says_why() {
+        let problem = library_problem(std::path::Path::new("/nowhere/missing.so")).unwrap();
+        assert!(problem.contains("/nowhere/missing.so"), "{problem}");
+        assert!(library_problem(std::path::Path::new("libc.so.6")).is_none());
+        assert!(library_problem(std::path::Path::new("/tmp")).is_none());
     }
 }

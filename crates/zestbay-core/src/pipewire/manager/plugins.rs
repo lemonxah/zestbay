@@ -161,6 +161,7 @@ impl Host {
                     params,
                 }));
         }
+        self.align_afresh(req.instance_id);
         self.rebuild_resolved_mappings();
         log::info!(
             "{} filter created for instance {} at {} Hz, waiting for node ID...",

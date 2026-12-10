@@ -1,4 +1,35 @@
+use clap_sys::events::{
+    CLAP_EVENT_TRANSPORT, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, clap_event_transport,
+};
+
 use super::*;
+
+static STOPPED_TRANSPORT: clap_event_transport = clap_event_transport {
+    header: clap_event_header {
+        size: std::mem::size_of::<clap_event_transport>() as u32,
+        time: 0,
+        space_id: CLAP_CORE_EVENT_SPACE_ID,
+        type_: CLAP_EVENT_TRANSPORT,
+        flags: 0,
+    },
+    flags: CLAP_TRANSPORT_HAS_TEMPO
+        | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
+        | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE
+        | CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
+    song_pos_beats: 0,
+    song_pos_seconds: 0,
+    tempo: 120.0,
+    tempo_inc: 0.0,
+    loop_start_beats: 0,
+    loop_end_beats: 0,
+    loop_start_seconds: 0,
+    loop_end_seconds: 0,
+    bar_start: 0,
+    bar_number: 0,
+    tsig_num: 4,
+    tsig_denom: 4,
+};
 
 impl ClapPluginInstance {
     pub unsafe fn process(
@@ -51,6 +82,7 @@ impl ClapPluginInstance {
             let Self {
                 params,
                 id_index,
+                cookies,
                 port_updates,
                 ..
             } = self;
@@ -59,7 +91,7 @@ impl ClapPluginInstance {
                 return false;
             }
 
-            collect_param_events(params, &port_updates.control_inputs, rt);
+            collect_param_events(params, cookies, &port_updates.control_inputs, rt);
             collect_midi_events(midi_events, n, rt);
             bind_audio_buffers(inputs, outputs, n, rt);
 
@@ -79,7 +111,7 @@ impl ClapPluginInstance {
             let process = clap_sys::process::clap_process {
                 steady_time: -1,
                 frames_count: n as u32,
-                transport: std::ptr::null(),
+                transport: &STOPPED_TRANSPORT,
                 audio_inputs: if rt.in_bufs.is_empty() {
                     std::ptr::null()
                 } else {

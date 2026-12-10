@@ -23,8 +23,20 @@ impl qobject::AppController {
             })
             .unwrap_or((0, 0, 0));
         let default_key = self.default_key();
+        let uneven: Vec<Value> = match self.rust().graph.as_ref() {
+            Some(graph) => {
+                let alignment = graph.alignment();
+                let place = |(node, samples): (&u32, &u32)| {
+                    let name = graph.get_node(*node)?.display_name().to_string();
+                    Some(json!({ "node": name, "samples": samples, "rate": alignment.rate }))
+                };
+                alignment.uneven.iter().filter_map(place).collect()
+            }
+            None => Vec::new(),
+        };
         Ok((
             json!({
+                "uneven": uneven,
                 "version": env!("CARGO_PKG_VERSION"),
                 "session": crate::session::current_name(),
                 "sessionPath": crate::session::dir().to_string_lossy(),

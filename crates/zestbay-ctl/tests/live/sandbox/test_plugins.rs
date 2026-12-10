@@ -1,6 +1,7 @@
 use super::*;
 
-const TEST_BUNDLES: [(&str, &[&str]); 2] = [
+const TEST_BUNDLES: [(&str, &[&str]); 3] = [
+    ("late", &["manifest.ttl", "late.ttl"]),
     ("slow", &["manifest.ttl", "slow.ttl"]),
     ("probe", &["manifest.ttl", "probe.ttl"]),
 ];

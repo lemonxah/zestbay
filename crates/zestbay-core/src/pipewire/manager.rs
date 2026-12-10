@@ -30,6 +30,7 @@ use super::types::*;
 mod commands;
 mod connection;
 mod graph;
+mod latency;
 mod links;
 mod midi;
 mod ops;
@@ -92,6 +93,7 @@ const MIN_RELOAD_INTERVAL: Duration = Duration::from_secs(5);
 const RESTART_LOOP_WINDOW: Duration = Duration::from_secs(10);
 const MAX_RAPID_RESTART_RELOADS: u32 = 2;
 const PARAM_REPORT_INTERVAL: Duration = Duration::from_millis(100);
+const LATENCY_INTERVAL: Duration = Duration::from_millis(100);
 const LINK_REQUEST_GRACE: Duration = Duration::from_secs(1);
 const REMOTE_DEATH_WINDOW: Duration = Duration::from_secs(30);
 const MAX_REMOTE_DEATHS: usize = 2;
@@ -337,6 +339,10 @@ struct Host {
     reported_params: RefCell<HashMap<u64, Vec<(usize, f32)>>>,
     last_lv2_state: RefCell<HashMap<u64, Vec<crate::lv2::state::StateEntry>>>,
     last_param_report: Cell<Instant>,
+    last_latency_report: Cell<Instant>,
+    latencies: RefCell<HashMap<u64, u32>>,
+    sent_delays: RefCell<HashMap<u64, (ObjectId, super::alignment::PortDelays)>>,
+    alignment_basis: RefCell<Option<latency::AlignmentBasis>>,
     last_label_report: Cell<Instant>,
     last_op_time: Cell<Instant>,
     changes_pending: Cell<bool>,
@@ -422,6 +428,10 @@ impl Host {
             reported_params: RefCell::new(HashMap::new()),
             last_lv2_state: RefCell::new(HashMap::new()),
             last_param_report: Cell::new(Instant::now()),
+            last_latency_report: Cell::new(Instant::now()),
+            latencies: RefCell::new(HashMap::new()),
+            sent_delays: RefCell::new(HashMap::new()),
+            alignment_basis: RefCell::new(None),
             last_label_report: Cell::new(Instant::now()),
             last_op_time: Cell::new(Instant::now() - Duration::from_secs(1)),
             changes_pending: Cell::new(false),

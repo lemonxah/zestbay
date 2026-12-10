@@ -1,8 +1,14 @@
 use super::*;
 
-pub(super) fn collect_param_events(params: &[ClapParam], slots: &[PortSlot], rt: &mut RtState) {
+pub(super) fn collect_param_events(
+    params: &[ClapParam],
+    cookies: &[AtomicPtr<c_void>],
+    slots: &[PortSlot],
+    rt: &mut RtState,
+) {
     rt.param_events.clear();
-    for ((p, slot), last) in params.iter().zip(slots).zip(rt.last_applied.iter_mut()) {
+    let sources = params.iter().zip(cookies).zip(slots);
+    for (((p, cookie), slot), last) in sources.zip(rt.last_applied.iter_mut()) {
         let v = slot.value.load() as f64;
         if v != *last {
             if rt.param_events.len() == rt.param_events.capacity() {
@@ -12,7 +18,7 @@ pub(super) fn collect_param_events(params: &[ClapParam], slots: &[PortSlot], rt:
             rt.param_events.push(clap_event_param_value {
                 header: event_header::<clap_event_param_value>(CLAP_EVENT_PARAM_VALUE, 0),
                 param_id: p.id,
-                cookie: std::ptr::null_mut(),
+                cookie: cookie.load(Ordering::Acquire),
                 note_id: -1,
                 port_index: -1,
                 channel: -1,
@@ -222,29 +228,33 @@ mod tests {
     #[test]
     fn param_events_only_for_changed_slots() {
         let params = vec![param(10, 0), param(20, 1)];
+        let mut handles = [1u8, 2];
+        let cookies = handles.each_mut().map(|h| AtomicPtr::new((h as *mut u8).cast::<c_void>()));
         let s = slots(&[0.25, 0.5]);
         let mut rt = RtState::new(&[], &[], vec![0.25, 0.5]);
 
-        collect_param_events(&params, &s, &mut rt);
+        collect_param_events(&params, &cookies, &s, &mut rt);
         assert!(rt.param_events.is_empty());
 
         s[1].value.store(0.75);
-        collect_param_events(&params, &s, &mut rt);
+        collect_param_events(&params, &cookies, &s, &mut rt);
         assert_eq!(rt.param_events.len(), 1);
         assert_eq!(rt.param_events[0].param_id, 20);
         assert_eq!(rt.param_events[0].value, 0.75);
+        assert_eq!(rt.param_events[0].cookie, (&raw mut handles[1]).cast::<c_void>());
 
-        collect_param_events(&params, &s, &mut rt);
+        collect_param_events(&params, &cookies, &s, &mut rt);
         assert!(rt.param_events.is_empty());
     }
 
     #[test]
     fn param_events_never_exceed_capacity() {
         let params = vec![param(1, 0), param(2, 1)];
+        let cookies = [const { AtomicPtr::new(std::ptr::null_mut()) }; 2];
         let s = slots(&[1.0, 1.0]);
         let mut rt = RtState::new(&[], &[], vec![0.0, 0.0]);
         let cap = rt.param_events.capacity();
-        collect_param_events(&params, &s, &mut rt);
+        collect_param_events(&params, &cookies, &s, &mut rt);
         assert_eq!(rt.param_events.len(), 2);
         assert_eq!(rt.param_events.capacity(), cap);
     }

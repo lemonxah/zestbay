@@ -214,6 +214,7 @@ impl Vst3PluginInstance {
                 processing: Cell::new(false),
                 needs_restart: Cell::new(false),
                 parked: Cell::new(false),
+                latency: Cell::new(None),
                 gate: RtGate::new(),
                 rt: RtZone::new(rt),
                 host_app,

@@ -140,7 +140,7 @@ impl Drop for Sandbox {
                 signal(pid, "KILL");
             }
         }
-        if std::thread::panicking() {
+        if std::thread::panicking() || std::env::var_os("ZESTBAY_KEEP_LOGS").is_some() {
             eprintln!("Logs kept in {}", self.root.display());
         } else {
             let _ = fs::remove_dir_all(&self.root);

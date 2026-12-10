@@ -55,8 +55,8 @@ impl Vst3PluginInstance {
             self.refresh_param_values();
         }
         if flags & kLatencyChanged != 0 {
-            let latency = unsafe { self.processor.getLatencySamples() };
-            log::info!("VST3: {} latency changed to {} samples", self.display_name, latency);
+            self.latency.set(None);
+            log::info!("VST3: {} latency changed to {} samples", self.display_name, self.latency());
         }
         if flags & (kIoChanged | kReloadComponent) != 0 {
             log::info!("VST3: {} requested a component restart (0x{:x})", self.display_name, flags);
@@ -79,6 +79,7 @@ impl Vst3PluginInstance {
             return true;
         }
         self.needs_restart.set(false);
+        self.latency.set(None);
         let ok = unsafe {
             self.deactivate();
             let same_layout = bus_channels(&self.component, K_INPUT) == self.input_bus_channels

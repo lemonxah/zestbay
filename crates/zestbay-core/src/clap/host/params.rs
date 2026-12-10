@@ -4,12 +4,13 @@ pub(super) struct ParamSetup {
     pub(super) params_ext: *const clap_plugin_params,
     pub(super) params: Vec<ClapParam>,
     pub(super) id_index: Vec<(clap_id, usize)>,
+    pub(super) cookies: Vec<AtomicPtr<c_void>>,
     pub(super) port_updates: SharedPortUpdates,
     pub(super) last_applied: Vec<f64>,
 }
 
 pub(super) unsafe fn setup_params(plugin_ptr: *const clap_plugin) -> ParamSetup {
-    let (params_ext, params, initial_values) = unsafe { scan_params(plugin_ptr) };
+    let (params_ext, params, cookies, initial_values) = unsafe { scan_params(plugin_ptr) };
 
     let mut id_index: Vec<(clap_id, usize)> =
         params.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
@@ -34,6 +35,7 @@ pub(super) unsafe fn setup_params(plugin_ptr: *const clap_plugin) -> ParamSetup 
         params_ext,
         params,
         id_index,
+        cookies,
         port_updates,
         last_applied,
     }
@@ -41,9 +43,10 @@ pub(super) unsafe fn setup_params(plugin_ptr: *const clap_plugin) -> ParamSetup 
 
 unsafe fn scan_params(
     plugin_ptr: *const clap_plugin,
-) -> (*const clap_plugin_params, Vec<ClapParam>, Vec<f64>) {
+) -> (*const clap_plugin_params, Vec<ClapParam>, Vec<AtomicPtr<c_void>>, Vec<f64>) {
     unsafe {
         let mut params = Vec::new();
+        let mut cookies = Vec::new();
         let mut initial_values = Vec::new();
         let params_ext = get_plugin_ext::<clap_plugin_params>(
             plugin_ptr,
@@ -88,11 +91,12 @@ unsafe fn scan_params(
                         is_toggle,
                         step_count,
                     });
+                    cookies.push(AtomicPtr::new(info.cookie));
                     initial_values.push(value);
                 }
             }
         }
-        (params_ext, params, initial_values)
+        (params_ext, params, cookies, initial_values)
     }
 }
 
@@ -134,6 +138,26 @@ impl ClapPluginInstance {
         }
     }
 
+    pub(super) fn refresh_cookies(&self) {
+        if self.params_ext.is_null() {
+            return;
+        }
+        unsafe {
+            let pe = &*self.params_ext;
+            let (Some(count), Some(get_info)) = (pe.count, pe.get_info) else {
+                return;
+            };
+            for index in 0..count(self.plugin) {
+                let mut info: clap_sys::ext::params::clap_param_info = std::mem::zeroed();
+                if get_info(self.plugin, index, &mut info)
+                    && let Ok(pos) = self.id_index.binary_search_by_key(&info.id, |&(id, _)| id)
+                {
+                    self.cookies[self.id_index[pos].1].store(info.cookie, Ordering::Release);
+                }
+            }
+        }
+    }
+
     pub fn get_parameters(&self) -> Vec<ParameterValue> {
         self.params
             .iter()
@@ -166,11 +190,12 @@ impl ClapPluginInstance {
         let Self {
             params,
             id_index,
+            cookies,
             port_updates,
             plugin,
             ..
         } = self;
-        collect_param_events(params, &port_updates.control_inputs, rt);
+        collect_param_events(params, cookies, &port_updates.control_inputs, rt);
         rt.midi_events.clear();
         let in_data = InputEvents {
             params: &rt.param_events,

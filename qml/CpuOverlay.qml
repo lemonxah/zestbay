@@ -217,6 +217,18 @@ ZbWindow {
         return s.key === "cpu" ? v.toFixed(1) + "%" : v.toFixed(2) + "%"
     }
 
+    function formatTiming(plugin) {
+        function amount(samples) {
+            return plugin.rate > 0 ? (samples * 1000 / plugin.rate).toFixed(1) + " ms" : samples + " smp"
+        }
+        var parts = []
+        if ((plugin.latency || 0) > 0)
+            parts.push("latency " + amount(plugin.latency))
+        if ((plugin.delay || 0) > 0)
+            parts.push("held back " + amount(plugin.delay))
+        return parts.join(" · ")
+    }
+
     function formatPct(v) {
         return v.toFixed(2) + "%"
     }
@@ -696,6 +708,15 @@ ZbWindow {
                                         Layout.fillWidth: true
                                         text: "worker " + cpuOverlay.formatPct(row.plugin.workerPercent || 0)
                                               + " · avg " + cpuOverlay.formatUs(row.plugin.workerAvgUs || 0)
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.sizeBadge
+                                        color: Theme.textMuted
+                                    }
+                                    Text {
+                                        visible: text !== ""
+                                        Layout.fillWidth: true
+                                        text: cpuOverlay.formatTiming(row.plugin)
                                         elide: Text.ElideRight
                                         font.family: Theme.fontMono
                                         font.pixelSize: Theme.sizeBadge

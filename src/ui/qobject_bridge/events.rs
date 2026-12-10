@@ -135,7 +135,7 @@ impl qobject::AppController {
                 will_restart,
                 held,
             } => self.handle_plugin_died(instance_id, reason, will_restart, held, tick),
-            PluginEvent::CpuSnapshot { .. } => {}
+            PluginEvent::CpuSnapshot { .. } | PluginEvent::LatencyChanged { .. } => {}
             PluginEvent::PluginUiOpened { instance_id } => {
                 log::info!("LV2 plugin UI opened: instance={}", instance_id);
             }

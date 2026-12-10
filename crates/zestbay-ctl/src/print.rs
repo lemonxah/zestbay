@@ -27,6 +27,14 @@ fn pct(level: f64) -> String {
     format!("{:.0}%", level * 100.0)
 }
 
+fn duration(v: &Value, key: &str) -> String {
+    let samples = f(v, key).unwrap_or(0.0);
+    match f(v, "rate") {
+        Some(rate) if rate > 0.0 => format!("{samples:.0} samples ({:.1} ms)", samples * 1000.0 / rate),
+        _ => format!("{samples:.0} samples"),
+    }
+}
+
 fn num(x: f64) -> String {
     let text = format!("{x:.3}");
     let text = text.trim_end_matches('0').trim_end_matches('.');

@@ -7,6 +7,7 @@ pub(super) fn new_host() -> (Box<HostData>, Box<clap_host>) {
         restart_requested: AtomicBool::new(false),
         flush_requested: AtomicBool::new(false),
         rescan_flags: AtomicU32::new(0),
+        latency_changed: AtomicBool::new(false),
     });
 
     let host_box = Box::new(clap_host {
@@ -45,6 +46,10 @@ static CLAP_HOST_STATE: clap_host_state = clap_host_state {
     mark_dirty: Some(host_state_mark_dirty),
 };
 
+static CLAP_HOST_LATENCY: clap_host_latency = clap_host_latency {
+    changed: Some(host_latency_changed),
+};
+
 static CLAP_HOST_LOG: clap_sys::ext::log::clap_host_log = clap_sys::ext::log::clap_host_log {
     log: Some(host_log),
 };
@@ -75,6 +80,9 @@ unsafe extern "C" fn host_get_extension(
         }
         if ext_id == clap_sys::ext::state::CLAP_EXT_STATE {
             return &CLAP_HOST_STATE as *const _ as *const c_void;
+        }
+        if ext_id == CLAP_EXT_LATENCY {
+            return &CLAP_HOST_LATENCY as *const _ as *const c_void;
         }
         if ext_id == clap_sys::ext::log::CLAP_EXT_LOG {
             return &CLAP_HOST_LOG as *const _ as *const c_void;
@@ -115,6 +123,12 @@ unsafe extern "C" fn host_params_clear(
 unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
     if let Some(hd) = unsafe { host_data(host) } {
         hd.flush_requested.store(true, Ordering::Release);
+    }
+}
+
+unsafe extern "C" fn host_latency_changed(host: *const clap_host) {
+    if let Some(hd) = unsafe { host_data(host) } {
+        hd.latency_changed.store(true, Ordering::Release);
     }
 }
 

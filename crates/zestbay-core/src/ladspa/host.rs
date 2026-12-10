@@ -32,6 +32,7 @@ struct PortLayout {
     roles: Vec<PortRole>,
     params: Vec<LadspaParam>,
     out_slots: Vec<usize>,
+    latency_slot: Option<usize>,
     audio_inputs: usize,
     audio_outputs: usize,
     control_outputs: usize,
@@ -68,6 +69,7 @@ pub struct LadspaPluginInstance {
     pub port_updates: SharedPortUpdates,
     pub sample_rate: f64,
     roles: Vec<PortRole>,
+    latency_slot: Option<usize>,
     bypassed: AtomicBool,
     audio: UnsafeCell<AudioState>,
 }
@@ -126,6 +128,7 @@ impl LadspaPluginInstance {
                 port_updates,
                 sample_rate,
                 roles: layout.roles,
+                latency_slot: layout.latency_slot,
                 bypassed: AtomicBool::new(false),
                 audio: UnsafeCell::new(audio),
             })
@@ -149,6 +152,13 @@ impl LadspaPluginInstance {
 
     pub fn set_bypassed(&self, bypassed: bool) {
         self.bypassed.store(bypassed, Ordering::Relaxed);
+    }
+
+    pub fn latency(&self) -> u32 {
+        match self.latency_slot {
+            Some(k) => samples_from_port(self.port_updates.control_outputs[k].value.load()),
+            None => 0,
+        }
     }
 
     pub fn is_bypassed(&self) -> bool {
@@ -273,6 +283,7 @@ unsafe fn classify_ports(d: &Descriptor, port_count: usize, sample_rate: f64) ->
     let mut params = Vec::new();
     let (mut ai, mut ao, mut ci, mut co) = (0usize, 0usize, 0usize, 0usize);
     let mut out_slots = Vec::new();
+    let mut latency_slot = None;
     for i in 0..port_count {
         let flags = unsafe { *d.port_descriptors.add(i) };
         let input = flags & PORT_INPUT != 0;
@@ -299,11 +310,14 @@ unsafe fn classify_ports(d: &Descriptor, port_count: usize, sample_rate: f64) ->
                 params.push(LadspaParam {
                     port_index: i,
                     name: if name.is_empty() { format!("Port {}", i + 1) } else { name },
-                    meta: control_meta(unsafe { *d.port_range_hints.add(i) }, sample_rate),
+                    meta: unsafe { port_control_meta(d, i, sample_rate) },
                 });
             }
             (false, false) => {
                 roles.push(PortRole::ControlOut(co));
+                if matches!(name.trim().to_ascii_lowercase().as_str(), "latency" | "_latency") {
+                    latency_slot = Some(co);
+                }
                 co += 1;
                 out_slots.push(i);
             }
@@ -313,6 +327,7 @@ unsafe fn classify_ports(d: &Descriptor, port_count: usize, sample_rate: f64) ->
         roles,
         params,
         out_slots,
+        latency_slot,
         audio_inputs: ai,
         audio_outputs: ao,
         control_outputs: co,

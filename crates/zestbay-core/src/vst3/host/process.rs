@@ -104,11 +104,8 @@ impl RtState {
             &mut self.input_param_changes as *mut InlineParameterChanges as *mut IParameterChanges;
         process_data.outputParameterChanges =
             &mut self.output_param_changes as *mut OutputParameterChanges as *mut IParameterChanges;
-        process_data.inputEvents = if self.input_event_list.used_count > 0 {
-            &mut self.input_event_list as *mut InlineEventList as *mut IEventList
-        } else {
-            std::ptr::null_mut()
-        };
+        process_data.inputEvents =
+            &mut self.input_event_list as *mut InlineEventList as *mut IEventList;
         process_data.outputEvents =
             &mut self.output_event_list as *mut InlineEventList as *mut IEventList;
         process_data.processContext = std::ptr::null_mut();

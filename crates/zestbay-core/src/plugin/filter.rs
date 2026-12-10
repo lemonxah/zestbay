@@ -116,6 +116,28 @@ impl<P: FilterProcessor> FilterNode<P> {
         self.main.is_enabled()
     }
 
+    pub fn set_delays(&self, inputs: &[u32], outputs: &[u32]) {
+        self.main.set_delays(inputs, outputs);
+    }
+
+    pub fn announce_latency(&self, samples: u32) {
+        let Some(bytes) = crate::pipewire::process_latency_pod(samples) else {
+            return;
+        };
+        let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else {
+            return;
+        };
+        let mut params = [pod.as_raw_ptr().cast_const()];
+        unsafe {
+            pipewire::sys::pw_filter_update_params(
+                self.filter,
+                std::ptr::null_mut(),
+                params.as_mut_ptr(),
+                1,
+            );
+        }
+    }
+
     pub fn set_hold(&self, hold: bool) {
         self.main.set_hold(hold);
     }

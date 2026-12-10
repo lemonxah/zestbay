@@ -44,6 +44,8 @@ impl qobject::AppController {
 
     fn startup_apply_preferences(mut self: Pin<&mut Self>) {
         let prefs = self.rust().prefs.clone();
+        crate::plugin::ALIGN_LATENCY
+            .store(prefs.align_latency, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::PASSIVE_EFFECTS
             .store(prefs.passive_plugins, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::HOLD_AFTER_CRASH.store(

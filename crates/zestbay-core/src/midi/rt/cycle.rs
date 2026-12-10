@@ -102,6 +102,7 @@ impl FilterRt {
             return;
         }
         self.publish_graph_rate(rate);
+        self.delays.take_updates();
 
         let midi_in_buf = unsafe { midi_input(self.ports.midi_in) };
         let n_midi_events = self.collect_plugin_midi(midi_in_buf);
@@ -109,6 +110,7 @@ impl FilterRt {
 
         if !self.shared.enabled.load(Ordering::Relaxed) {
             unsafe { self.silence_outputs(n_samples) };
+            self.delays.forget();
             self.cpu_slot.record(0, 0, n_samples as u32, rate);
             return;
         }
@@ -229,6 +231,7 @@ impl FilterRt {
         unsafe {
             self.map_block_inputs(scratch, start, len);
             self.map_block_outputs(scratch, start, len);
+            self.delay_inputs(scratch, len);
         }
 
         let n_ev = chunk_midi_events(
@@ -251,6 +254,7 @@ impl FilterRt {
                 &mut self.midi_sink,
             )
         };
+        self.delay_outputs();
         self.out_slices.clear();
 
         unsafe { self.copy_back_short_outputs(scratch, start, len) };
@@ -274,6 +278,33 @@ impl FilterRt {
                 }
             };
             self.in_slices.push(s);
+        }
+    }
+
+    #[inline]
+    unsafe fn delay_inputs(&mut self, scratch: *mut f32, len: usize) {
+        for (i, slice) in self.in_slices.iter_mut().enumerate() {
+            if let Some(line) = self.delays.input(i) {
+                let region = unsafe { scratch.add(i * MAX_BLOCK) };
+                let input = *slice;
+                let out: &'static mut [f32] =
+                    unsafe { std::slice::from_raw_parts_mut(region, len) };
+                if std::ptr::eq(input.as_ptr(), region) {
+                    line.run_in_place(out);
+                } else {
+                    line.run(input, out);
+                }
+                *slice = out;
+            }
+        }
+    }
+
+    #[inline]
+    fn delay_outputs(&mut self) {
+        for (i, slice) in self.out_slices.iter_mut().enumerate() {
+            if let Some(line) = self.delays.output(i) {
+                line.run_in_place(slice);
+            }
         }
     }
 

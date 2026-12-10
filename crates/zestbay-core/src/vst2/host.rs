@@ -120,6 +120,10 @@ impl Vst2PluginInstance {
         self.loaded.raw
     }
 
+    pub fn latency(&self) -> u32 {
+        unsafe { (*self.loaded.raw).initial_delay }.max(0) as u32
+    }
+
     pub fn set_bypassed(&self, bypassed: bool) {
         self.bypassed.store(bypassed, Ordering::Relaxed);
     }

@@ -25,6 +25,11 @@ impl Host {
                 enabled,
             } => self.set_plugin_enabled(instance_id, enabled),
             PwCommand::SetPluginHold { instance_id, hold } => self.set_plugin_hold(instance_id, hold),
+            PwCommand::SetPluginDelays {
+                instance_id,
+                inputs,
+                outputs,
+            } => self.set_plugin_delays(instance_id, &inputs, &outputs),
             PwCommand::RenamePlugin {
                 instance_id,
                 display_name,
