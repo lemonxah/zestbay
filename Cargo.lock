@@ -2217,7 +2217,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "alsa",
  "base64",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-core"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "alsa",
  "base64",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ctl"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-bridge"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "env_logger",
  "libc",
