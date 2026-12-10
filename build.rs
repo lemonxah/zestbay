@@ -57,6 +57,7 @@ fn qml_module() -> QmlModule {
         .qml_file("qml/PrefsSliderRow.qml")
         .qml_file("qml/PrefsSessionSection.qml")
         .qml_file("qml/PrefsGeneralSection.qml")
+        .qml_file("qml/PrefsFolderPicker.qml")
         .qml_file("qml/PrefsPluginFoldersSection.qml")
         .qml_file("qml/PrefsVolumeSection.qml")
         .qml_file("qml/PrefsOscSection.qml")

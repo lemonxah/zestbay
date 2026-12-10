@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 ZbWindow {
     id: prefsWindow
@@ -50,6 +49,7 @@ ZbWindow {
     property var pluginPaths: []
     property var pluginPathErrors: ({})
     property string folderPickFormat: ""
+    property var folderPicker: null
     readonly property bool readOnly: controller.read_only()
     property var sessionInfo: ({ current: "", path: "", sessions: [] })
     property string sessionError: ""
@@ -165,7 +165,25 @@ ZbWindow {
 
     function browsePluginFolder(format) {
         folderPickFormat = format;
-        pluginFolderDialog.open();
+        if (!folderPicker)
+            folderPicker = createFolderPicker();
+        if (folderPicker)
+            folderPicker.open();
+        else
+            setPluginPathError(format, "The folder picker needs the Qt module QtQuick.Dialogs. Type the folder's path instead.");
+    }
+
+    function createFolderPicker() {
+        const component = Qt.createComponent("PrefsFolderPicker.qml");
+        if (component.status !== Component.Ready) {
+            console.warn(component.errorString());
+            return null;
+        }
+        const picker = component.createObject(prefsWindow, {
+            parentWindow: prefsWindow
+        });
+        picker.accepted.connect(() => addPluginPath(folderPickFormat, String(picker.selectedFolder)));
+        return picker;
     }
 
     function dirLines(dirs) {
@@ -281,12 +299,6 @@ ZbWindow {
     function formatNumber(n) {
         const s = String(n);
         return s.length > 4 ? s.replace(/\B(?=(\d{3})+(?!\d))/g, " ") : s;
-    }
-
-    FolderDialog {
-        id: pluginFolderDialog
-        title: "Choose a plugin folder"
-        onAccepted: prefsWindow.addPluginPath(prefsWindow.folderPickFormat, String(selectedFolder))
     }
 
     Shortcut {

@@ -789,7 +789,7 @@ sudo apt install build-essential pkg-config cmake clang libclang-dev \
     libdbus-1-dev libx11-dev libgtk-3-dev
 
 # QML modules ZestBay loads when it runs
-sudo apt install qml6-module-qtquick qml6-module-qtquick-controls \
+sudo apt install qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
     qml6-module-qtquick-layouts qml6-module-qtquick-shapes \
     qml6-module-qtquick-templates qml6-module-qtquick-window \
     qml6-module-qtqml-models qml6-module-qtqml-workerscript

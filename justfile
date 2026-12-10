@@ -42,9 +42,10 @@ install: build
     @echo "Installed"
     @echo "KDE keeps loaded icons in memory: run 'systemctl --user restart plasma-plasmashell' (or log out and in) to see a new icon."
 
-[doc('Test, bump, commit, tag, and push. Stops before changing anything if a test fails. Optional message: just release 0.5.0 "fix remapping"')]
+[doc('Test, bump, commit, tag, push, and upload to the PPA. Stops before changing anything if a test fails. Optional message: just release 0.5.0 "fix remapping"')]
 release new_version msg="":
     @git diff --quiet HEAD || { echo "There are uncommitted changes. Commit them first: the tests run on the files on disk, but the release is made from what is committed."; exit 1; }
+    pkg/deb/release-ppa.sh --dry-run >/dev/null
     just preflight
     just bump {{new_version}}
     git add {{manifests}} Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
@@ -56,6 +57,11 @@ release new_version msg="":
     git tag -a "v{{new_version}}" -m "v{{new_version}}{{ if msg != "" { ": " + msg } else { "" } }}"
     git push && git push --tags
     gh release create "v{{new_version}}" --generate-notes
+    just ppa
+
+[doc('Build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
+ppa *options:
+    pkg/deb/release-ppa.sh {{options}}
 
 [doc('Build a .deb inside an Ubuntu container (podman/docker): pkg/deb/zestbay_<version>-<image>_amd64.deb')]
 deb image="ubuntu:24.04":

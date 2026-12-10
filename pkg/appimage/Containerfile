@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libpipewire-0.3-dev libasound2-dev qt6-base-dev qt6-base-private-dev qt6-base-dev-tools \
         qt6-declarative-dev qt6-declarative-private-dev qt6-declarative-dev-tools \
         qt6-wayland qt6-qpa-plugins \
-        qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+        qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
         qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtquick-window \
         qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
         liblilv-dev lv2-dev libsuil-dev libdbus-1-dev libx11-dev libgtk-3-dev \
