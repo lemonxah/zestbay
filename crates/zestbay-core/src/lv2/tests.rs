@@ -200,6 +200,7 @@ fn every_zestin_is_found_compatible_and_has_a_ui() {
             "Zestins MIDI Switch",
             "Zestins MIDI Utility",
             "Zestins Meter",
+            "Zestins Push to Talk",
             "Zestins Reverb",
             "Zestins Synth",
             "Zestins Tone Generator",
@@ -284,6 +285,61 @@ fn gate_closes_below_threshold_and_opens_above() {
     let [l, _] = g.run(&loud, &loud);
     assert!((peak(tail(&l, 100)) - db_to_amp(-20.0)).abs() < 1e-3, "open at unity");
     assert_eq!(g.output("open"), 1.0);
+}
+
+#[test]
+fn push_to_talk_passes_sound_only_while_held() {
+    let world = world();
+    let mut p = Plug::new(&world, "push-to-talk");
+    let x = sine(1000.0, 0.5, secs(0.5));
+    let half = secs(0.25);
+
+    let [l, r] = p.run(&x, &x);
+    assert_eq!(peak(&l).max(peak(&r)), 0.0, "silent until held");
+    assert_eq!(p.output("live"), 0.0);
+
+    p.set("talk", 1.0);
+    let [l, r] = p.run(&x, &x);
+    assert!(l[0].abs() < 1e-3, "fades in");
+    assert_eq!(l[half..], x[half..], "untouched while held");
+    assert_eq!(r[half..], x[half..]);
+    assert_eq!(p.output("live"), 1.0);
+
+    p.set("talk", 0.0);
+    let [l, _] = p.run(&x, &x);
+    assert_eq!(l[..secs(0.14)], x[..secs(0.14)], "the tail keeps the last word");
+    assert_eq!(peak(&l[secs(0.17)..]), 0.0, "then it is fully silent");
+    assert_eq!(p.output("live"), 0.0);
+}
+
+#[test]
+fn push_to_mute_silences_only_while_held() {
+    let world = world();
+    let mut p = Plug::new(&world, "push-to-talk");
+    p.set("push_to_mute", 1.0);
+    let x = sine(1000.0, 0.5, secs(0.2));
+    let late = secs(0.1);
+    assert_eq!(p.run(&x, &x)[0][late..], x[late..], "live until held");
+
+    p.set("talk", 1.0);
+    assert_eq!(peak(&p.run(&x, &x)[0][secs(0.02)..]), 0.0, "no tail when muting");
+
+    p.set("talk", 0.0);
+    assert_eq!(p.run(&x, &x)[0][late..], x[late..]);
+}
+
+#[test]
+fn push_to_talk_stays_silent_when_it_starts_with_talk_on() {
+    let world = world();
+    let mut p = Plug::new(&world, "push-to-talk");
+    let x = sine(1000.0, 0.5, secs(0.5));
+    p.set("talk", 1.0);
+    assert_eq!(peak(&p.run(&x, &x)[0]), 0.0, "a stale Talk does not open the line");
+
+    p.set("talk", 0.0);
+    p.run(&x, &x);
+    p.set("talk", 1.0);
+    assert!(peak(&p.run(&x, &x)[0]) > 0.4, "a fresh press does");
 }
 
 fn db_to_amp(d: f32) -> f32 {

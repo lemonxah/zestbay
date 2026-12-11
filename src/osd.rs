@@ -9,6 +9,8 @@ use zbus::zvariant::Value;
 
 use crate::tray::VolumeEntry;
 
+mod plasma;
+
 const SYNC_TAG: &str = "zestbay-volume";
 const SHOW_MS: i32 = 1500;
 
@@ -112,12 +114,26 @@ fn run(rx: Receiver<VolumeEntry>) {
             return;
         }
     };
+    let plasma = match plasma::proxy(&connection) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            log::debug!("Plasma's on-screen display unavailable: {e}");
+            None
+        }
+    };
     let dir = icon_dir();
     let mut written = HashSet::new();
     let mut last_id: u32 = 0;
     while let Ok(mut entry) = rx.recv() {
         while let Ok(newer) = rx.try_recv() {
             entry = newer;
+        }
+        if let Some(plasma) = &plasma {
+            let icon = plasma::theme_icon(&entry).unwrap_or_else(|| icon_path(dir.as_ref(), &mut written, &entry));
+            match plasma::show(plasma, &entry, &icon) {
+                Ok(()) => continue,
+                Err(e) => log::trace!("Plasma's on-screen display not used: {e}"),
+            }
         }
         let icon = icon_path(dir.as_ref(), &mut written, &entry);
         let percent = (entry.level * 100.0).round() as i32;

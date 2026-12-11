@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import ZestBay
+import "KeyTrigger.js" as KeyTrigger
 
 ZbWindow {
     id: pluginParams
@@ -25,6 +25,11 @@ ZbWindow {
 
     property int midiLearnInstanceId: -1
     property int midiLearnPortIndex: -1
+
+    property var keyInfo: ({ status: "off", hyprland: false, bindings: [] })
+    property int keyCapturePort: -1
+    property string keyCaptureAction: ""
+    property bool keyRejected: false
 
     property string conflictSourceJson: ""
     property string conflictExistingLabel: ""
@@ -110,6 +115,7 @@ ZbWindow {
             paramPorts = []
             filterField.text = ""
             instanceId = -1
+            endKeyCapture()
         }
         pluginNodeId = nodeId
         loadParams()
@@ -136,6 +142,7 @@ ZbWindow {
             pluginBypassed = data.bypassed || false
             pluginEnabled = data.enabled !== false
             instanceId = data.instanceId || -1
+            loadKeys()
             var params = data.parameters || []
             var ports = params.map(function(p) { return p.portIndex })
             var sameSet = ports.length === paramPorts.length
@@ -257,6 +264,89 @@ ZbWindow {
         return v !== undefined && v !== null ? Number(v).toFixed(3) : ""
     }
 
+    onVisibleChanged: if (!visible) endKeyCapture()
+    onActiveChanged: if (!active) endKeyCapture()
+
+    function loadKeys() {
+        var info = { status: "off", hyprland: false, bindings: [] }
+        if (instanceId >= 0) {
+            try {
+                info = JSON.parse(controller.get_key_bindings_json(instanceId))
+            } catch (e) {
+                info = { status: "off", hyprland: false, bindings: [] }
+            }
+        }
+        if (JSON.stringify(info) !== JSON.stringify(keyInfo)) keyInfo = info
+    }
+
+    function keysForPort(portIndex, info) {
+        return info.bindings.filter(function(b) { return b.portIndex === portIndex })
+    }
+
+    function startKeyCapture(portIndex, action) {
+        controller.cancel_midi_learn()
+        clearMidiLearnState()
+        keyCapturePort = portIndex
+        keyCaptureAction = action
+        keyRejected = false
+        keyCatcher.forceActiveFocus()
+    }
+
+    function endKeyCapture() {
+        keyCapturePort = -1
+        keyCaptureAction = ""
+        keyRejected = false
+    }
+
+    function captureKey(key, modifiers) {
+        if (KeyTrigger.isModifier(key)) return
+        if (key === Qt.Key_Escape) {
+            endKeyCapture()
+            return
+        }
+        var trigger = KeyTrigger.fromKey(key, modifiers)
+        if (trigger === "") {
+            keyRejected = true
+            return
+        }
+        controller.set_key_binding(instanceId, keyCapturePort, keyCaptureAction, trigger)
+        endKeyCapture()
+        loadKeys()
+    }
+
+    function switchKeyAction(portIndex) {
+        var bound = keysForPort(portIndex, keyInfo)
+        return bound.length > 0 ? bound[0].action : "toggle"
+    }
+
+    function keyText(binding) {
+        var key = binding.key !== "" ? binding.key : KeyTrigger.label(binding.trigger)
+        if (binding.action === "up") return key + " up"
+        if (binding.action === "down") return key + " down"
+        if (binding.action === "set") return key + " sets " + formatNumber(binding.value)
+        if (binding.action === "hold-set") return key + " held sets " + formatNumber(binding.value)
+        return key
+    }
+
+    function keyNote(binding, info) {
+        if (binding.key !== "") return ""
+        if (info.status === "starting") return "Waiting for the desktop\u2026"
+        if (info.status.indexOf("unavailable") === 0)
+            return "This key does nothing yet: " + info.status.replace(/^unavailable: /, "") + ". Bind it to zbctl param in your desktop's settings instead."
+        if (info.hyprland) return "Add this to your Hyprland config:"
+        return "If the key does nothing, choose one for ZestBay in your desktop's shortcut settings."
+    }
+
+    function midiMapping(portIndex, revision) {
+        if (instanceId < 0 || portIndex === undefined) return null
+        try {
+            var json = controller.get_midi_mapping_for_param_json(instanceId, portIndex)
+            return json ? JSON.parse(json) : null
+        } catch (e) {
+            return null
+        }
+    }
+
     function clearMidiLearnState() {
         midiLearnInstanceId = -1
         midiLearnPortIndex = -1
@@ -280,6 +370,42 @@ ZbWindow {
             return prefix + m.source.cc + " ch" + ch
         } catch(e) {
             return ""
+        }
+    }
+
+    Item {
+        id: keyCatcher
+        Keys.onShortcutOverride: event => event.accepted = pluginParams.keyCapturePort >= 0
+        Keys.onPressed: event => {
+            if (pluginParams.keyCapturePort < 0) return
+            event.accepted = true
+            if (!event.isAutoRepeat) pluginParams.captureKey(event.key, event.modifiers)
+        }
+        onActiveFocusChanged: if (!activeFocus && !keyMenu.visible) pluginParams.endKeyCapture()
+    }
+
+    ZbMenu {
+        id: keyMenu
+        property int portIndex: -1
+        property real value: 0
+        implicitWidth: 260
+        onClosed: if (pluginParams.keyCapturePort >= 0) keyCatcher.forceActiveFocus()
+
+        ZbMenuItem {
+            text: "Step up"
+            onTriggered: pluginParams.startKeyCapture(keyMenu.portIndex, "up")
+        }
+        ZbMenuItem {
+            text: "Step down"
+            onTriggered: pluginParams.startKeyCapture(keyMenu.portIndex, "down")
+        }
+        ZbMenuItem {
+            text: "Set to " + pluginParams.formatNumber(keyMenu.value)
+            onTriggered: pluginParams.startKeyCapture(keyMenu.portIndex, "set")
+        }
+        ZbMenuItem {
+            text: "Set to " + pluginParams.formatNumber(keyMenu.value) + " while held"
+            onTriggered: pluginParams.startKeyCapture(keyMenu.portIndex, "hold-set")
         }
     }
 
@@ -670,6 +796,10 @@ ZbWindow {
                                                   && pluginParams.midiLearnPortIndex === param.portIndex
                         property string midiMapping: pluginParams.getMidiMappingText(param.portIndex,
                                                                                      pluginParams.mappingsRevision)
+                        readonly property var midiSource: pluginParams.midiMapping(param.portIndex,
+                                                                                   pluginParams.mappingsRevision)
+                        readonly property bool isCapturing: pluginParams.keyCapturePort === param.portIndex
+                        readonly property var keys: pluginParams.keysForPort(param.portIndex, pluginParams.keyInfo)
                         readonly property real minValue: param.min !== undefined ? param.min : 0
                         readonly property real maxValue: param.max !== undefined ? param.max : 1
                         readonly property bool bipolar: minValue < 0 && maxValue > 0
@@ -700,68 +830,16 @@ ZbWindow {
                                     color: Theme.textPrimary
                                 }
 
-                                Rectangle {
-                                    visible: paramDelegate.midiMapping !== "" && !paramDelegate.isLearning
-                                    implicitHeight: 22
-                                    implicitWidth: mappingRow.implicitWidth + 14
-                                    radius: Theme.radiusSmall
-                                    color: removeMouse.containsMouse ? Theme.bgHover : "transparent"
-                                    border.width: 1
-                                    border.color: Theme.borderStrong
-
-                                    Row {
-                                        id: mappingRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 6
-                                            height: 6
-                                            radius: 3
-                                            color: Theme.sigMidi
-                                        }
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: paramDelegate.midiMapping
-                                            font.family: Theme.fontMono
-                                            font.pixelSize: Theme.sizeBadge
-                                            font.weight: Font.Medium
-                                            color: Theme.textSecondary
-                                        }
-                                        ZbIcon {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            name: "close"
-                                            size: 10
-                                            color: removeMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: removeMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (pluginParams.instanceId >= 0 && paramDelegate.param.portIndex !== undefined)
-                                                pluginParams.controller.remove_midi_mapping_for_param(
-                                                    pluginParams.instanceId, paramDelegate.param.portIndex)
-                                        }
-                                    }
-                                    ZbTooltip {
-                                        visible: removeMouse.containsMouse
-                                        text: "Remove MIDI mapping"
-                                    }
-                                }
-
                                 Text {
-                                    visible: paramDelegate.isLearning
-                                    text: "Listening…"
+                                    visible: paramDelegate.isLearning || paramDelegate.isCapturing
+                                    text: !paramDelegate.isCapturing ? "Listening…"
+                                        : pluginParams.keyRejected ? "Try another key…" : "Press a key…"
                                     font.family: Theme.fontMono
                                     font.pixelSize: Theme.sizeBadge
-                                    color: Theme.sigMidi
+                                    color: paramDelegate.isCapturing ? Theme.accent : Theme.sigMidi
 
                                     SequentialAnimation on opacity {
-                                        running: paramDelegate.isLearning
+                                        running: paramDelegate.isLearning || paramDelegate.isCapturing
                                         loops: Animation.Infinite
                                         NumberAnimation { to: 0.3; duration: 600 }
                                         NumberAnimation { to: 1.0; duration: 600 }
@@ -816,6 +894,34 @@ ZbWindow {
                                 }
 
                                 ZbButton {
+                                    id: keyButton
+                                    compact: true
+                                    text: "KEY"
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.sizeBadge
+                                    textColor: paramDelegate.isCapturing ? Theme.accent : Theme.textSecondary
+                                    onClicked: {
+                                        if (paramDelegate.isCapturing) {
+                                            pluginParams.endKeyCapture()
+                                        } else if (pluginParams.instanceId >= 0 && paramDelegate.param.portIndex !== undefined) {
+                                            if (paramDelegate.param.isToggle) {
+                                                pluginParams.startKeyCapture(paramDelegate.param.portIndex,
+                                                    pluginParams.switchKeyAction(paramDelegate.param.portIndex))
+                                            } else {
+                                                keyMenu.portIndex = paramDelegate.param.portIndex
+                                                keyMenu.value = paramDelegate.param.value
+                                                keyMenu.popup(keyButton, 0, keyButton.height + 6)
+                                            }
+                                        }
+                                    }
+                                    ZbTooltip {
+                                        visible: parent.hovered && !keyMenu.visible
+                                        text: paramDelegate.isCapturing ? "Cancel (Esc)"
+                                            : "Keyboard key: press one to control this parameter from any window"
+                                    }
+                                }
+
+                                ZbButton {
                                     compact: true
                                     text: "MIDI"
                                     font.family: Theme.fontMono
@@ -829,7 +935,9 @@ ZbWindow {
                                                 pluginParams.instanceId,
                                                 paramDelegate.param.portIndex,
                                                 pluginParams.pluginName + " > " + (paramDelegate.param.name || ""),
-                                                paramDelegate.param.isToggle ? "toggle" : "continuous"
+                                                !paramDelegate.param.isToggle ? "continuous"
+                                                    : paramDelegate.midiSource && paramDelegate.midiSource.mode !== "Toggle"
+                                                    ? "momentary" : "toggle"
                                             )
                                         }
                                     }
@@ -911,6 +1019,45 @@ ZbWindow {
                                                 color: Theme.textMuted
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            ParamBinding {
+                                visible: paramDelegate.midiMapping !== "" && !paramDelegate.isLearning
+                                text: paramDelegate.midiMapping
+                                dotColor: Theme.sigMidi
+                                removeHint: "Remove MIDI mapping"
+                                isSwitch: paramDelegate.param.isToggle === true
+                                momentary: paramDelegate.midiSource !== null && paramDelegate.midiSource.mode !== "Toggle"
+                                onRemoved: {
+                                    if (pluginParams.instanceId >= 0 && paramDelegate.param.portIndex !== undefined)
+                                        pluginParams.controller.remove_midi_mapping_for_param(
+                                            pluginParams.instanceId, paramDelegate.param.portIndex)
+                                }
+                                onMomentaryToggled: on => pluginParams.controller.set_midi_mapping_mode(
+                                    pluginParams.instanceId, paramDelegate.param.portIndex, on ? "momentary" : "toggle")
+                            }
+
+                            Repeater {
+                                model: paramDelegate.keys
+                                delegate: ParamBinding {
+                                    required property var modelData
+                                    text: pluginParams.keyText(modelData)
+                                    removeHint: "Remove key"
+                                    isSwitch: paramDelegate.param.isToggle === true
+                                    momentary: modelData.action === "momentary"
+                                    note: pluginParams.keyNote(modelData, pluginParams.keyInfo)
+                                    copyText: pluginParams.keyInfo.hyprland && modelData.key === ""
+                                              && pluginParams.keyInfo.status === "active"
+                                              ? KeyTrigger.hyprlandBind(modelData.trigger, modelData.id) : ""
+                                    onRemoved: {
+                                        pluginParams.controller.remove_key_binding(modelData.id)
+                                        pluginParams.loadKeys()
+                                    }
+                                    onMomentaryToggled: on => {
+                                        pluginParams.controller.set_key_binding_mode(modelData.id, on ? "momentary" : "toggle")
+                                        pluginParams.loadKeys()
                                     }
                                 }
                             }

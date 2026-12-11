@@ -33,6 +33,16 @@ fn rank(names: &[&str], name: &str, index: u32, device: u32) -> (usize, u32) {
     (by_name, by_index)
 }
 
+fn neighbour(raw: i64, min: i64, max: i64) -> Option<i64> {
+    if max <= min {
+        None
+    } else if raw > min {
+        Some(raw - 1)
+    } else {
+        Some(raw + 1)
+    }
+}
+
 impl AlsaHw {
     fn mixer(&mut self, card: u32) -> Option<&Mixer> {
         self.mixers
@@ -153,6 +163,51 @@ impl AlsaHw {
         }
     }
 
+    pub fn resend_level(&mut self, c: &HwControl) {
+        let Some(mixer) = self.mixer(c.card) else { return };
+        let _ = mixer.handle_events();
+        let Some(selem) = mixer.find_selem(&SelemId::new(&c.name, c.index)) else {
+            return;
+        };
+        let (min, max) = if c.capture {
+            selem.get_capture_volume_range()
+        } else {
+            selem.get_playback_volume_range()
+        };
+        let levels: Vec<(SelemChannelId, i64, i64)> = SelemChannelId::all()
+            .iter()
+            .filter_map(|&ch| {
+                let raw = if c.capture {
+                    selem
+                        .has_capture_channel(ch)
+                        .then(|| selem.get_capture_volume(ch).ok())
+                } else {
+                    selem
+                        .has_playback_channel(ch)
+                        .then(|| selem.get_playback_volume(ch).ok())
+                }
+                .flatten()?;
+                Some((ch, raw, neighbour(raw, min, max)?))
+            })
+            .collect();
+        let write = |ch: SelemChannelId, raw: i64| {
+            let result = if c.capture {
+                selem.set_capture_volume(ch, raw)
+            } else {
+                selem.set_playback_volume(ch, raw)
+            };
+            if let Err(e) = result {
+                log::warn!("ALSA hw:{} {} volume: {}", c.card, c.name, e);
+            }
+        };
+        for &(ch, _, step) in &levels {
+            write(ch, step);
+        }
+        for &(ch, raw, _) in &levels {
+            write(ch, raw);
+        }
+    }
+
     pub fn set_mute(&mut self, c: &HwControl, mute: bool) {
         let Some(mixer) = self.mixer(c.card) else { return };
         let Some(selem) = mixer.find_selem(&SelemId::new(&c.name, c.index)) else {
@@ -173,6 +228,14 @@ impl AlsaHw {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neighbour_steps_down_unless_at_the_bottom() {
+        assert_eq!(neighbour(73, 0, 73), Some(72));
+        assert_eq!(neighbour(40, 0, 73), Some(39));
+        assert_eq!(neighbour(0, 0, 73), Some(1));
+        assert_eq!(neighbour(0, 0, 0), None);
+    }
 
     #[test]
     fn prefers_named_control_matching_device() {

@@ -86,6 +86,7 @@ impl qobject::AppController {
         }
         log::info!("Switching to session \"{name}\"");
         self.as_mut().session_changing();
+        self.as_mut().release_held_keys();
         self.as_mut().save_session_now();
 
         crate::session::suspend_writes(true);
@@ -228,6 +229,7 @@ impl qobject::AppController {
     pub fn request_quit(mut self: Pin<&mut Self>) {
         log::info!("Quit requested");
         self.as_mut().rust_mut().control = None;
+        self.as_mut().release_held_keys();
         self.as_mut().save_session_now();
         self.as_mut().flush_hw_memory();
         crate::lv2::ui::shutdown_gtk_thread();

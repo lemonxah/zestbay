@@ -9,7 +9,6 @@ impl qobject::AppController {
         self.as_mut().startup_apply_preferences();
         self.as_mut().restart_osc();
         self.as_mut().start_control();
-        self.as_mut().restart_shortcuts();
 
         let graph = GraphState::new();
 
@@ -46,6 +45,8 @@ impl qobject::AppController {
         let prefs = self.rust().prefs.clone();
         crate::plugin::ALIGN_LATENCY
             .store(prefs.align_latency, std::sync::atomic::Ordering::Relaxed);
+        crate::pipewire::GUARD_QUANTUM
+            .store(prefs.guard_quantum, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::PASSIVE_EFFECTS
             .store(prefs.passive_plugins, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::HOLD_AFTER_CRASH.store(
@@ -119,6 +120,7 @@ impl qobject::AppController {
 
     pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) {
         self.as_mut().load_volumes();
+        self.as_mut().load_key_bindings();
         self.as_mut().startup_queue_saved_links();
 
         let saved = match load_saved_plugins() {
@@ -167,6 +169,7 @@ impl qobject::AppController {
         if !skip_restore {
             self.as_mut()
                 .startup_restore_midi_mappings(&stable_to_instance, &restore_order);
+            self.as_mut().rest_momentary_params();
         }
         self.as_mut().load_subgraphs();
     }

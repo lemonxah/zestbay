@@ -68,6 +68,7 @@ fn while_disconnected(cmd: &PwCommand) -> WhileDisconnected {
         | PwCommand::SetNodeVolume { .. }
         | PwCommand::SetNodeMute { .. }
         | PwCommand::SetNodeHwVolume { .. }
+        | PwCommand::ResendNodeHwVolume { .. }
         | PwCommand::SetNodeHwMute { .. }
         | PwCommand::SetDeviceProfile { .. } => WhileDisconnected::Drop,
         _ => WhileDisconnected::Keep,

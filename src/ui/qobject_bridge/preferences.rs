@@ -46,6 +46,7 @@ impl qobject::AppController {
         self.as_mut().rust_mut().prefs = Preferences::default();
         save_preferences(&self.rust().prefs);
         crate::plugin::ALIGN_LATENCY.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::pipewire::GUARD_QUANTUM.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::plugin::PASSIVE_EFFECTS.store(false, std::sync::atomic::Ordering::Relaxed);
         self.as_mut().apply_plugin_recovery();
         let exclusive = self.rust().prefs.patchbay_exclusive;
@@ -63,7 +64,7 @@ impl qobject::AppController {
         let media_names = self.rust().prefs.media_names;
         self.as_mut().apply_media_names(media_names);
         self.as_mut().restart_osc();
-        self.as_mut().restart_shortcuts();
+        self.as_mut().refresh_shortcuts();
         crate::tray::set_reverse_scroll(self.rust().prefs.tray_scroll_reverse);
         crate::osd::set_enabled(self.rust().prefs.volume_osd);
         self.as_mut().sync_volume_tray();
@@ -166,6 +167,9 @@ pub(super) struct Preferences {
 
     #[serde(default = "Preferences::default_align_latency")]
     pub align_latency: bool,
+
+    #[serde(default = "Preferences::default_guard_quantum")]
+    pub guard_quantum: bool,
 
     #[serde(default)]
     pub passive_plugins: bool,
@@ -283,6 +287,9 @@ impl Preferences {
     pub(super) fn default_align_latency() -> bool {
         true
     }
+    pub(super) fn default_guard_quantum() -> bool {
+        true
+    }
     pub(super) fn default_hide_unnamed_nodes() -> bool {
         true
     }
@@ -328,6 +335,7 @@ impl Default for Preferences {
             column_wrap: 0,
             palette: Self::default_palette(),
             align_latency: Self::default_align_latency(),
+            guard_quantum: Self::default_guard_quantum(),
             passive_plugins: false,
             hide_unnamed_nodes: Self::default_hide_unnamed_nodes(),
             media_names: false,

@@ -140,6 +140,7 @@ impl qobject::AppController {
             .map(|info| info.stable_id.clone());
         if let Some(sid) = removed_sid {
             self.as_mut().drop_subgraph_member(&sid);
+            self.as_mut().drop_plugin_key_bindings(&sid);
         }
         let name = self
             .rust()

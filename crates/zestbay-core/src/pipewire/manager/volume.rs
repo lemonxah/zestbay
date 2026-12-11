@@ -103,6 +103,15 @@ impl Host {
         self.refresh_hw(id);
     }
 
+    pub(super) fn resend_hw_level(&self, id: ObjectId) {
+        if !self.mix.mixer.borrow().controls_hardware(id) {
+            return;
+        }
+        let Some(control) = self.hw_control(id) else { return };
+        self.alsa_hw.borrow_mut().resend_level(&control);
+        self.refresh_hw(id);
+    }
+
     pub(super) fn set_device_profile(&self, device_id: ObjectId, index: i32) {
         let Some(bytes) = mixer::profile_pod(index) else { return };
         let Some(pod) = libspa::pod::Pod::from_bytes(&bytes) else { return };

@@ -482,7 +482,35 @@ pub mod qobject {
 
         #[qinvokable]
         fn dismiss_midi_conflict(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn get_key_bindings_json(self: Pin<&mut Self>, instance_id: u64) -> QString;
+
+        #[qinvokable]
+        fn set_key_binding(
+            self: Pin<&mut Self>,
+            instance_id: u64,
+            port_index: u32,
+            action: QString,
+            trigger: QString,
+        );
+
+        #[qinvokable]
+        fn set_key_binding_mode(self: Pin<&mut Self>, id: QString, mode: QString);
+
+        #[qinvokable]
+        fn set_midi_mapping_mode(
+            self: Pin<&mut Self>,
+            instance_id: u64,
+            port_index: u32,
+            mode: QString,
+        );
+
+        #[qinvokable]
+        fn remove_key_binding(self: Pin<&mut Self>, id: QString);
     }
+
+    impl cxx_qt::Threading for AppController {}
 
     unsafe extern "RustQt" {
         #[qsignal]
@@ -490,6 +518,9 @@ pub mod qobject {
 
         #[qsignal]
         fn error_occurred(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        fn notice(self: Pin<&mut AppController>, message: QString);
 
         #[qsignal]
         fn rules_changed(self: Pin<&mut AppController>);
@@ -717,6 +748,8 @@ pub struct AppControllerRust {
     hw_memory: crate::hw_memory::HwMemory,
     hw_memory_dirty_since: Option<Instant>,
     shortcuts: Option<crate::shortcuts::Shortcuts>,
+    key_bindings: Vec<crate::key_bindings::KeyBinding>,
+    held_keys: HashMap<String, keys::HeldKey>,
 
     session_swap: Option<SessionSwap>,
 }
@@ -804,6 +837,8 @@ impl Default for AppControllerRust {
             hw_memory: load_hw_memory(),
             hw_memory_dirty_since: None,
             shortcuts: None,
+            key_bindings: Vec::new(),
+            held_keys: HashMap::new(),
             session_swap: None,
         }
     }
@@ -814,6 +849,7 @@ mod control;
 mod events;
 mod graph_model;
 mod hw_memory;
+mod keys;
 mod layout;
 mod links;
 mod meters;

@@ -27,6 +27,18 @@ impl qobject::AppController {
         }
     }
 
+    pub(super) fn announce_quantum_limit(self: Pin<&mut Self>, device: &str, frames: u32) {
+        crate::notify::show(
+            "Audio buffer limited".to_string(),
+            format!(
+                "PipeWire's buffer is now at most {frames} frames. With a larger one, {device} could play slow and deep. You can turn this off in Preferences \u{2192} Advanced."
+            ),
+        );
+        self.notice(QString::from(&format!(
+            "Audio buffer limited to {frames} frames so {device} keeps its pitch"
+        )));
+    }
+
     pub(super) fn sample_cpu_usage(mut self: Pin<&mut Self>) {
         let mut prev_ticks = self.rust().prev_cpu_ticks;
         let mut prev_time = self.rust().prev_cpu_time;

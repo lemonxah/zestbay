@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -11,43 +11,73 @@ const INTERFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const APP_ID: &str = "zestbay";
 
+pub const MASTER_PREFIX: &str = "master-volume-";
+
+static SERIAL: AtomicU32 = AtomicU32::new(0);
+
+pub type Wake = Box<dyn Fn() + Send>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShortcutAction {
+pub enum MasterAction {
     VolumeUp,
     VolumeDown,
     Mute,
 }
 
-impl ShortcutAction {
-    const ALL: [ShortcutAction; 3] = [ShortcutAction::VolumeUp, ShortcutAction::VolumeDown, ShortcutAction::Mute];
+impl MasterAction {
+    const ALL: [MasterAction; 3] = [MasterAction::VolumeUp, MasterAction::VolumeDown, MasterAction::Mute];
 
     fn id(self) -> &'static str {
         match self {
-            ShortcutAction::VolumeUp => "master-volume-up",
-            ShortcutAction::VolumeDown => "master-volume-down",
-            ShortcutAction::Mute => "master-volume-mute",
+            MasterAction::VolumeUp => "master-volume-up",
+            MasterAction::VolumeDown => "master-volume-down",
+            MasterAction::Mute => "master-volume-mute",
         }
     }
 
     fn description(self) -> &'static str {
         match self {
-            ShortcutAction::VolumeUp => "Master volume up",
-            ShortcutAction::VolumeDown => "Master volume down",
-            ShortcutAction::Mute => "Mute or unmute the master volume",
+            MasterAction::VolumeUp => "Master volume up",
+            MasterAction::VolumeDown => "Master volume down",
+            MasterAction::Mute => "Mute or unmute the master volume",
         }
     }
 
     fn trigger(self) -> &'static str {
         match self {
-            ShortcutAction::VolumeUp => "XF86AudioRaiseVolume",
-            ShortcutAction::VolumeDown => "XF86AudioLowerVolume",
-            ShortcutAction::Mute => "XF86AudioMute",
+            MasterAction::VolumeUp => "XF86AudioRaiseVolume",
+            MasterAction::VolumeDown => "XF86AudioLowerVolume",
+            MasterAction::Mute => "XF86AudioMute",
         }
     }
 
-    fn from_id(id: &str) -> Option<Self> {
+    pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|a| a.id() == id)
     }
+
+    pub fn shortcuts() -> Vec<Shortcut> {
+        Self::ALL
+            .into_iter()
+            .map(|a| Shortcut {
+                id: a.id().to_string(),
+                description: a.description().to_string(),
+                trigger: a.trigger().to_string(),
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub id: String,
+    pub description: String,
+    pub trigger: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyEvent {
+    pub id: String,
+    pub down: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,75 +87,116 @@ pub enum Status {
     Unavailable(String),
 }
 
+struct Shared {
+    events: Mutex<Vec<KeyEvent>>,
+    status: Mutex<Status>,
+    keys: Mutex<HashMap<String, String>>,
+    stop: AtomicBool,
+    session: Mutex<Option<(Connection, String)>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Shared {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn close(&self) {
+        self.stop.store(true, Ordering::Release);
+        let Some((connection, path)) = lock(&self.session).take() else {
+            return;
+        };
+        let closed = Proxy::new(&connection, DESTINATION, path.as_str(), "org.freedesktop.portal.Session")
+            .and_then(|p| p.call::<_, _, ()>("Close", &()));
+        if let Err(e) = closed {
+            log::debug!("Closing the global shortcuts session: {e}");
+        }
+        if let Err(e) = connection.close() {
+            log::debug!("Closing the global shortcuts connection: {e}");
+        }
+    }
+}
+
 pub struct Shortcuts {
-    actions: Arc<Mutex<Vec<ShortcutAction>>>,
-    status: Arc<Mutex<Status>>,
-    stop: Arc<AtomicBool>,
-    session: Arc<Mutex<Option<(Connection, String)>>>,
+    wanted: Vec<Shortcut>,
+    shared: Arc<Shared>,
 }
 
 impl Shortcuts {
-    pub fn start() -> Self {
-        let shortcuts = Self {
-            actions: Arc::new(Mutex::new(Vec::new())),
-            status: Arc::new(Mutex::new(Status::Starting)),
-            stop: Arc::new(AtomicBool::new(false)),
-            session: Arc::new(Mutex::new(None)),
-        };
+    pub fn start(wanted: Vec<Shortcut>, previous: Option<Shortcuts>, wake: Wake) -> Self {
+        let shared = Arc::new(Shared {
+            events: Mutex::new(Vec::new()),
+            status: Mutex::new(Status::Starting),
+            keys: Mutex::new(HashMap::new()),
+            stop: AtomicBool::new(false),
+            session: Mutex::new(None),
+        });
+        if let Some(previous) = &previous {
+            previous.shared.stop.store(true, Ordering::Release);
+        }
         let worker = Worker {
-            actions: shortcuts.actions.clone(),
-            status: shortcuts.status.clone(),
-            stop: shortcuts.stop.clone(),
-            session: shortcuts.session.clone(),
+            wanted: wanted.clone(),
+            shared: shared.clone(),
+            wake,
         };
         let spawned = std::thread::Builder::new()
             .name("global-shortcuts".into())
             .spawn(move || {
-                let status = worker.status.clone();
-                if let Err(e) = worker.run() {
-                    log::warn!("Global volume shortcuts unavailable: {e}");
-                    *status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Unavailable(e);
+                if let Some(previous) = previous {
+                    previous.shared.close();
+                }
+                let shared = worker.shared.clone();
+                let result = worker.run();
+                if shared.stopped() {
+                    shared.close();
+                } else if let Err(e) = result {
+                    log::warn!("Global shortcuts unavailable: {e}");
+                    *lock(&shared.status) = Status::Unavailable(e);
                 }
             });
         if let Err(e) = spawned {
-            *shortcuts.status.lock().unwrap_or_else(|p| p.into_inner()) =
-                Status::Unavailable(format!("could not start: {e}"));
+            *lock(&shared.status) = Status::Unavailable(format!("could not start: {e}"));
         }
-        shortcuts
+        Self { wanted, shared }
     }
 
-    pub fn take(&self) -> Vec<ShortcutAction> {
-        std::mem::take(&mut *self.actions.lock().unwrap_or_else(|p| p.into_inner()))
+    pub fn wanted(&self) -> &[Shortcut] {
+        &self.wanted
+    }
+
+    pub fn take(&self) -> Vec<KeyEvent> {
+        std::mem::take(&mut *lock(&self.shared.events))
     }
 
     pub fn status(&self) -> Status {
-        self.status.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        lock(&self.shared.status).clone()
+    }
+
+    pub fn key(&self, id: &str) -> Option<String> {
+        lock(&self.shared.keys).get(id).cloned()
     }
 }
 
 impl Drop for Shortcuts {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        let session = self.session.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some((connection, path)) = session {
-            let _ = std::thread::Builder::new()
-                .name("global-shortcuts-close".into())
-                .spawn(move || {
-                    let closed = Proxy::new(&connection, DESTINATION, path.as_str(), "org.freedesktop.portal.Session")
-                        .and_then(|p| p.call::<_, _, ()>("Close", &()));
-                    if let Err(e) = closed {
-                        log::debug!("Closing the global shortcuts session: {e}");
-                    }
-                });
+        self.shared.stop.store(true, Ordering::Release);
+        if lock(&self.shared.session).is_none() {
+            return;
         }
+        let shared = self.shared.clone();
+        let _ = std::thread::Builder::new()
+            .name("global-shortcuts-close".into())
+            .spawn(move || shared.close());
     }
 }
 
 struct Worker {
-    actions: Arc<Mutex<Vec<ShortcutAction>>>,
-    status: Arc<Mutex<Status>>,
-    stop: Arc<AtomicBool>,
-    session: Arc<Mutex<Option<(Connection, String)>>>,
+    wanted: Vec<Shortcut>,
+    shared: Arc<Shared>,
+    wake: Wake,
 }
 
 fn options(token: &str) -> HashMap<&'static str, Value<'_>> {
@@ -141,6 +212,31 @@ fn text_of(value: &Value) -> Option<String> {
         Value::ObjectPath(p) => Some(p.to_string()),
         _ => None,
     }
+}
+
+fn assigned_keys(value: &Value) -> HashMap<String, String> {
+    let items = match value {
+        Value::Value(inner) => return assigned_keys(inner),
+        Value::Array(items) => items,
+        _ => return HashMap::new(),
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let Value::Structure(entry) = item else {
+                return None;
+            };
+            let [id, Value::Dict(details)] = entry.fields() else {
+                return None;
+            };
+            let key = details
+                .iter()
+                .find(|(name, _)| text_of(name).as_deref() == Some("trigger_description"))
+                .and_then(|(_, key)| text_of(key))
+                .filter(|key| !key.is_empty())?;
+            Some((text_of(id)?, key))
+        })
+        .collect()
 }
 
 impl Worker {
@@ -159,13 +255,13 @@ impl Worker {
             .unique_name()
             .map(|n| n.as_str().trim_start_matches(':').replace('.', "_"))
             .ok_or_else(|| "no D-Bus name".to_string())?;
-        let activated = proxy.receive_signal("Activated").map_err(|e| e.to_string())?;
+        let signals = proxy.receive_all_signals().map_err(|e| e.to_string())?;
         let portal = &proxy;
 
-        let pid = std::process::id();
-        let create_token = format!("zestbay_create_{pid}");
+        let serial = format!("{}_{}", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
+        let create_token = format!("zestbay_create_{serial}");
         let mut create = options(&create_token);
-        let session_token = format!("zestbay_{pid}");
+        let session_token = format!("zestbay_{serial}");
         create.insert("session_handle_token", Value::from(session_token.as_str()));
         let results = request(&connection, &sender, &create_token, move || {
             portal.call::<_, _, OwnedObjectPath>("CreateSession", &(create,)).map(|_| ())
@@ -174,50 +270,99 @@ impl Worker {
             .get("session_handle")
             .and_then(|v| text_of(v))
             .ok_or_else(|| "the portal returned no session".to_string())?;
-        *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some((connection.clone(), session.clone()));
-        if self.stop.load(Ordering::Acquire) {
+        *lock(&self.shared.session) = Some((connection.clone(), session.clone()));
+        if self.shared.stopped() {
             return Ok(());
         }
 
-        let session_path = ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
-        let shortcuts: Vec<(&str, HashMap<&str, Value>)> = ShortcutAction::ALL
+        self.bind(&connection, portal, &sender, &session, &serial)?;
+
+        for message in signals {
+            if self.shared.stopped() {
+                break;
+            }
+            let header = message.header();
+            let Some(member) = header.member() else {
+                continue;
+            };
+            match member.as_str() {
+                "Activated" => self.key_event(&message, &session, true),
+                "Deactivated" => self.key_event(&message, &session, false),
+                "ShortcutsChanged" => self.keys_changed(&message, &session),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn bind(
+        &self,
+        connection: &Connection,
+        portal: &Proxy,
+        sender: &str,
+        session: &str,
+        serial: &str,
+    ) -> Result<(), String> {
+        let session_path = ObjectPath::try_from(session).map_err(|e| e.to_string())?;
+        let shortcuts: Vec<(&str, HashMap<&str, Value>)> = self
+            .wanted
             .iter()
-            .map(|a| {
+            .map(|s| {
                 let mut props = HashMap::new();
-                props.insert("description", Value::from(a.description()));
-                props.insert("preferred_trigger", Value::from(a.trigger()));
-                (a.id(), props)
+                props.insert("description", Value::from(s.description.as_str()));
+                if !s.trigger.is_empty() {
+                    props.insert("preferred_trigger", Value::from(s.trigger.as_str()));
+                }
+                (s.id.as_str(), props)
             })
             .collect();
-        let bind_token = format!("zestbay_bind_{pid}");
-        let bind = options(&bind_token);
-        request(&connection, &sender, &bind_token, move || {
+        let token = format!("zestbay_bind_{serial}");
+        let bind = options(&token);
+        let results = request(connection, sender, &token, move || {
             portal
                 .call::<_, _, OwnedObjectPath>("BindShortcuts", &(session_path, shortcuts, "", bind))
                 .map(|_| ())
         })?;
-        log::info!("Global volume shortcuts registered with the desktop portal");
-        *self.status.lock().unwrap_or_else(|p| p.into_inner()) = Status::Active;
-
-        for message in activated {
-            if self.stop.load(Ordering::Acquire) {
-                break;
-            }
-            let Ok((from, id, _, _)) = message
-                .body()
-                .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
-            else {
-                continue;
-            };
-            if from.as_str() != session {
-                continue;
-            }
-            if let Some(action) = ShortcutAction::from_id(&id) {
-                log::debug!("Global shortcut: {id}");
-                self.actions.lock().unwrap_or_else(|p| p.into_inner()).push(action);
-            }
+        log::info!("{} global shortcut(s) registered with the desktop portal", self.wanted.len());
+        if let Some(bound) = results.get("shortcuts") {
+            *lock(&self.shared.keys) = assigned_keys(bound);
         }
+        *lock(&self.shared.status) = Status::Active;
         Ok(())
+    }
+
+    fn key_event(&self, message: &zbus::Message, session: &str, down: bool) {
+        let body = message.body();
+        let Ok((from, id, _, _)) =
+            body.deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
+        else {
+            return;
+        };
+        if from.as_str() != session {
+            return;
+        }
+        log::debug!("Global shortcut: {id} {}", if down { "pressed" } else { "released" });
+        lock(&self.shared.events).push(KeyEvent { id, down });
+        (self.wake)();
+    }
+
+    fn keys_changed(&self, message: &zbus::Message, session: &str) {
+        let body = message.body();
+        let Ok((from, shortcuts)) =
+            body.deserialize::<(OwnedObjectPath, Vec<(String, HashMap<String, OwnedValue>)>)>()
+        else {
+            return;
+        };
+        if from.as_str() != session {
+            return;
+        }
+        *lock(&self.shared.keys) = shortcuts
+            .into_iter()
+            .filter_map(|(id, details)| {
+                let key = details.get("trigger_description").and_then(|v| text_of(v))?;
+                (!key.is_empty()).then_some((id, key))
+            })
+            .collect();
     }
 }
 

@@ -82,6 +82,10 @@ impl qobject::AppController {
                     volume: *level,
                 });
             }
+            for node_id in &outcome.resends {
+                log::info!("Sending hardware volume of node {} again", node_id);
+                let _ = tx.send(PwCommand::ResendNodeHwVolume { node_id: *node_id });
+            }
         }
         if outcome.changed && self.rust().hw_memory_dirty_since.is_none() {
             self.as_mut().rust_mut().hw_memory_dirty_since = Some(now);

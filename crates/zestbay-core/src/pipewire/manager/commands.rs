@@ -60,6 +60,7 @@ impl Host {
             PwCommand::SetNodeHwVolume { node_id, volume } => {
                 self.set_hw_level(node_id, Some(volume), None)
             }
+            PwCommand::ResendNodeHwVolume { node_id } => self.resend_hw_level(node_id),
             PwCommand::SetNodeHwMute { node_id, mute } => self.set_hw_level(node_id, None, Some(mute)),
             PwCommand::SetDeviceProfile { device_id, index } => {
                 self.set_device_profile(device_id, index)

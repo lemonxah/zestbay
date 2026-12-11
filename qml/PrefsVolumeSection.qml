@@ -56,7 +56,7 @@ PrefsSection {
     PrefsToggleRow {
         dialog: volumeSection.dialog
         title: "Volume pop-up"
-        description: "Show a notification with the new level when the tray icons, the volume shortcuts or zbctl master change a volume."
+        description: "Show the new level on screen when the tray icons, the volume shortcuts or zbctl master change a volume. Plasma shows it like its own volume display, other desktops as a notification."
         key: "volume_osd"
         fallback: true
     }

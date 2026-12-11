@@ -12,6 +12,7 @@ tools that ship with ZestBay and also load in any other LV2 host.
 | Compressor | `urn:zestins:compressor` | Stereo-linked, soft knee, gain reduction meter |
 | Delay | `urn:zestins:delay` | Stereo echo up to 2 s, tone, ping-pong |
 | Reverb | `urn:zestins:reverb` | Stereo room reverb with size, damping, width, freeze |
+| Push to Talk | `urn:zestins:push-to-talk` | Silent until **Talk** is held (or live until it is held), with a short fade and tail |
 | Tone Generator | `urn:zestins:tone` | Sine, square, saw, white and pink noise |
 | Synth | `urn:zestins:synth` | 16-voice synth with ADSR, sustain pedal, pitch bend |
 | MIDI Switch | `urn:zestins:midi-switch` | All MIDI to one of four outputs |
@@ -50,6 +51,25 @@ source package.
 
 ZestBay's level meters (canvas menu → Add meter) are not part of Zestins:
 they are built into ZestBay.
+
+## Push to Talk
+
+Put it on the wire you want to control, for example between a microphone and
+a call. **Talk** is the switch: sound passes only while it is on. With
+**Push to Mute** it is the other way round: sound passes until Talk is on.
+
+- In ZestBay, open the plugin's parameters, press **KEY** or **MIDI** next to
+  Talk, then turn on **Momentary** under it. Without Momentary each press
+  switches Talk on or off. In the plugin's own window, hold the mouse button
+  on Talk.
+- **Fade** is the length of the fade in and out, so it does not click. **Tail**
+  keeps sound passing a little longer after you let go, so the last word is
+  not cut off.
+- **Live** lights up while sound is passing.
+- If Talk is already on when the plugin starts, it stays silent until Talk has
+  been off once.
+- Bypass lets sound straight through, as with any plugin. To silence the
+  line, switch the plugin off instead.
 
 ## Building
 

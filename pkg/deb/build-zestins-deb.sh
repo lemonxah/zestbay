@@ -69,7 +69,8 @@ Homepage: https://github.com/lemonxah/zestbay
 Description: LV2 plugins from ZestBay
  Zestins are the LV2 plugins that come with ZestBay: utility (gain,
  balance, mute, polarity, mono), meter, EQ, gate, compressor, delay,
- reverb, tone generator, a simple synth, a MIDI switch and a MIDI utility.
+ reverb, push to talk, tone generator, a simple synth, a MIDI switch and a
+ MIDI utility.
  Each has an X11 UI and works in any LV2 host.
 EOF
 

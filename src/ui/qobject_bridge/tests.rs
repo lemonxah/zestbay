@@ -60,6 +60,15 @@ fn recovery_defaults_to_silent_for_old_preference_files() {
 }
 
 #[test]
+fn the_quantum_guard_is_on_unless_switched_off() {
+    let prefs: Preferences = serde_json::from_str("{}").unwrap();
+    assert!(prefs.guard_quantum);
+    assert!(Preferences::default().guard_quantum);
+    let off: Preferences = serde_json::from_str(r#"{"guard_quantum":false}"#).unwrap();
+    assert!(!off.guard_quantum);
+}
+
+#[test]
 fn midi_mappings_resolve_by_stable_id() {
     let saved = vec![
         SavedMidiMapping {

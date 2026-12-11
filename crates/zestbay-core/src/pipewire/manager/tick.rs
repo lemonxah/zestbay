@@ -5,6 +5,7 @@ impl Host {
         let now = Instant::now();
         if !self.isolated {
             self.poll_hw(now);
+            self.guard_quantum(now);
         }
         self.tick_remote(now);
 

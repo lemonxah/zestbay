@@ -169,6 +169,9 @@ ZbWindow {
                 errorDialog.open();
             }
         }
+        function onNotice(message) {
+            graphView.showToast(message);
+        }
         function onShow_window_requested() {
             mainWindow.visible = true;
             mainWindow.raise();

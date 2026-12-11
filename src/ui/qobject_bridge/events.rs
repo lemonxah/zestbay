@@ -101,6 +101,9 @@ impl qobject::AppController {
                 tick.link_changed = true;
             }
             PwEvent::Error(msg) => self.handle_pipewire_error(msg, tick),
+            PwEvent::QuantumLimited { device, frames } => {
+                self.announce_quantum_limit(&device, frames)
+            }
             PwEvent::Plugin(plugin_event) => {
                 plugin_events.push(plugin_event);
             }

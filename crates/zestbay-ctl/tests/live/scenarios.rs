@@ -8,6 +8,7 @@ mod overload;
 mod parameters;
 mod pipewire_outage;
 mod plugin_formats;
+mod quantum_guard;
 mod quitting;
 mod stalled_host;
 

@@ -12,6 +12,7 @@ use pipewire::{
     core::CoreRc,
     link::Link as PwLink,
     main_loop::MainLoopRc,
+    metadata::{Metadata as PwMetadata, MetadataListener},
     device::{Device as PwDevice, DeviceChangeMask, DeviceListener},
     node::{Node as PwNode, NodeChangeMask, NodeListener},
     permissions::PermissionFlags,
@@ -24,6 +25,7 @@ use super::alsa_hw::{AlsaHw, HwControl};
 use crate::plugin::host_process::{ChildExit, PluginProcess, RemoteMsg};
 use super::mixer;
 use super::owned::OwnedNode;
+use super::quantum::{ClockSettings, Guard, Timing};
 use super::state::GraphState;
 use super::types::*;
 
@@ -35,6 +37,7 @@ mod links;
 mod midi;
 mod ops;
 mod plugins;
+mod quantum;
 mod reload;
 mod remote;
 mod router;
@@ -57,6 +60,7 @@ struct MixCtx {
     graph: Arc<GraphState>,
     event_tx: Sender<PwEvent>,
     mixer: Rc<RefCell<mixer::Mixer>>,
+    timings: Rc<RefCell<HashMap<ObjectId, Timing>>>,
 }
 
 impl MixCtx {
@@ -82,6 +86,22 @@ impl MixCtx {
             let _ = self.event_tx.send(PwEvent::NodeChanged(node));
         }
     }
+
+    fn note_timing(&self, id: ObjectId, info: &pipewire::node::NodeInfoRef) {
+        let live = matches!(
+            info.as_raw().state,
+            pipewire::sys::pw_node_state_PW_NODE_STATE_IDLE
+                | pipewire::sys::pw_node_state_PW_NODE_STATE_RUNNING
+        );
+        let mut timings = self.timings.borrow_mut();
+        if info.change_mask().contains(NodeChangeMask::PROPS)
+            && let Some(props) = info.props()
+        {
+            timings.insert(id, Timing::read(live, |key| props.prop(key)));
+        } else if let Some(timing) = timings.get_mut(&id) {
+            timing.live = live;
+        }
+    }
 }
 type InstanceMap<V> = RefCell<HashMap<u64, Rc<V>>>;
 
@@ -94,6 +114,7 @@ const RESTART_LOOP_WINDOW: Duration = Duration::from_secs(10);
 const MAX_RAPID_RESTART_RELOADS: u32 = 2;
 const PARAM_REPORT_INTERVAL: Duration = Duration::from_millis(100);
 const LATENCY_INTERVAL: Duration = Duration::from_millis(100);
+const QUANTUM_INTERVAL: Duration = Duration::from_secs(1);
 const LINK_REQUEST_GRACE: Duration = Duration::from_secs(1);
 const REMOTE_DEATH_WINDOW: Duration = Duration::from_secs(30);
 const MAX_REMOTE_DEATHS: usize = 2;
@@ -352,6 +373,11 @@ struct Host {
     alsa_hw: RefCell<AlsaHw>,
     hw_controls: RefCell<HashMap<ObjectId, Option<HwControl>>>,
     last_hw_poll: Cell<Instant>,
+    clock: Rc<RefCell<ClockSettings>>,
+    settings: RefCell<Option<(ObjectId, MetadataListener, PwMetadata)>>,
+    quantum_guard: RefCell<Guard>,
+    quantum_probes: RefCell<Vec<(NodeListener, PwNode)>>,
+    last_quantum_check: Cell<Instant>,
     mix: MixCtx,
 }
 
@@ -441,10 +467,16 @@ impl Host {
             alsa_hw: RefCell::new(AlsaHw::default()),
             hw_controls: RefCell::new(HashMap::new()),
             last_hw_poll: Cell::new(Instant::now()),
+            clock: Rc::new(RefCell::new(ClockSettings::default())),
+            settings: RefCell::new(None),
+            quantum_guard: RefCell::new(Guard::default()),
+            quantum_probes: RefCell::new(Vec::new()),
+            last_quantum_check: Cell::new(Instant::now()),
             mix: MixCtx {
                 graph: graph.clone(),
                 event_tx: event_tx.clone(),
                 mixer: Rc::new(RefCell::new(mixer::Mixer::default())),
+                timings: Rc::new(RefCell::new(HashMap::new())),
             },
         }
     }

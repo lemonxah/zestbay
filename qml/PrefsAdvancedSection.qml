@@ -24,6 +24,14 @@ PrefsSection {
     ZbDivider { Layout.fillWidth: true }
     PrefsToggleRow {
         dialog: advancedSection.dialog
+        title: "Stop devices playing slow and deep"
+        description: "Some USB devices in Pro Audio mode slow down and drop in pitch when PipeWire's buffer is too large for them. When one is at risk, limit PipeWire's buffer for all audio, and undo it once the risk is gone."
+        key: "guard_quantum"
+        fallback: true
+    }
+    ZbDivider { Layout.fillWidth: true }
+    PrefsToggleRow {
+        dialog: advancedSection.dialog
         title: "Let idle devices sleep"
         description: "Mark effect plugins as passive, so a mic or output linked only through plugins can suspend when nothing else uses it. Off keeps chains like mic \u2192 effect \u2192 headset running. Applies to plugins added or reloaded afterwards."
         key: "passive_plugins"

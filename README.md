@@ -249,6 +249,7 @@ Right-click any node → **Meter inputs (n)** or **Meter outputs (n)**. ZestBay 
 - **Presets** per plugin: save a plugin's settings once and reuse them on any other instance (see [Plugin Presets](#plugin-presets))
 - **CPU usage** window: per-plugin DSP load over time; all [level meters](#level-meters) share one **Meters (n)** row, which you click to see each one. A plugin that took longer than one audio cycle gets an **over budget** line with how often it happened and its worst cycle, and `zbctl plugin show` reports the same count
 - **Latency compensation**: some plugins put their sound slightly behind. When sound splits through several plugins and meets again, the quicker route is held back so both arrive together; a single chain is never delayed. The **CPU usage** window and `zbctl plugin show` give each plugin's latency and how long it is held back. ZestBay can only hold back sound that passes through a plugin, so `zbctl status` names any place a wire without one arrives early. Switch it off under **Preferences → Advanced → Keep parallel plugins in time**
+- **Slow, deep sound protection**: some USB devices in the Pro Audio profile slow down and drop in pitch when they follow another device's clock and PipeWire's buffer is too large for them. ZestBay spots this, lowers PipeWire's `clock.max-quantum` while the device is at risk, and shows a notification. The limit applies to all audio; your old value returns about ten seconds after the risk is gone. If you change the maximum yourself while it is limited, ZestBay leaves it alone. Switch it off under **Preferences → Advanced → Stop devices playing slow and deep**
 - Optional "Let idle devices sleep" (passive effects) so a device linked only through plugins can suspend
 
 ### Renaming nodes and ports
@@ -295,6 +296,7 @@ Presets are kept per plugin, so a preset made for one plugin never shows up on a
 ### MIDI Parameter Control
 - Map any MIDI CC or note message to any plugin parameter across all plugin formats (LV2, LADSPA, VST2, VST3, CLAP)
 - **MIDI Learn**: click Learn on a parameter, move a knob or press a key on your controller, done
+- On/off parameters have a **Momentary** switch under each binding. Off (the default), each press switches the parameter on or off; on, the parameter is on only while the button is held
 - Three mapping modes:
   - **Continuous**: CC 0-127 mapped linearly (or logarithmically for log-scale parameters) to the parameter range
   - **Toggle**: each press (CC > 63) flips the parameter between min and max
@@ -304,6 +306,16 @@ Presets are kept per plugin, so a preset made for one plugin never shows up on a
 - **MIDI mappings** window listing every mapping; conflicts are detected and can be reassigned
 - RT-safe processing: MIDI is parsed and applied to parameter atomics directly in the PipeWire audio callback with no locks on the audio path
 - Mappings persisted across sessions; mappings for an unplugged controller wait until it returns
+
+### Keyboard Parameter Control
+Every plugin parameter also has a **KEY** button next to **MIDI**. Press it, then press a key or a combination, and that key controls the parameter from any window.
+
+- **On/off parameters:** each press switches the parameter. Turn on **Momentary** under the binding to have it on only while the key is held, for example for push to talk with the [Zestins](#zestins-zestbays-own-lv2-plugins) Push to Talk plugin. A momentary parameter always starts off when a session opens.
+- **Other parameters:** choose what the key does first: step up, step down, set the value the parameter has now, or set that value while held and go back when released. A parameter can have several keys.
+- **Your desktop assigns the key.** ZestBay asks through the XDG GlobalShortcuts portal, so your desktop may ask you to confirm, and you can change the key in its shortcut settings. On Hyprland, add the line ZestBay shows under the binding to your config, for example `bind = , F9, global, zestbay:zestins-push-to-talk-talk`.
+- Without the portal, bind the key to [`zbctl param`](#zbctl-command-line-control) instead.
+
+Keys are saved with the session in `key_bindings.json`.
 
 ### Volume Control
 Any node with a volume can be driven from the mixer, the tray, the keyboard and `zbctl`, and that includes plugins.
@@ -323,9 +335,9 @@ Any node with a volume can be driven from the mixer, the tray, the keyboard and 
   ```
 
   On desktops without the portal (or if you want the key to repeat while held), bind the keys to `zbctl master +5%`, `zbctl master -5%` and `zbctl master --mute` instead, for example `bindel = , XF86AudioRaiseVolume, exec, zbctl master +5%` on Hyprland.
-- **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows a notification with the node's name, its new level as a bar and the node's tray icon (a speaker unless you picked a style). It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
+- **Volume pop-up:** changing a volume from the tray icons, the volume shortcuts or `zbctl master` shows the node's name, its new level as a bar and the node's tray icon (a speaker unless you picked a style). On KDE Plasma it looks like Plasma's own volume display; elsewhere it is a notification. It updates in place while you keep scrolling. Turn it off in Preferences › Master volume › Volume pop-up.
 - Levels show in percent by default. Turn on Preferences › Master volume › Show volumes in dB to see decibels instead on nodes, in the mixer, in the tray and in the pop-up (100% is 0 dB; hardware volumes show the device's own dB).
-- **Remember hardware volume:** some devices, wireless headset dongles in particular, come back at a low hardware volume every time they reconnect. Turn on Preferences › Master volume › Remember hardware volume and ZestBay puts each device's hardware volume (the HW bar) back to the level it last had, both when the device reconnects and when ZestBay starts. Turning it on starts from the levels the devices have at that moment; changes made afterwards, in ZestBay or anywhere else, are remembered. The levels are kept in `hw_volume.json`, for all sessions.
+- **Remember hardware volume:** some devices, wireless headset dongles in particular, come back at a low hardware volume every time they reconnect. Turn on Preferences › Master volume › Remember hardware volume and ZestBay puts each device's hardware volume (the HW bar) back to the level it last had, both when the device reconnects and when ZestBay starts. Turning it on starts from the levels the devices have at that moment; changes made afterwards, in ZestBay or anywhere else, are remembered. A device that already shows the right level is sent it again, because some play quietly while reporting full volume. The levels are kept in `hw_volume.json`, for all sessions.
 - The step for a scroll notch or key press is set in Preferences: 5% by default, or 2 dB while volumes show in dB. dB steps snap to whole steps (−6, −4, −2, 0 dB) and stepping below −60 dB goes silent. Tray hosts disagree on which way is up: ZestBay follows KDE's convention on Plasma and LXQt and the GTK one everywhere else (Waybar, swaybar, GNOME). If scrolling feels backwards, turn on Preferences › Master volume › Reverse tray scroll. The marked nodes and plugin volumes are saved with the session in `volume.json`.
 
 ### Supported LV2 Extensions
@@ -899,7 +911,7 @@ Options given on the command line apply to that run only and are never saved. `R
 
 ### Zestins: ZestBay's own LV2 plugins
 
-Zestins are small, dependency-free LV2 plugins that come with ZestBay and also work in any other LV2 host: Utility (gain, balance, mute, polarity, mono), Meter, EQ, Gate, Compressor, Delay, Reverb, Tone Generator, a simple Synth, MIDI Switch and MIDI Utility, each with an X11 UI. They are a separate package, `zestins`, so install it alongside ZestBay (see [Installation](#installation)), or build them from this repository:
+Zestins are small, dependency-free LV2 plugins that come with ZestBay and also work in any other LV2 host: Utility (gain, balance, mute, polarity, mono), Meter, EQ, Gate, Compressor, Delay, Reverb, Push to Talk, Tone Generator, a simple Synth, MIDI Switch and MIDI Utility, each with an X11 UI. They are a separate package, `zestins`, so install it alongside ZestBay (see [Installation](#installation)), or build them from this repository:
 
 ```sh
 make -C zestins            # build/zestins.lv2

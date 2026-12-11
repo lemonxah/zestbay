@@ -49,6 +49,7 @@ pub(super) fn object_type(name: &str) -> ObjectType {
         "PipeWire:Interface:Device" => ObjectType::Device,
         "PipeWire:Interface:Port" => ObjectType::Port,
         "PipeWire:Interface:Link" => ObjectType::Link,
+        "PipeWire:Interface:Metadata" => ObjectType::Metadata,
         other => ObjectType::Other(other.to_string()),
     }
 }
@@ -229,12 +230,13 @@ mod tests {
             ObjectType::Device,
             ObjectType::Port,
             ObjectType::Link,
+            ObjectType::Metadata,
         ] {
             assert_eq!(object_type(known.to_str()), known);
         }
         assert_eq!(
-            object_type("PipeWire:Interface:Metadata"),
-            ObjectType::Other("PipeWire:Interface:Metadata".to_string())
+            object_type("PipeWire:Interface:Profiler"),
+            ObjectType::Other("PipeWire:Interface:Profiler".to_string())
         );
     }
 }

@@ -55,7 +55,7 @@ impl qobject::AppController {
             "volume_shortcuts" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.volume_shortcuts = v;
-                    self.as_mut().restart_shortcuts();
+                    self.as_mut().refresh_shortcuts();
                 }
             }
             "volume_in_db" => {
@@ -279,6 +279,12 @@ impl qobject::AppController {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.align_latency = v;
                     crate::plugin::ALIGN_LATENCY.store(v, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            "guard_quantum" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.guard_quantum = v;
+                    crate::pipewire::GUARD_QUANTUM.store(v, std::sync::atomic::Ordering::Relaxed);
                 }
             }
             "passive_plugins" => {

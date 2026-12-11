@@ -27,6 +27,7 @@ pub struct Reading {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     pub sets: Vec<(u32, f32)>,
+    pub resends: Vec<u32>,
     pub changed: bool,
 }
 
@@ -36,6 +37,7 @@ struct Hold {
     until: Instant,
     sent_at: Option<Instant>,
     sends: u32,
+    written: bool,
 }
 
 #[derive(Debug)]
@@ -109,6 +111,7 @@ impl HwMemory {
                         until: now + HOLD_FOR,
                         sent_at: None,
                         sends: 0,
+                        written: false,
                     });
                 if hold.is_none() {
                     self.saved.levels.insert(r.key.clone(), r.level);
@@ -127,14 +130,24 @@ impl HwMemory {
                 continue;
             };
             if let Some(h) = t.hold.as_mut() {
+                let near = (r.level - h.target).abs() <= NEAR;
                 if now >= h.until {
+                    if near {
+                        out.resends.push(r.node_id);
+                    }
                     t.hold = None;
                     t.last = r.level;
-                } else if (r.level - h.target).abs() > NEAR {
+                } else if near {
+                    if !h.written {
+                        h.written = true;
+                        out.resends.push(r.node_id);
+                    }
+                } else {
                     let due = h.sent_at.is_none_or(|at| now.duration_since(at) >= RESEND_AFTER);
                     if due && h.sends < MAX_SENDS {
                         h.sent_at = Some(now);
                         h.sends += 1;
+                        h.written = true;
                         out.sets.push((r.node_id, h.target));
                     }
                 }
@@ -190,9 +203,27 @@ mod tests {
     }
 
     #[test]
-    fn matching_level_sends_nothing() {
+    fn matching_level_is_sent_again_on_connect_and_after_the_hold() {
         let mut m = HwMemory::new(saved(&[("dongle", 0.5)]));
-        let out = m.observe(&[reading(7, "dongle", 0.5)], Instant::now());
+        let t0 = Instant::now();
+        let again = Outcome {
+            resends: vec![7],
+            ..Outcome::default()
+        };
+        let r = [reading(7, "dongle", 0.5)];
+        assert_eq!(m.observe(&r, t0), again);
+        assert_eq!(m.observe(&r, t0 + Duration::from_millis(100)), Outcome::default());
+        assert_eq!(m.observe(&r, t0 + HOLD_FOR), again);
+        assert_eq!(m.observe(&r, t0 + HOLD_FOR * 2), Outcome::default());
+    }
+
+    #[test]
+    fn nothing_is_sent_again_once_you_set_it_yourself() {
+        let mut m = HwMemory::new(saved(&[("dongle", 0.5)]));
+        let t0 = Instant::now();
+        m.observe(&[reading(7, "dongle", 0.5)], t0);
+        m.release(7);
+        let out = m.observe(&[reading(7, "dongle", 0.5)], t0 + HOLD_FOR);
         assert_eq!(out, Outcome::default());
     }
 
@@ -237,7 +268,7 @@ mod tests {
         m.observe(&[reading(7, "dongle", 0.16)], t0);
         m.observe(&[reading(7, "dongle", 1.0)], t0 + Duration::from_millis(100));
         let after = t0 + HOLD_FOR + Duration::from_millis(100);
-        assert_eq!(m.observe(&[reading(7, "dongle", 1.0)], after), Outcome::default());
+        assert!(!m.observe(&[reading(7, "dongle", 1.0)], after).changed);
         let out = m.observe(&[reading(7, "dongle", 0.6)], after + Duration::from_millis(100));
         assert!(out.sets.is_empty());
         assert!(out.changed);

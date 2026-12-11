@@ -175,6 +175,43 @@ impl qobject::AppController {
         }
     }
 
+    pub fn set_midi_mapping_mode(
+        self: Pin<&mut Self>,
+        instance_id: u64,
+        port_index: u32,
+        mode: QString,
+    ) {
+        let mode = match mode.to_string().as_str() {
+            "momentary" => crate::midi::MappingMode::Momentary,
+            "toggle" => crate::midi::MappingMode::Toggle,
+            other => {
+                log::warn!("Unknown MIDI mapping mode '{other}'");
+                return;
+            }
+        };
+        let target = crate::midi::MidiCcTarget {
+            instance_id,
+            port_index: port_index as usize,
+        };
+        let Some(mut mapping) = self
+            .rust()
+            .midi_mappings
+            .iter()
+            .find(|m| m.target == target)
+            .cloned()
+        else {
+            return;
+        };
+        if mapping.mode == mode {
+            return;
+        }
+        mapping.mode = mode;
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::RemoveMidiMapping(mapping.source.clone()));
+            let _ = tx.send(PwCommand::AddMidiMapping(mapping));
+        }
+    }
+
     pub fn get_midi_mappings_json(self: Pin<&mut Self>) -> QString {
         let json =
             serde_json::to_string(&self.rust().midi_mappings).unwrap_or_else(|_| "[]".to_string());

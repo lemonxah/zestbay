@@ -57,6 +57,11 @@ QtObject {
     function start_midi_learn(a, b, c, d) {}
     function cancel_midi_learn() {}
     function remove_midi_mapping_for_param(a, b) {}
+    function set_midi_mapping_mode(a, b, c) {}
+    function set_key_binding(a, b, c, d) {}
+    function set_key_binding_mode(a, b) {}
+    function remove_key_binding(a) {}
+    function get_key_bindings_json(a) { return JSON.stringify({ status: "active", hyprland: false, bindings: [] }) }
     function restore_known_good() { return false }
     function reassign_midi_mapping(a, b, c) { return false }
     function dismiss_midi_conflict() {}
@@ -71,6 +76,7 @@ QtObject {
     property real plugin_scan_progress: -1
     signal graph_changed()
     signal error_occurred(string message)
+    signal notice(string message)
     signal show_window_requested()
     signal hide_window_requested()
     signal tray_action_requested(string action)

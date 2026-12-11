@@ -142,6 +142,15 @@ static const ZPort reverb_ports[VERB_N] = {
     [VERB_FREEZE] = TOGGLE("freeze", "Freeze", 0, ZF_ROW),
 };
 
+static const ZPort push_to_talk_ports[PTT_N] = {
+    STEREO_IO(PTT),
+    [PTT_TALK] = TOGGLE("talk", "Talk", 0, ZF_HOLD),
+    [PTT_MUTE] = TOGGLE("push_to_mute", "Push to Mute", 0, 0),
+    [PTT_FADE] = CTRL("fade", "Fade", 1, 200, 10, ZF_LOG | ZF_ROW, "ms"),
+    [PTT_TAIL] = CTRL("tail", "Tail", 0, 2000, 150, 0, "ms"),
+    [PTT_LIVE] = OUT("live", "Live", 0, 1, ZF_LED, NULL),
+};
+
 #define PLUGIN(id, nm, cls, cmt, ports) \
     { ZESTINS_URI(id), ZESTINS_UI_URI(id), nm, cls, cmt, ports, COUNT(ports) }
 
@@ -170,6 +179,9 @@ const ZPlugin zestins_plugins[] = {
            "Channel filter and remap, transpose and velocity scaling.", midi_utility_ports),
     PLUGIN("reverb", "Zestins Reverb", "lv2:ReverbPlugin",
            "Stereo room reverb with size, damping, width and freeze.", reverb_ports),
+    PLUGIN("push-to-talk", "Zestins Push to Talk", "lv2:UtilityPlugin",
+           "Silent until Talk is held, or live until it is held. Map a key or a MIDI button to Talk.",
+           push_to_talk_ports),
 };
 
 const int zestins_n_plugins = COUNT(zestins_plugins);

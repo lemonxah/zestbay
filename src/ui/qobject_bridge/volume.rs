@@ -115,7 +115,7 @@ impl qobject::AppController {
         entry.2 = Instant::now();
     }
 
-    fn apply_plugin_param(mut self: Pin<&mut Self>, instance_id: u64, port_index: usize, value: f32) {
+    pub(super) fn apply_plugin_param(mut self: Pin<&mut Self>, instance_id: u64, port_index: usize, value: f32) {
         self.as_mut().set_instance_parameter(instance_id, port_index, value);
         self.as_mut()
             .plugin_parameter_changed(instance_id, port_index as u32, value);
@@ -620,31 +620,6 @@ impl qobject::AppController {
             _ => {}
         }
     }
-
-    pub(super) fn restart_shortcuts(mut self: Pin<&mut Self>) {
-        let want = self.rust().prefs.volume_shortcuts;
-        let running = self.rust().shortcuts.is_some();
-        if want && !running {
-            self.as_mut().rust_mut().shortcuts = Some(crate::shortcuts::Shortcuts::start());
-        } else if !want && running {
-            self.as_mut().rust_mut().shortcuts = None;
-        }
-    }
-
-    pub(super) fn poll_shortcuts(mut self: Pin<&mut Self>) {
-        let actions = match self.rust().shortcuts.as_ref() {
-            Some(s) => s.take(),
-            None => return,
-        };
-        for action in actions {
-            use crate::shortcuts::ShortcutAction;
-            match action {
-                ShortcutAction::VolumeUp => self.as_mut().step_master(1),
-                ShortcutAction::VolumeDown => self.as_mut().step_master(-1),
-                ShortcutAction::Mute => self.as_mut().toggle_master_mute(),
-            }
-        }
-    }
 }
 
 impl qobject::AppController {
@@ -810,16 +785,5 @@ impl qobject::AppController {
         } else if self.rust().volumes.is_master(&key) {
             self.as_mut().set_master_key(None);
         }
-    }
-
-    pub fn volume_shortcuts_status(self: Pin<&mut Self>) -> QString {
-        use crate::shortcuts::Status;
-        let text = match self.rust().shortcuts.as_ref().map(|s| s.status()) {
-            None => "off".to_string(),
-            Some(Status::Starting) => "starting".to_string(),
-            Some(Status::Active) => "active".to_string(),
-            Some(Status::Unavailable(e)) => format!("unavailable: {e}"),
-        };
-        QString::from(&text)
     }
 }

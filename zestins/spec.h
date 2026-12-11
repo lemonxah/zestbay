@@ -21,6 +21,7 @@ enum {
     ZF_METER = 1 << 4,
     ZF_LED = 1 << 5,
     ZF_ROW = 1 << 6,
+    ZF_HOLD = 1 << 7,
 };
 
 typedef struct {
@@ -82,5 +83,8 @@ enum { MUTIL_MIDI_IN, MUTIL_MIDI_OUT, MUTIL_IN_CHANNEL, MUTIL_OUT_CHANNEL, MUTIL
 
 enum { VERB_IN_L, VERB_IN_R, VERB_OUT_L, VERB_OUT_R, VERB_SIZE, VERB_DAMPING, VERB_WIDTH,
        VERB_MIX, VERB_FREEZE, VERB_N };
+
+enum { PTT_IN_L, PTT_IN_R, PTT_OUT_L, PTT_OUT_R, PTT_TALK, PTT_MUTE, PTT_FADE, PTT_TAIL,
+       PTT_LIVE, PTT_N };
 
 #endif

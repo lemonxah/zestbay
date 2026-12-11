@@ -4,12 +4,12 @@
 
 extern const LV2_Descriptor zestins_utility, zestins_meter, zestins_eq, zestins_gate,
     zestins_compressor, zestins_delay, zestins_tone, zestins_synth, zestins_midi_switch,
-    zestins_midi_utility, zestins_reverb;
+    zestins_midi_utility, zestins_reverb, zestins_push_to_talk;
 
 static const LV2_Descriptor *const descriptors[] = {
     &zestins_utility, &zestins_meter, &zestins_eq,          &zestins_gate,
     &zestins_compressor, &zestins_delay, &zestins_tone,     &zestins_synth,
-    &zestins_midi_switch, &zestins_midi_utility, &zestins_reverb,
+    &zestins_midi_switch, &zestins_midi_utility, &zestins_reverb, &zestins_push_to_talk,
 };
 
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index) {

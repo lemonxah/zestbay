@@ -46,6 +46,7 @@ fn qml_module() -> QmlModule {
         .qml_file("qml/GraphTips.qml")
         .qml_file("qml/PluginBrowser.qml")
         .qml_file("qml/PluginParams.qml")
+        .qml_file("qml/ParamBinding.qml")
         .qml_file("qml/RuleEditor.qml")
         .qml_file("qml/PluginManager.qml")
         .qml_file("qml/MidiMappings.qml")
@@ -103,6 +104,7 @@ fn main() {
     CxxQtBuilder::new_qml_module(qml_module())
     .qrc_resources(["qml/qmldir"])
     .qrc_resources([
+        "qml/KeyTrigger.js",
         "qml/graph/Data.js",
         "qml/graph/Drawing.js",
         "qml/graph/Gestures.js",

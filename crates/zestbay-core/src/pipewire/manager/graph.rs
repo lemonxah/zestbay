@@ -19,6 +19,7 @@ impl Host {
                 }
             }
             ObjectType::Port => self.on_port_global(global),
+            ObjectType::Metadata if !self.isolated => self.watch_settings(global),
             ObjectType::Link => {
                 if let Some(link) = parse_link_from_props(global) {
                     self.graph.insert_link(link.clone());
@@ -155,6 +156,8 @@ impl Host {
         self.node_proxies.borrow_mut().remove(&id);
         self.device_proxies.borrow_mut().remove(&id);
         self.hw_controls.borrow_mut().remove(&id);
+        self.mix.timings.borrow_mut().remove(&id);
+        self.forget_settings(id);
         if self.graph.remove_device(id) {
             let _ = self.event_tx.send(PwEvent::DevicesChanged);
         }
@@ -213,6 +216,7 @@ fn node_info_changed(
     weak: &std::rc::Weak<PwNode>,
     info: &pipewire::node::NodeInfoRef,
 ) {
+    on_info.note_timing(id, info);
     if info.change_mask().contains(NodeChangeMask::PARAMS)
         && let Some(node) = weak.upgrade()
         && info.params().iter().any(|p| {

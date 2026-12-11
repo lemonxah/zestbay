@@ -4,6 +4,7 @@ mod listen;
 mod manager;
 mod mixer;
 mod owned;
+mod quantum;
 pub mod state;
 mod types;
 
@@ -16,4 +17,5 @@ pub use types::*;
 pub use manager::{start, start_isolated};
 
 pub static HIDE_UNNAMED_NODES: AtomicBool = AtomicBool::new(true);
+pub static GUARD_QUANTUM: AtomicBool = AtomicBool::new(true);
 pub static ENABLE_MEDIA_NAMES: AtomicBool = AtomicBool::new(false);

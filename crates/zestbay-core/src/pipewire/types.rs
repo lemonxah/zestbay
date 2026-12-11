@@ -212,6 +212,10 @@ pub enum PwEvent {
     Connected,
     BatchComplete,
     DevicesChanged,
+    QuantumLimited {
+        device: String,
+        frames: u32,
+    },
     Plugin(PluginEvent),
 }
 
@@ -317,6 +321,9 @@ pub enum PwCommand {
     SetNodeHwVolume {
         node_id: ObjectId,
         volume: f32,
+    },
+    ResendNodeHwVolume {
+        node_id: ObjectId,
     },
     SetNodeHwMute {
         node_id: ObjectId,

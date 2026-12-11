@@ -61,6 +61,7 @@ typedef struct {
     Widget widget[MAX_WIDGETS];
     int n_widgets;
     int drag;
+    int held;
     int drag_y;
     float drag_norm;
     int last_click;
@@ -441,6 +442,9 @@ static void press(UI *ui, const XButtonEvent *e) {
     if (i < 0)
         return;
     Widget *w = &ui->widget[i];
+    bool hold = w->spec->flags & ZF_HOLD;
+    if (hold && e->button != Button1)
+        return;
     if (e->button == Button4 || e->button == Button5) {
         step(ui, w, e->button == Button4 ? 1 : -1);
         return;
@@ -461,7 +465,9 @@ static void press(UI *ui, const XButtonEvent *e) {
         ui->drag_norm = to_norm(w->spec, w->value);
         break;
     case W_TOGGLE:
-        set_value(ui, w, w->value > 0.5f ? 0.0f : 1.0f);
+        set_value(ui, w, hold || w->value <= 0.5f ? 1.0f : 0.0f);
+        if (hold)
+            ui->held = i;
         break;
     case W_CHOICE: {
         int n = n_labels(w->spec);
@@ -549,6 +555,7 @@ static LV2UI_Handle instantiate(const LV2UI_Descriptor *desc, const char *plugin
     ui->controller = controller;
     ui->resize = resize;
     ui->drag = -1;
+    ui->held = -1;
     ui->last_click = -1;
     ui->dpy = XOpenDisplay(NULL);
     if (!ui->dpy) {
@@ -624,8 +631,12 @@ static int idle(LV2UI_Handle h) {
             press(ui, &e.xbutton);
             break;
         case ButtonRelease:
-            if (e.xbutton.button == Button1)
+            if (e.xbutton.button == Button1) {
                 ui->drag = -1;
+                if (ui->held >= 0)
+                    set_value(ui, &ui->widget[ui->held], 0.0f);
+                ui->held = -1;
+            }
             break;
         case MotionNotify:
             motion(ui, &e.xmotion);
