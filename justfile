@@ -91,6 +91,38 @@ zestins-deb image="ubuntu:24.04":
 zestins-rpm image="fedora:latest":
     pkg/rpm/build-zestins-rpm.sh --container {{image}}
 
+[doc('Publish this version of Zestins to the AUR (run after just release): checksum, .SRCINFO, test build, commit and push. AUR checkout: ../aur/zestins or ZESTINS_AUR')]
+release-zestins aur=env_var_or_default("ZESTINS_AUR", "../aur/zestins"):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    v="{{version}}"
+    aur="$(realpath "{{aur}}")"
+    [ -f "$aur/PKGBUILD" ] || { echo "No AUR checkout at $aur: clone ssh://aur@aur.archlinux.org/zestins.git there or set ZESTINS_AUR"; exit 1; }
+    gh release view "v$v" >/dev/null 2>&1 || { echo "v$v is not released on GitHub yet: run just release $v first"; exit 1; }
+    git -C "$aur" pull --ff-only --autostash
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    curl -fsSL -o "$work/zestins-$v.tar.gz" "https://github.com/lemonxah/zestbay/archive/refs/tags/v$v.tar.gz"
+    sum="$(sha256sum "$work/zestins-$v.tar.gz" | cut -d' ' -f1)"
+    for f in pkg/zestins/PKGBUILD "$aur/PKGBUILD"; do
+        if [ "$(sed -n 's/^pkgver=//p' "$f")" != "$v" ]; then
+            sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s/^pkgrel=.*/pkgrel=1/" "$f"
+        fi
+        sed -i "s/^sha256sums=.*/sha256sums=('$sum')/" "$f"
+    done
+    (cd "$aur" && makepkg --printsrcinfo > .SRCINFO)
+    cp "$aur/PKGBUILD" "$work/"
+    (cd "$work" && makepkg -f --noconfirm)
+    git -C "$aur" add PKGBUILD .SRCINFO
+    if git -C "$aur" diff --cached --quiet; then
+        echo "AUR zestins is already at $v"
+    else
+        git -C "$aur" commit -m "Update to $v"
+        git -C "$aur" push
+        echo "AUR zestins updated to $v"
+    fi
+    git diff --quiet -- pkg/zestins/PKGBUILD || echo "pkg/zestins/PKGBUILD now has the $v checksum: commit it with your next change"
+
 [doc('Live tests: a private PipeWire, a real ZestBay and real plugin hosts (never touches your own audio)')]
 test-live: zestins
     cargo build --workspace
