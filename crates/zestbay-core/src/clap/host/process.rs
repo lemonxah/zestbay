@@ -32,6 +32,8 @@ static STOPPED_TRANSPORT: clap_event_transport = clap_event_transport {
 };
 
 impl ClapPluginInstance {
+    /// # Safety
+    /// Call only from the audio thread that owns this instance, never from two threads at once, and only while the instance is alive.
     pub unsafe fn process(
         &self,
         inputs: &[&[f32]],

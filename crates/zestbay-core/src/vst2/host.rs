@@ -67,6 +67,8 @@ pub struct Vst2PluginInstance {
 }
 
 impl Vst2PluginInstance {
+    /// # Safety
+    /// Loads and runs foreign plugin code. Call only from the main thread, and only with a path to a plugin library that is safe to load into this process.
     pub unsafe fn new(
         library_path: &str,
         plugin_id: &str,

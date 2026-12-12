@@ -47,7 +47,7 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
 
 [workspace]
-members = [".", "crates/ui-bridge", "crates/zestbay-core", "crates/zestbay-ctl"]
+members = [".", "crates/ui-bridge", "crates/ui-toolkit", "crates/zestbay-core", "crates/zestbay-ctl"]
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

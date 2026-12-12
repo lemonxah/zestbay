@@ -1,5 +1,5 @@
 version := `grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/'`
-manifests := "Cargo.toml crates/ui-bridge/Cargo.toml crates/zestbay-core/Cargo.toml crates/zestbay-ctl/Cargo.toml"
+manifests := "Cargo.toml crates/ui-bridge/Cargo.toml crates/ui-toolkit/Cargo.toml crates/zestbay-core/Cargo.toml crates/zestbay-ctl/Cargo.toml"
 
 [doc('Show current version')]
 current:

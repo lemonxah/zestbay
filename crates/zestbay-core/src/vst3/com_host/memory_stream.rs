@@ -175,6 +175,8 @@ pub fn new_memory_stream_from_data(data: Vec<u8>) -> *mut MemoryStream {
     Box::into_raw(ms)
 }
 
+/// # Safety
+/// `ms` must be null or a memory stream this side still holds a reference to; it must not be used after this call.
 pub unsafe fn release_memory_stream(ms: *mut MemoryStream) {
     if !ms.is_null() {
         unsafe {

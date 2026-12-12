@@ -54,6 +54,8 @@ impl Vst3PluginInstance {
         }
     }
 
+    /// # Safety
+    /// Call only from the main thread while no other thread is loading or saving this plugin's state.
     #[allow(dead_code)]
     pub unsafe fn set_state(&self, blob: &[u8]) -> bool {
         let ok = unsafe { restore_state(&self.component, self.controller.as_ref(), blob) };

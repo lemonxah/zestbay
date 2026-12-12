@@ -1,10 +1,8 @@
 use super::*;
 
 pub(super) struct UiCStrings {
-    pub(super) host_type: CString,
     pub(super) plugin_uri: CString,
     pub(super) ui_uri: CString,
-    pub(super) ui_type_uri: CString,
     pub(super) bundle_path: CString,
     pub(super) binary_path: CString,
 }
@@ -30,18 +28,23 @@ pub(super) fn send_ui_error(req: &OpenUiRequest, message: String) {
     }));
 }
 
-fn focus_open_window(state: &GtkThreadState, instance_id: u64) -> bool {
+fn focus_open_window(state: &UiThreadState, instance_id: u64) -> bool {
     if let Some(ws) = state.windows.get(&instance_id) {
         log::info!(
             "Plugin UI already open for instance {} — focusing",
             instance_id
         );
         unsafe {
-            match ws.kind {
-                WindowKind::Suil { gtk_window, .. } => gtk_window_present(gtk_window),
+            match &ws.kind {
+                WindowKind::Gtk { window, .. } => {
+                    if let Some(gtk) = zestbay_ui_toolkit::loaded_gtk3() {
+                        gtk.present(*window);
+                    }
+                }
+                WindowKind::X11 { embed, .. } => embed.raise(),
                 WindowKind::External { widget, .. } => {
-                    if let Some(show) = (*widget).show {
-                        show(widget);
+                    if let Some(show) = (**widget).show {
+                        show(*widget);
                     }
                 }
             }
@@ -66,20 +69,16 @@ fn port_symbol_indices(plugin: &lilv::plugin::Plugin) -> Vec<(String, usize)> {
 
 fn ui_cstrings(req: &OpenUiRequest, selected: SelectedUi) -> Option<UiCStrings> {
     let cstrings = (
-        CString::new(HOST_TYPE_URI),
         CString::new(req.plugin_uri.as_str()),
         CString::new(selected.uri),
-        CString::new(selected.type_uri),
         CString::new(selected.bundle_path),
         CString::new(selected.binary_path),
     );
     match cstrings {
-        (Ok(host_type), Ok(plugin_uri), Ok(ui_uri), Ok(ui_type_uri), Ok(bundle_path), Ok(binary_path)) => {
+        (Ok(plugin_uri), Ok(ui_uri), Ok(bundle_path), Ok(binary_path)) => {
             Some(UiCStrings {
-                host_type,
                 plugin_uri,
                 ui_uri,
-                ui_type_uri,
                 bundle_path,
                 binary_path,
             })
@@ -94,7 +93,7 @@ fn ui_cstrings(req: &OpenUiRequest, selected: SelectedUi) -> Option<UiCStrings> 
 struct ResolvedUi {
     plugin_name: String,
     symbol_to_index: Vec<(String, usize)>,
-    is_external: bool,
+    kind: UiKind,
     names: UiCStrings,
 }
 
@@ -119,7 +118,7 @@ fn resolve_ui(
         );
         return None;
     };
-    let is_external = selected.is_external();
+    let kind = selected.kind();
 
     log::info!(
         "Opening UI: uri={}, type={}, bundle={}, binary={}",
@@ -134,7 +133,7 @@ fn resolve_ui(
     Some(ResolvedUi {
         plugin_name,
         symbol_to_index,
-        is_external,
+        kind,
         names,
     })
 }
@@ -180,7 +179,7 @@ pub(super) fn discard_failed_window(
 }
 
 fn register_window(
-    state: &mut GtkThreadState,
+    state: &mut UiThreadState,
     req: &OpenUiRequest,
     opened: OpenedUi,
     closing_flag: Arc<AtomicBool>,
@@ -197,15 +196,14 @@ fn register_window(
         atom_out.set_listening(true);
     }
 
-    let (timer_data, timer_source_id) = start_ui_timer(req, &opened, closing_flag);
+    let timer = new_ui_timer(req, &opened, closing_flag);
 
     state.windows.insert(
         instance_id,
         WindowState {
             kind: opened.kind,
             controller_ptr,
-            timer_data,
-            timer_source_id,
+            timer,
             _features: features,
         },
     );
@@ -219,7 +217,7 @@ fn register_window(
         .send(PwEvent::Plugin(PluginEvent::PluginUiOpened { instance_id }));
 }
 
-pub(super) fn handle_open_window(state: &mut GtkThreadState, req: OpenUiRequest) {
+pub(super) fn handle_open_window(state: &mut UiThreadState, req: OpenUiRequest) {
     let instance_id = req.instance_id;
 
     if focus_open_window(state, instance_id) {
@@ -251,18 +249,28 @@ pub(super) fn handle_open_window(state: &mut GtkThreadState, req: OpenUiRequest)
         req.sample_rate,
     );
 
+    features.enable_port_map(controller_ptr);
+
     let opened = unsafe {
-        if resolved.is_external {
-            features.enable_external_ui(controller_ptr, &resolved.plugin_name);
-            open_external_ui(&req, &resolved.names, controller_ptr, &features)
-        } else {
-            open_suil_ui(
+        match resolved.kind {
+            UiKind::External => {
+                features.enable_external_ui(&resolved.plugin_name);
+                open_external_ui(&req, &resolved.names, controller_ptr, &features)
+            }
+            UiKind::Gtk3 => open_gtk_ui(
                 &req,
                 &resolved.plugin_name,
                 &resolved.names,
                 controller_ptr,
                 &features,
-            )
+            ),
+            UiKind::X11 => open_x11_ui(
+                &req,
+                &resolved.plugin_name,
+                &resolved.names,
+                controller_ptr,
+                &mut features,
+            ),
         }
     };
     let opened = match opened {

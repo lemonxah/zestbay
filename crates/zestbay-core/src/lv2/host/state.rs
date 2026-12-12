@@ -12,6 +12,8 @@ impl Lv2PluginInstance {
         self.state_iface.is_some()
     }
 
+    /// # Safety
+    /// Call only from the main thread while the plugin instance is alive and its state is not being restored on another thread.
     pub unsafe fn save_state(&self) -> Option<Vec<StateEntry>> {
         let iface = self.state_iface?;
         unsafe {
@@ -24,6 +26,8 @@ impl Lv2PluginInstance {
         }
     }
 
+    /// # Safety
+    /// Call only from the main thread while the plugin instance is alive and its state is not being saved on another thread.
     pub unsafe fn restore_state(&self, entries: &[StateEntry]) {
         let Some(iface) = self.state_iface else {
             return;

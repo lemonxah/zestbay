@@ -73,6 +73,8 @@ struct CycleShape {
 }
 
 impl FilterRt {
+    /// # Safety
+    /// `position` must be null or point to the `spa_io_position` PipeWire gave this filter, and this must be called from that filter's process callback.
     pub unsafe fn run_cycle<F>(
         &mut self,
         position: *mut libspa::sys::spa_io_position,

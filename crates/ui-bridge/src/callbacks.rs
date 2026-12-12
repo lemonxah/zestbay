@@ -28,24 +28,6 @@ pub(super) unsafe extern "C" fn port_write_callback(
     }
 }
 
-pub(super) unsafe extern "C" fn ui_resize_callback(
-    handle: *mut c_void,
-    width: c_int,
-    height: c_int,
-) -> c_int {
-    unsafe {
-        if !handle.is_null() && width > 0 && height > 0 {
-            let win = handle as *mut PluginUiWindow;
-            XResizeWindow((*win).display, (*win).host_window, width as c_uint, height as c_uint);
-            if (*win).child_window != 0 {
-                XResizeWindow((*win).display, (*win).child_window, width as c_uint, height as c_uint);
-            }
-            XFlush((*win).display);
-        }
-    }
-    0
-}
-
 pub(super) unsafe extern "C" fn external_ui_closed(controller: *mut c_void) {
     if controller.is_null() {
         return;

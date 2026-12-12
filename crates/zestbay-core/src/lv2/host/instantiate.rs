@@ -32,6 +32,8 @@ unsafe fn activate_plugin(
 }
 
 impl Lv2PluginInstance {
+    /// # Safety
+    /// Instantiates and activates foreign plugin code; `plugin` must come from `world`, and this must be called from the main thread.
     pub unsafe fn new(
         world: &lilv::World,
         plugin: &lilv::plugin::Plugin,

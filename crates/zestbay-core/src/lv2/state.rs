@@ -167,6 +167,8 @@ unsafe extern "C" fn retrieve_callback(
     }
 }
 
+/// # Safety
+/// `handle` must be a live LV2 plugin instance and `iface` its valid `LV2_State_Interface`.
 pub unsafe fn save_plugin_state(
     handle: *mut c_void,
     iface: *const LV2_State_Interface,
@@ -197,6 +199,8 @@ pub unsafe fn save_plugin_state(
     }
 }
 
+/// # Safety
+/// `handle` must be a live LV2 plugin instance and `iface` its valid `LV2_State_Interface`.
 pub unsafe fn restore_plugin_state(
     handle: *mut c_void,
     iface: *const LV2_State_Interface,

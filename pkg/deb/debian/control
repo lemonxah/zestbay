@@ -19,10 +19,8 @@ Build-Depends:
  qt6-declarative-private-dev,
  liblilv-dev,
  lv2-dev,
- libsuil-dev,
  libdbus-1-dev,
  libx11-dev,
- libgtk-3-dev,
 Standards-Version: 4.7.0
 Homepage: https://github.com/lemonxah/zestbay
 Rules-Requires-Root: no
@@ -42,6 +40,8 @@ Depends:
  qml6-module-qtquick-window,
  qml6-module-qtqml-models,
  qml6-module-qtqml-workerscript,
+Suggests:
+ libgtk-3-0t64 | libgtk-3-0,
 Description: PipeWire patchbay and audio routing manager
  ZestBay is a PipeWire patchbay application with LV2, CLAP, and VST3
  plugin hosting, MIDI mapping, and a visual node-graph editor for

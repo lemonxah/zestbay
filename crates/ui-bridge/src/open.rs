@@ -45,6 +45,9 @@ pub(super) fn open_ui(msg: HostMessage, windows: &mut HashMap<u64, Box<PluginUiW
     if ui_type_uri == LV2_UI_EXTERNAL || ui_type_uri == LV2_UI_EXTERNAL_OLD {
         return open_external_ui(instance_id, names, title, control_values, sample_rate, windows);
     }
+    if ui_type_uri == LV2_UI_GTK3 {
+        return open_gtk_ui(instance_id, names, title, control_values, sample_rate, windows);
+    }
 
     open_embedded_ui(instance_id, names, title, control_values, sample_rate, windows)
 }

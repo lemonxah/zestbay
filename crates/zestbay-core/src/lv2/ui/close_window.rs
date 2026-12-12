@@ -1,6 +1,7 @@
 use super::*;
 
 static GTK_DESTROYED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+static DESTROYING_GTK_WINDOW: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn take_gtk_destroyed(instance_id: u64) -> bool {
     match GTK_DESTROYED.lock() {
@@ -15,25 +16,8 @@ pub(super) fn take_gtk_destroyed(instance_id: u64) -> bool {
     }
 }
 
-pub(super) unsafe extern "C" fn close_window_idle_callback(data: *mut c_void) -> c_int {
-    if !data.is_null() {
-        let instance_id = unsafe { *Box::from_raw(data as *mut u64) };
-        if let Ok(flags) = closing_flags().lock()
-            && let Some(flag) = flags.get(&instance_id)
-        {
-            flag.store(true, Ordering::Release);
-        }
-        send_gtk_command(GtkCommand::Close {
-            instance_id,
-            destroyed_by_gtk: false,
-            ack: None,
-        });
-    }
-    0
-}
-
 pub(super) unsafe extern "C" fn on_window_destroy_multi(_widget: *mut c_void, data: *mut c_void) {
-    if data.is_null() {
+    if data.is_null() || DESTROYING_GTK_WINDOW.load(Ordering::Acquire) {
         return;
     }
     let instance_id = unsafe { *(data as *const u64) };
@@ -49,7 +33,7 @@ pub(super) unsafe extern "C" fn on_window_destroy_multi(_widget: *mut c_void, da
         flag.store(true, Ordering::Release);
     }
 
-    send_gtk_command(GtkCommand::Close {
+    send_ui_command(UiCommand::Close {
         instance_id,
         destroyed_by_gtk: true,
         ack: None,
@@ -62,19 +46,36 @@ pub(super) unsafe extern "C" fn destroy_instance_id_data(data: *mut c_void, _clo
     }
 }
 
-unsafe fn destroy_ui(ws: &WindowState, destroyed_by_gtk: bool) {
+unsafe fn cleanup_ui(descriptor: *const Lv2UiDescriptor, handle: *mut c_void) {
+    unsafe {
+        if let Some(cleanup) = (*descriptor).cleanup {
+            cleanup(handle);
+        }
+    }
+}
+
+unsafe fn destroy_ui(ws: WindowState, destroyed_by_gtk: bool) {
     unsafe {
         match ws.kind {
-            WindowKind::Suil {
-                gtk_window,
-                suil_instance,
-                suil_host,
+            WindowKind::Gtk {
+                window,
+                descriptor,
+                handle,
             } => {
-                if !destroyed_by_gtk {
-                    gtk_widget_destroy(gtk_window);
+                if !destroyed_by_gtk && let Some(gtk) = zestbay_ui_toolkit::loaded_gtk3() {
+                    DESTROYING_GTK_WINDOW.store(true, Ordering::Release);
+                    gtk.destroy(window);
+                    DESTROYING_GTK_WINDOW.store(false, Ordering::Release);
                 }
-                suil_instance_free(suil_instance);
-                suil_host_free(suil_host);
+                cleanup_ui(descriptor, handle);
+            }
+            WindowKind::X11 {
+                embed,
+                descriptor,
+                handle,
+            } => {
+                cleanup_ui(descriptor, handle);
+                drop(embed);
             }
             WindowKind::External {
                 descriptor,
@@ -87,40 +88,30 @@ unsafe fn destroy_ui(ws: &WindowState, destroyed_by_gtk: bool) {
                 {
                     hide(widget);
                 }
-                if let Some(cleanup) = (*descriptor).cleanup {
-                    cleanup(handle);
-                }
+                cleanup_ui(descriptor, handle);
             }
         }
+        drop(Box::from_raw(ws.controller_ptr as *mut UiController));
+        drop(ws._features);
     }
 }
 
-pub(super) fn handle_close_window(state: &mut GtkThreadState, instance_id: u64, destroyed_by_gtk: bool) {
+pub(super) fn handle_close_window(state: &mut UiThreadState, instance_id: u64, destroyed_by_gtk: bool) {
     let destroyed_by_gtk = take_gtk_destroyed(instance_id) || destroyed_by_gtk;
-    let ws = match state.windows.remove(&instance_id) {
+    let mut ws = match state.windows.remove(&instance_id) {
         Some(ws) => ws,
         None => return,
     };
 
-    unsafe {
-        (*ws.timer_data).closing.store(true, Ordering::Release);
+    ws.timer.closing.store(true, Ordering::Release);
+    ws.timer.target = UiTarget::None;
+    let port_updates = ws.timer.port_updates.clone();
 
-        if !(*ws.timer_data).timer_removed.load(Ordering::Acquire) {
-            g_source_remove(ws.timer_source_id);
-        }
+    unsafe { destroy_ui(ws, destroyed_by_gtk) };
 
-        (*ws.timer_data).target = UiTarget::None;
-
-        destroy_ui(&ws, destroyed_by_gtk);
-
-        let timer_data = Box::from_raw(ws.timer_data);
-        for atom_out in timer_data.port_updates.atom_outputs.iter() {
-            atom_out.set_listening(false);
-        }
-        drop(timer_data);
-        drop(Box::from_raw(ws.controller_ptr as *mut UiController));
+    for atom_out in port_updates.atom_outputs.iter() {
+        atom_out.set_listening(false);
     }
-    drop(ws._features);
 
     if let Ok(mut flags) = closing_flags().lock() {
         flags.remove(&instance_id);

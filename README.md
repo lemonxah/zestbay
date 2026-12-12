@@ -87,7 +87,7 @@ ZestBay is a visual audio routing tool for PipeWire on Linux. It lets you see ev
 qpwgraph is a straightforward PipeWire graph editor. ZestBay goes further:
 
 - **LV2, LADSPA, VST2, VST3, and CLAP plugin hosting** -- Insert effects (EQ, compressor, reverb, etc.) directly into the PipeWire graph without needing a DAW or separate plugin host. ZestBay creates real PipeWire filter nodes with RT-safe DSP processing. Comprehensive LV2 extension support (URID, worker, state, log, options, buf-size, data-access, instance-access) means most LV2 plugins load without issues. VST2, VST3, and CLAP plugins are hosted with parameter, state, and native UI support. LADSPA plugins are hosted with parameters and bypass (the format has no UI or state API); when the LV2 build of the same plugin is installed and has a UI, Add plugin marks the LADSPA entry "UI in LV2 version".
-- **Native plugin UIs** -- Open the original plugin interfaces. LV2 UIs (GTK3, X11, Qt5, GTK2, GTK4) via suil, plus KXStudio external UIs (the plugin opens its own window), VST2, VST3, and CLAP UIs via embedded X11 windows. A persistent GTK thread manages LV2 plugin windows without the crash-on-reopen issues common in LV2 hosts.
+- **Native plugin UIs** -- Open the original plugin interfaces. LV2 UIs (GTK3 and X11) are hosted directly, with no suil, plus KXStudio external UIs (the plugin opens its own window), VST2, VST3, and CLAP UIs via embedded X11 windows. GTK3 is loaded only when a plugin with a GTK3 UI is opened, so it is not needed to run ZestBay.
 - **Plugin presets** -- Save a plugin's settings as named presets, pick them from a dropdown on the plugin node, and apply them to any other instance of that plugin instead of re-entering every value. One preset per plugin can be the default, so new instances start from it. For LV2 plugins a preset also keeps the plugin's saved state (for example the LSP Mixer's channel names), not just the knob positions. See [Plugin Presets](#plugin-presets).
 - **MIDI parameter control** -- Map hardware MIDI controllers to any plugin parameter with one-click learn. Continuous, toggle, and momentary modes with RT-safe processing.
 - **Crash-safe plugin hosting** -- Every third-party plugin runs in its own `zestbay-plugin-host` process, so a plugin that crashes or quits only takes itself down. ZestBay names the plugin and how it stopped, restarts it, and if it keeps dying offers to restart it or keep it off. You choose what happens to its audio meanwhile: stay silent, pass through the plugin with its processing off, or connect around it. Plugin discovery runs in the background so startup isn't held up.
@@ -108,7 +108,7 @@ Carla is a full-featured plugin host and JACK patchbay. The differences are abou
 - **Lightweight and focused** -- ZestBay is a patchbay first. There is no transport, no MIDI sequencing, no rack view. It hosts LV2, LADSPA, VST2, VST3, and CLAP plugins for inline effects processing with MIDI CC/note learn for hands-on parameter control from hardware controllers. If you need a full DAW-style plugin host environment with MIDI tracks and transport, use Carla. If you need persistent audio routing with inline effects and hardware knob control, ZestBay is simpler and faster to set up.
 - **Presets live on the node** -- Carla keeps plugin settings in its project files. In ZestBay your session is saved automatically, and each plugin node also has its own named presets next to its On / UI / Params buttons. They are stored once per plugin and shared by every instance of it, with an optional default for new instances, so setting up the fifth copy of a mixer or EQ is one click instead of re-entering its values.
 - **Hands-on recovery** -- A **Restart PipeWire** item in the menu restarts PipeWire, PipeWire-Pulse and WirePlumber when a device drops out or something wedges. ZestBay reconnects and restores its plugins and links by itself.
-- **No runtime dependencies beyond Qt6, PipeWire and the LV2 libraries** -- No Python. ZestBay ships its main binary, a small `zestbay-plugin-host` that runs each plugin in its own process without loading Qt, and a `zestbay-ui-bridge` helper that can run LV2 plugin UIs in a separate process.
+- **No runtime dependencies beyond Qt6, PipeWire, X11 and the LV2 libraries** -- No Python, no suil, no Qt5. GTK3 is optional and only needed for LV2 plugins whose UI is built with it. ZestBay ships its main binary, a small `zestbay-plugin-host` that runs each plugin in its own process without loading Qt, and a `zestbay-ui-bridge` helper that can run LV2 plugin UIs in a separate process.
 - **Rust** -- Memory-safe core with lock-free DSP-to-UI communication. The RT audio callback uses raw pointers only where PipeWire's filter API requires it.
 
 ### vs. Helvum, PatchMatrix, and other GTK patchbays
@@ -237,7 +237,7 @@ Right-click any node → **Meter inputs (n)** or **Meter outputs (n)**. ZestBay 
 - Parameters window: sliders and toggles, per-parameter reset, MIDI learn
 - **Manage plugins** window: every active plugin with its parameters, on/off and bypass state and Reset params
 - Native plugin UI support:
-  - **LV2**: GTK3, X11, Qt5, GTK2, GTK4 via suil, and KXStudio external UIs (x42 meters, Carla, Yoshimi, ...), which are loaded directly and open their own window. When a plugin has several UIs, ZestBay picks GTK3, then X11, then an external UI, then Qt5, GTK2 and GTK4. X11 and external UIs that don't need direct access to the plugin instance run in the separate `zestbay-ui-bridge` process, so a crashing UI can't take ZestBay down; whether a UI needs that access is read from that UI's own description. Qt5 UIs need suil's `qt5_in_gtk3` module installed, and GTK2 and GTK4 UIs only work where suil can show them inside GTK3
+  - **LV2**: GTK3 and X11 UIs, hosted directly without suil, and KXStudio external UIs (x42 meters, Carla, Yoshimi, ...), which open their own window. When a plugin has several UIs, ZestBay picks GTK3, then X11, then an external UI. UIs that don't need direct access to the plugin instance run in the separate `zestbay-ui-bridge` process, so a crashing UI can't take ZestBay down; whether a UI needs that access is read from that UI's own description. GTK3 is loaded the first time a GTK3 UI opens; without it installed, only that plugin's UI fails to open. Qt5, GTK2 and GTK4 LV2 UIs are not supported: use the plugin's generic controls, or its X11 or external UI when it has one
   - **VST2**: Embedded X11 editors with idle callbacks and resize support
   - **VST3**: Embedded X11 windows with IPlugFrame resize support
   - **CLAP**: Embedded X11 windows with GUI resize and timer support
@@ -743,13 +743,13 @@ chmod +x zestbay-<version>-x86_64.AppImage
 ```
 
 It runs on distros with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, current
-Fedora and Arch Linux, and later). It brings its own Qt, lilv, suil and the
-Zestins, and uses your system's PipeWire, GTK3, X11 and OpenGL libraries, so
-plugin UIs load against the same GTK as the plugins themselves. On a minimal
+Fedora and Arch Linux, and later). It brings its own Qt, lilv and the
+Zestins, and uses your system's PipeWire, X11 and OpenGL libraries, and GTK3
+when a plugin UI needs it, so plugin UIs load against the same GTK as the
+plugins themselves. On a minimal
 system without `libOpenGL.so.0`, install `libopengl0` (Debian/Ubuntu) or
 `libglvnd-opengl` (Fedora). Plugins are found in the usual folders (see
-[Plugin folders](#plugin-folders)); LV2 Qt5 UIs need the packaged ZestBay,
-because the AppImage carries only suil's X11 and GTK3 modules. Each release
+[Plugin folders](#plugin-folders)). Each release
 also has a `.zsync` file, so AppImage update tools can fetch only what
 changed.
 
@@ -780,10 +780,10 @@ changed.
 - PipeWire
 - ALSA library (libasound)
 - Qt6 (Base, Declarative)
-- lilv, LV2, suil
-- GTK3
+- lilv, LV2
 - libX11
 - D-Bus
+- GTK3 (optional, loaded only for LV2 plugin UIs built with GTK3)
 
 **Build:**
 - Rust (current stable toolchain, at least 1.88) and Cargo
@@ -798,8 +798,8 @@ changed.
 # Build dependencies
 sudo apt install build-essential pkg-config cmake clang libclang-dev \
     libpipewire-0.3-dev libasound2-dev qt6-base-dev qt6-base-private-dev \
-    qt6-declarative-dev qt6-declarative-private-dev liblilv-dev lv2-dev libsuil-dev \
-    libdbus-1-dev libx11-dev libgtk-3-dev
+    qt6-declarative-dev qt6-declarative-private-dev liblilv-dev lv2-dev \
+    libdbus-1-dev libx11-dev
 
 # QML modules ZestBay loads when it runs
 sudo apt install qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
@@ -814,15 +814,15 @@ The `rustc` package on Debian 13 and Ubuntu 24.04 is older than ZestBay needs, s
 
 ```sh
 sudo dnf install rust cargo clang cmake pkgconf-pkg-config pipewire-devel \
-    alsa-lib-devel qt6-qtbase-devel qt6-qtdeclarative-devel lilv-devel lv2-devel suil-devel \
-    gtk3-devel libX11-devel dbus-devel
+    alsa-lib-devel qt6-qtbase-devel qt6-qtdeclarative-devel lilv-devel lv2-devel \
+    libX11-devel dbus-devel
 ```
 
 #### Arch Linux
 
 ```sh
 sudo pacman -S --needed base-devel rust clang cmake pipewire alsa-lib \
-    qt6-base qt6-declarative lilv lv2 suil gtk3 libx11 dbus
+    qt6-base qt6-declarative lilv lv2 libx11 dbus
 ```
 
 Leave out `rust` if you manage your toolchain with `rustup`.
@@ -1019,7 +1019,7 @@ ZestBay uses a multi-threaded architecture with clean separation between compone
 - The **Qt/QML thread** runs the UI and polls for events at a configurable interval
 - The **PipeWire thread** owns the graph state, processes audio in RT callbacks, and handles all PipeWire API calls
 - The **tray thread** runs the D-Bus StatusNotifier service independently
-- The **GTK thread** manages native LV2 plugin UI windows
+- The **plugin UI thread** manages native LV2 plugin UI windows that run inside ZestBay, and drives GTK3 only once a GTK3 UI has loaded it
 - Each third-party plugin runs in its own **`zestbay-plugin-host` process** with its own PipeWire node, so a crashing plugin can't take ZestBay down; the **`zestbay-ui-bridge` process** hosts LV2 UIs that can run out of process
 - **Subgraph edges** and **virtual devices** are PipeWire nodes ZestBay owns: pass-through filters and in-process loopback modules
 - Communication uses typed channels (`mpsc`) and lock-free atomics -- no mutexes on the audio path

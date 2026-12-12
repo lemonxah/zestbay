@@ -2,20 +2,18 @@ use super::*;
 
 const MAX_ATOM_MESSAGES_PER_TICK: usize = 64;
 
-pub(super) struct UiTimerData {
+pub(super) struct UiTimer {
     pub(super) target: UiTarget,
     pub(super) port_updates: crate::lv2::types::SharedPortUpdates,
     atom_event_transfer_urid: u32,
     idle_iface: Option<&'static Lv2UiIdleInterface>,
     ui_handle: *mut c_void,
     pub(super) closing: Arc<AtomicBool>,
-    instance_id: u64,
-    pub(super) timer_removed: AtomicBool,
     prev_control_outputs: Vec<f32>,
     prev_control_inputs: Vec<f32>,
 }
 
-fn forward_sequence_events(td: &UiTimerData, port_index: usize, data: &[u8]) {
+fn forward_sequence_events(td: &UiTimer, port_index: usize, data: &[u8]) {
     if data.len() < 16 {
         return;
     }
@@ -50,7 +48,7 @@ fn forward_sequence_events(td: &UiTimerData, port_index: usize, data: &[u8]) {
     }
 }
 
-fn forward_control_changes(td: &mut UiTimerData) {
+fn forward_control_changes(td: &mut UiTimer) {
     let target = td.target;
     let send_port_event = |port_index: usize, value: f32| unsafe {
         target.port_event(
@@ -84,7 +82,7 @@ fn forward_control_changes(td: &mut UiTimerData) {
     }
 }
 
-fn forward_atom_outputs(td: &UiTimerData) {
+fn forward_atom_outputs(td: &UiTimer) {
     if td.atom_event_transfer_urid != 0 {
         for atom_buf in td.port_updates.atom_outputs.iter() {
             for _ in 0..MAX_ATOM_MESSAGES_PER_TICK {
@@ -97,70 +95,48 @@ fn forward_atom_outputs(td: &UiTimerData) {
     }
 }
 
-pub(super) unsafe extern "C" fn ui_timer_callback(data: *mut c_void) -> c_int {
-    if data.is_null() {
-        return 0;
-    }
-    let td = unsafe { &mut *(data as *mut UiTimerData) };
-    if td.closing.load(Ordering::Acquire) || td.target.is_none() {
-        td.timer_removed.store(true, Ordering::Release);
-        return 0;
-    }
-
-    forward_control_changes(td);
-
-    forward_atom_outputs(td);
-
-    if let Some(idle_iface) = td.idle_iface
-        && let Some(idle_fn) = idle_iface.idle
-    {
-        let result = unsafe { idle_fn(td.ui_handle) };
-        if result != 0 {
-            td.timer_removed.store(true, Ordering::Release);
-            let instance_id = td.instance_id;
-            let close_data = Box::into_raw(Box::new(instance_id));
-            unsafe {
-                g_idle_add(Some(close_window_idle_callback), close_data as *mut c_void);
-            }
-            return 0;
+impl UiTimer {
+    pub(super) fn tick(&mut self) -> bool {
+        if self.closing.load(Ordering::Acquire) || self.target.is_none() {
+            return true;
         }
-    }
 
-    if let UiTarget::External { widget, .. } = td.target
-        && let Some(run) = unsafe { (*widget).run }
-    {
-        unsafe { run(widget) };
-    }
+        forward_control_changes(self);
 
-    1
+        forward_atom_outputs(self);
+
+        if let Some(idle_iface) = self.idle_iface
+            && let Some(idle_fn) = idle_iface.idle
+            && unsafe { idle_fn(self.ui_handle) } != 0
+        {
+            self.closing.store(true, Ordering::Release);
+            return false;
+        }
+
+        if let UiTarget::External { widget, .. } = self.target
+            && let Some(run) = unsafe { (*widget).run }
+        {
+            unsafe { run(widget) };
+        }
+
+        true
+    }
 }
 
-pub(super) fn start_ui_timer(
-    req: &OpenUiRequest,
-    opened: &OpenedUi,
-    closing_flag: Arc<AtomicBool>,
-) -> (*mut UiTimerData, c_uint) {
-    let instance_id = req.instance_id;
-
+pub(super) fn new_ui_timer(req: &OpenUiRequest, opened: &OpenedUi, closing_flag: Arc<AtomicBool>) -> UiTimer {
     let atom_event_transfer_urid = req
         .urid_mapper
         .map("http://lv2plug.in/ns/ext/atom#eventTransfer");
     let n_control_outputs = req.port_updates.control_outputs.len();
     let n_control_inputs = req.port_updates.control_inputs.len();
-    let timer_data = Box::into_raw(Box::new(UiTimerData {
+    UiTimer {
         target: opened.target,
         port_updates: req.port_updates.clone(),
         atom_event_transfer_urid,
         idle_iface: opened.idle_iface,
         ui_handle: opened.ui_handle,
         closing: closing_flag,
-        instance_id,
-        timer_removed: AtomicBool::new(false),
         prev_control_outputs: vec![f32::NAN; n_control_outputs],
         prev_control_inputs: vec![f32::NAN; n_control_inputs],
-    }));
-    let timer_source_id =
-        unsafe { g_timeout_add(33, Some(ui_timer_callback), timer_data as *mut c_void) };
-
-    (timer_data, timer_source_id)
+    }
 }

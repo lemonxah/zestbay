@@ -75,6 +75,8 @@ pub struct LadspaPluginInstance {
 }
 
 impl LadspaPluginInstance {
+    /// # Safety
+    /// Loads and runs foreign plugin code. Call only from the main thread, and only with a path to a plugin library that is safe to load into this process.
     pub unsafe fn new(
         library_path: &str,
         plugin_id: &str,
@@ -182,6 +184,8 @@ impl LadspaPluginInstance {
             .collect()
     }
 
+    /// # Safety
+    /// Call only from the audio thread that owns this instance, never from two threads at once, and only while the instance is alive.
     pub unsafe fn process(
         &self,
         inputs: &[&[f32]],

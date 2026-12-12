@@ -88,7 +88,7 @@ pub(super) unsafe extern "C" fn external_ui_closed(controller: *mut c_void) {
         "External plugin UI closed by the user for instance {}",
         ctrl.instance_id
     );
-    send_gtk_command(GtkCommand::Close {
+    send_ui_command(UiCommand::Close {
         instance_id: ctrl.instance_id,
         destroyed_by_gtk: false,
         ack: None,

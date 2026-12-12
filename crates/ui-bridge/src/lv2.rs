@@ -6,6 +6,7 @@ pub(super) const LV2_UI_IDLE_INTERFACE: &CStr = c"http://lv2plug.in/ns/extension
 pub(super) const LV2_URID_MAP_URI: &CStr = c"http://lv2plug.in/ns/ext/urid#map";
 pub(super) const LV2_OPTIONS_URI: &CStr = c"http://lv2plug.in/ns/ext/options#options";
 
+pub(super) const LV2_UI_GTK3: &str = "http://lv2plug.in/ns/extensions/ui#Gtk3UI";
 pub(super) const LV2_UI_EXTERNAL: &str = "http://kxstudio.sf.net/ns/lv2ext/external-ui#Widget";
 pub(super) const LV2_UI_EXTERNAL_OLD: &str = "http://lv2plug.in/ns/extensions/ui#external";
 pub(super) const LV2_EXTERNAL_UI_HOST_URI: &CStr = c"http://kxstudio.sf.net/ns/lv2ext/external-ui#Host";
@@ -40,12 +41,6 @@ pub(super) struct LV2UI_Descriptor {
 pub(super) struct LV2UridMap {
     pub(super) handle: *mut c_void,
     pub(super) map: unsafe extern "C" fn(handle: *mut c_void, uri: *const c_char) -> u32,
-}
-
-#[repr(C)]
-pub(super) struct LV2UIResize {
-    pub(super) handle: *mut c_void,
-    pub(super) ui_resize: unsafe extern "C" fn(handle: *mut c_void, width: c_int, height: c_int) -> c_int,
 }
 
 #[repr(C)]

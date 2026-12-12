@@ -69,6 +69,6 @@ fn main() {
     app_start::log_qml_quit(&mut engine);
     app_start::run_qt_event_loop(&mut app);
 
-    lv2::ui::shutdown_gtk_thread();
+    lv2::ui::shutdown_ui_thread();
     exit_now(0);
 }

@@ -36,6 +36,8 @@ impl<T> RtZone<T> {
 pub trait FilterProcessor {
     const FORMAT: &'static str;
 
+    /// # Safety
+    /// `instance` must point to a live instance of `Self`, and this must be called only from that instance's audio thread.
     unsafe fn process_cycle(
         instance: *const Self,
         inputs: &[&[f32]],

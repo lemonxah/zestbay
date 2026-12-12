@@ -68,6 +68,8 @@ impl UridMapper {
         }
     }
 
+    /// # Safety
+    /// `map_struct` must stay valid for as long as any plugin can use the returned feature.
     pub unsafe fn make_feature(map_struct: *mut LV2UridMap) -> lv2_raw::core::LV2Feature {
         const URID_MAP_URI: &CStr = c"http://lv2plug.in/ns/ext/urid#map";
         lv2_raw::core::LV2Feature {
@@ -83,6 +85,8 @@ impl UridMapper {
         }
     }
 
+    /// # Safety
+    /// `unmap_struct` must stay valid for as long as any plugin can use the returned feature.
     pub unsafe fn make_unmap_feature(
         unmap_struct: *mut LV2UridUnmap,
     ) -> lv2_raw::core::LV2Feature {

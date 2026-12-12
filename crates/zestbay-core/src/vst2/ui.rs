@@ -35,6 +35,8 @@ unsafe fn size(effect: *mut Effect) -> Option<(u32, u32)> {
     }
 }
 
+/// # Safety
+/// `effect` must point to a live, opened VST2 effect that outlives its editor, and this must be called from the main thread.
 pub unsafe fn open_vst2_gui(
     effect: *mut Effect,
     instance_id: u64,

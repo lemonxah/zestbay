@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int, c_uint, c_ulong, c_void};
+use std::os::raw::{c_char, c_int, c_uint, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -17,14 +17,15 @@ mod crash_guard;
 mod external_window;
 mod features;
 mod ffi;
-mod gtk_thread;
+mod instance;
 mod open_window;
 mod select;
-mod suil_window;
 mod target;
 #[cfg(test)]
 mod tests;
 mod timer;
+mod ui_thread;
+mod window_ui;
 
 use bridge::*;
 use close_window::*;
@@ -33,12 +34,13 @@ use crash_guard::*;
 use external_window::*;
 use features::*;
 use ffi::*;
-use gtk_thread::*;
+use instance::*;
 use open_window::*;
 use select::*;
-use suil_window::*;
 use target::*;
 use timer::*;
+use ui_thread::*;
+use window_ui::*;
 
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -107,9 +109,9 @@ pub fn open_plugin_ui(
         log::warn!("UI bridge not available, falling back to an in-process UI");
     }
 
-    let gtk_tx = ensure_gtk_thread();
-    let tx = gtk_tx.lock().unwrap();
-    let _ = tx.send(GtkCommand::Open(OpenUiRequest {
+    let ui_tx = ensure_ui_thread();
+    let tx = ui_tx.lock().unwrap();
+    let _ = tx.send(UiCommand::Open(OpenUiRequest {
         plugin_uri: plugin_uri.to_string(),
         instance_id,
         cmd_tx,
@@ -143,12 +145,12 @@ pub fn close_plugin_ui(instance_id: u64) -> UiCloseStatus {
         client.close_ui(instance_id);
     }
 
-    if GTK_CMD_TX.get().is_none() {
+    if UI_CMD_TX.get().is_none() {
         return UiCloseStatus::Closed;
     }
 
-    if on_gtk_thread() {
-        send_gtk_command(GtkCommand::Close {
+    if on_ui_thread() {
+        send_ui_command(UiCommand::Close {
             instance_id,
             destroyed_by_gtk: false,
             ack: None,
@@ -157,7 +159,7 @@ pub fn close_plugin_ui(instance_id: u64) -> UiCloseStatus {
     }
 
     let (ack_tx, ack_rx) = std::sync::mpsc::channel::<()>();
-    if !send_gtk_command(GtkCommand::Close {
+    if !send_ui_command(UiCommand::Close {
         instance_id,
         destroyed_by_gtk: false,
         ack: Some(ack_tx),
@@ -168,7 +170,7 @@ pub fn close_plugin_ui(instance_id: u64) -> UiCloseStatus {
         Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => UiCloseStatus::Closed,
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             log::warn!(
-                "Timed out waiting for the GTK thread to close the UI of instance {}",
+                "Timed out waiting for the plugin UI thread to close the UI of instance {}",
                 instance_id
             );
             UiCloseStatus::Pending(PendingUiClose(ack_rx))
@@ -176,7 +178,7 @@ pub fn close_plugin_ui(instance_id: u64) -> UiCloseStatus {
     }
 }
 
-pub fn shutdown_gtk_thread() {
-    send_gtk_command(GtkCommand::Shutdown);
+pub fn shutdown_ui_thread() {
+    send_ui_command(UiCommand::Shutdown);
     shutdown_bridge();
 }

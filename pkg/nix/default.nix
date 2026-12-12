@@ -10,7 +10,6 @@
   lilv,
   serd,
   lv2,
-  suil,
   gtk3,
   libx11,
   dbus,
@@ -63,8 +62,6 @@ rustPlatform.buildRustPackage {
     lilv
     serd
     lv2
-    suil
-    gtk3
     libx11
     dbus
   ];
@@ -74,6 +71,10 @@ rustPlatform.buildRustPackage {
   env = {
     LIBCLANG_PATH = "${clang.cc.lib}/lib";
   };
+
+  qtWrapperArgs = [
+    "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ gtk3 ]}"
+  ];
 
   preBuild = ''
     export QMAKE=${qtEnv}/bin/qmake

@@ -15,7 +15,9 @@ depends=(
   'lv2'
   'libx11'
   'dbus'
-  'suil'
+)
+optdepends=(
+  'gtk3: GTK3 LV2 plugin UIs'
 )
 makedepends=(
   'rust'

@@ -50,8 +50,9 @@ pub(super) fn ui_can_use_bridge(
 ) -> bool {
     let ui_type = ui_info.as_ref().map(|(_, t, _, _)| t.as_str());
     let is_x11_ui = ui_type == Some(LV2_UI_X11);
+    let is_gtk3_ui = ui_type == Some(LV2_UI_GTK3);
     let is_external_ui = ui_type.is_some_and(|t| t == LV2_UI_EXTERNAL || t == LV2_UI_EXTERNAL_OLD);
-    let bridgeable_type = is_x11_ui || is_external_ui;
+    let bridgeable_type = is_x11_ui || is_gtk3_ui || is_external_ui;
     let access = ui_info
         .as_ref()
         .map(|(ui_uri, _, _, _)| ui_instance_access(world, ui_uri))

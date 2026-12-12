@@ -90,6 +90,8 @@ pub struct HostWindow {
 unsafe impl Send for HostWindow {}
 
 impl HostWindow {
+    /// # Safety
+    /// Opens a new X11 display connection; call only after `XInitThreads` when other threads also use Xlib.
     pub unsafe fn open(title: &str, width: u32, height: u32) -> Option<Self> {
         unsafe {
             let display = XOpenDisplay(std::ptr::null());
@@ -139,6 +141,8 @@ impl HostWindow {
         }
     }
 
+    /// # Safety
+    /// The window and its display connection must still be open.
     pub unsafe fn resize(&self, width: u32, height: u32) {
         unsafe {
             XResizeWindow(self.display, self.window, width.max(1), height.max(1));
@@ -146,12 +150,16 @@ impl HostWindow {
         }
     }
 
+    /// # Safety
+    /// The window and its display connection must still be open.
     pub unsafe fn flush(&self) {
         unsafe {
             XFlush(self.display);
         }
     }
 
+    /// # Safety
+    /// The window and its display connection must still be open, and no other thread may use this display connection at the same time.
     pub unsafe fn pump(&mut self) -> bool {
         unsafe {
             let mut close = false;

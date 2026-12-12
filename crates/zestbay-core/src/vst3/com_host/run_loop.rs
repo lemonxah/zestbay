@@ -54,6 +54,8 @@ unsafe extern "system" fn host_run_loop_query_interface(
     }
 }
 
+/// # Safety
+/// `this` must point to a live `HostRunLoop`.
 pub unsafe extern "system" fn host_run_loop_add_ref(this: *mut FUnknown) -> uint32 {
     unsafe {
         let rl = this as *mut HostRunLoop;
@@ -62,6 +64,8 @@ pub unsafe extern "system" fn host_run_loop_add_ref(this: *mut FUnknown) -> uint
     }
 }
 
+/// # Safety
+/// `this` must point to a live `HostRunLoop` the caller holds a reference to; it must not be used after its last reference is released.
 pub unsafe extern "system" fn host_run_loop_release(this: *mut FUnknown) -> uint32 {
     unsafe {
         let rl = this as *mut HostRunLoop;
@@ -153,6 +157,8 @@ pub fn new_host_run_loop() -> *mut HostRunLoop {
     Box::into_raw(rl)
 }
 
+/// # Safety
+/// `run_loop` must be null or a live host run loop, and this must be called from the GUI thread that owns it.
 pub unsafe fn run_loop_tick(run_loop: *mut HostRunLoop) {
     unsafe {
         if run_loop.is_null() {
@@ -227,6 +233,8 @@ unsafe fn dispatch_ready_fds(rl: &HostRunLoop) {
     }
 }
 
+/// # Safety
+/// `run_loop` must be null or a live host run loop.
 pub unsafe fn run_loop_clear(run_loop: *mut HostRunLoop) {
     if run_loop.is_null() {
         return;

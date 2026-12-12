@@ -1,14 +1,18 @@
 use super::*;
 
-const UI_PREFERENCE: [&str; 7] = [
+const UI_PREFERENCE: [&str; 4] = [
     LV2_UI_GTK3,
     LV2_UI_X11,
     LV2_UI_EXTERNAL,
     LV2_UI_EXTERNAL_OLD,
-    LV2_UI_QT5,
-    LV2_UI_GTK2,
-    LV2_UI_GTK4,
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UiKind {
+    Gtk3,
+    X11,
+    External,
+}
 
 pub(super) struct SelectedUi {
     pub(super) uri: String,
@@ -18,8 +22,12 @@ pub(super) struct SelectedUi {
 }
 
 impl SelectedUi {
-    pub(super) fn is_external(&self) -> bool {
-        self.type_uri == LV2_UI_EXTERNAL || self.type_uri == LV2_UI_EXTERNAL_OLD
+    pub(super) fn kind(&self) -> UiKind {
+        match self.type_uri {
+            LV2_UI_GTK3 => UiKind::Gtk3,
+            LV2_UI_X11 => UiKind::X11,
+            _ => UiKind::External,
+        }
     }
 }
 

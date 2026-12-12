@@ -9,6 +9,7 @@ pub(super) struct UiHostFeatures {
     external_host: ExternalUiHost,
     human_id: CString,
     port_map: Lv2UiPortMap,
+    resize: Option<zestbay_ui_toolkit::Lv2UiResize>,
     features: Vec<lv2_raw::core::LV2Feature>,
     feature_ptrs: Vec<*const lv2_raw::core::LV2Feature>,
 }
@@ -55,6 +56,7 @@ impl UiHostFeatures {
                 handle: ptr::null_mut(),
                 port_index: None,
             },
+            resize: None,
             features: Vec::new(),
             feature_ptrs: Vec::new(),
         });
@@ -67,7 +69,7 @@ impl UiHostFeatures {
     }
 
     fn base_features(&mut self, lv2_handle: *mut c_void) -> Vec<lv2_raw::core::LV2Feature> {
-        let mut features = Vec::with_capacity(4);
+        let mut features = Vec::with_capacity(5);
         features.push(lv2_raw::core::LV2Feature {
             uri: LV2_URID_MAP_URI.as_ptr(),
             data: &mut self.urid_map as *mut _ as *mut c_void,
@@ -88,7 +90,36 @@ impl UiHostFeatures {
             uri: LV2_OPTIONS_URI.as_ptr(),
             data: self.options.as_ptr() as *mut c_void,
         });
+        features.push(lv2_raw::core::LV2Feature {
+            uri: LV2_UI_IDLE_FEATURE_URI.as_ptr(),
+            data: ptr::null_mut(),
+        });
         features
+    }
+
+    pub(super) fn enable_port_map(&mut self, controller: *mut c_void) {
+        self.port_map = Lv2UiPortMap {
+            handle: controller,
+            port_index: Some(port_index_callback),
+        };
+        self.features.push(lv2_raw::core::LV2Feature {
+            uri: LV2_UI_PORT_MAP_URI.as_ptr(),
+            data: &mut self.port_map as *mut Lv2UiPortMap as *mut c_void,
+        });
+        self.rebuild_ptrs();
+    }
+
+    pub(super) fn enable_embedding(&mut self, parent: *mut c_void, resize: zestbay_ui_toolkit::Lv2UiResize) {
+        let resize = self.resize.insert(resize) as *mut zestbay_ui_toolkit::Lv2UiResize as *mut c_void;
+        self.features.push(lv2_raw::core::LV2Feature {
+            uri: LV2_UI_PARENT_URI.as_ptr(),
+            data: parent,
+        });
+        self.features.push(lv2_raw::core::LV2Feature {
+            uri: LV2_UI_RESIZE_URI.as_ptr(),
+            data: resize,
+        });
+        self.rebuild_ptrs();
     }
 
     fn rebuild_ptrs(&mut self) {
@@ -100,15 +131,11 @@ impl UiHostFeatures {
             .collect();
     }
 
-    pub(super) fn enable_external_ui(&mut self, controller: *mut c_void, human_id: &str) {
+    pub(super) fn enable_external_ui(&mut self, human_id: &str) {
         self.human_id = CString::new(human_id).unwrap_or_default();
         self.external_host = ExternalUiHost {
             ui_closed: Some(external_ui_closed),
             plugin_human_id: self.human_id.as_ptr(),
-        };
-        self.port_map = Lv2UiPortMap {
-            handle: controller,
-            port_index: Some(port_index_callback),
         };
         let host = &mut self.external_host as *mut ExternalUiHost as *mut c_void;
         self.features.push(lv2_raw::core::LV2Feature {
@@ -118,14 +145,6 @@ impl UiHostFeatures {
         self.features.push(lv2_raw::core::LV2Feature {
             uri: LV2_EXTERNAL_UI_DEPRECATED_URI.as_ptr(),
             data: host,
-        });
-        self.features.push(lv2_raw::core::LV2Feature {
-            uri: LV2_UI_PORT_MAP_URI.as_ptr(),
-            data: &mut self.port_map as *mut Lv2UiPortMap as *mut c_void,
-        });
-        self.features.push(lv2_raw::core::LV2Feature {
-            uri: LV2_UI_IDLE_FEATURE_URI.as_ptr(),
-            data: ptr::null_mut(),
         });
         self.rebuild_ptrs();
     }

@@ -36,6 +36,8 @@ fn channel_list(channels: &mut [*mut f32]) -> *mut *mut f32 {
 }
 
 impl Vst2PluginInstance {
+    /// # Safety
+    /// Call only from the audio thread that owns this instance, never from two threads at once, and only while the instance is alive.
     pub unsafe fn process(
         &self,
         inputs: &[&[f32]],

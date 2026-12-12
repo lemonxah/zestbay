@@ -21,6 +21,8 @@ impl ClapPluginInstance {
         }
     }
 
+    /// # Safety
+    /// Call only from the main thread while no other thread is loading or saving this plugin's state.
     #[allow(dead_code)]
     pub unsafe fn set_state(&self, blob: &[u8]) -> bool {
         if self.state_ext.is_null() {

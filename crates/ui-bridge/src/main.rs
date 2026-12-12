@@ -2,19 +2,19 @@ mod callbacks;
 mod descriptor;
 mod embedded;
 mod external;
+mod gtk;
 mod lv2;
 mod open;
 mod pipe;
 mod protocol;
 mod urid;
 mod window;
-mod x11;
 
 use protocol::{BridgeMessage, HostMessage};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};
 use std::io::Write;
-use std::os::raw::{c_char, c_int, c_long, c_uint, c_ulong};
+use std::os::raw::{c_char, c_int, c_uint};
 use std::ptr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,12 +23,12 @@ use callbacks::*;
 use descriptor::*;
 use embedded::*;
 use external::*;
+use gtk::*;
 use lv2::*;
 use open::*;
 use pipe::*;
 use urid::*;
 use window::*;
-use x11::*;
 
 enum Flow {
     Continue,
@@ -105,6 +105,10 @@ fn main() {
                 close_window(&mut win);
                 send_message(&BridgeMessage::Closed { instance_id: id });
             }
+        }
+
+        if let Some(gtk) = zestbay_ui_toolkit::loaded_gtk3() {
+            gtk.pump();
         }
 
         std::thread::sleep(std::time::Duration::from_millis(16));

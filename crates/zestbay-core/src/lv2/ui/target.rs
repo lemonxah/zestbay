@@ -3,7 +3,10 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum UiTarget {
     None,
-    Suil(*mut c_void),
+    Window {
+        descriptor: *const Lv2UiDescriptor,
+        handle: *mut c_void,
+    },
     External {
         descriptor: *const Lv2UiDescriptor,
         handle: *mut c_void,
@@ -20,10 +23,8 @@ impl UiTarget {
         unsafe {
             match *self {
                 UiTarget::None => {}
-                UiTarget::Suil(instance) => {
-                    suil_instance_port_event(instance, port_index, size, format, buffer)
-                }
-                UiTarget::External {
+                UiTarget::Window { descriptor, handle }
+                | UiTarget::External {
                     descriptor, handle, ..
                 } => {
                     if let Some(port_event) = (*descriptor).port_event {

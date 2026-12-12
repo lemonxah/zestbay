@@ -114,12 +114,6 @@ while :; do
     [ "$REMOVED" = 1 ] || break
 done
 
-SUIL_SRC="$(pkg-config --variable=libdir suil-0)/suil-0"
-mkdir -p "$APPDIR/usr/lib/suil-0"
-for mod in libsuil_x11.so libsuil_x11_in_gtk3.so; do
-    [ -f "$SUIL_SRC/$mod" ] && install -m644 "$SUIL_SRC/$mod" "$APPDIR/usr/lib/suil-0/"
-done
-
 mkdir -p "$APPDIR/usr/lib/lv2"
 cp -r "$ZESTINS_BUILD/zestins.lv2" "$APPDIR/usr/lib/lv2/"
 strip --strip-unneeded "$APPDIR"/usr/lib/lv2/zestins.lv2/*.so

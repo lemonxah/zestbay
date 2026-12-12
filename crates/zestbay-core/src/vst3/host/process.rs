@@ -136,6 +136,8 @@ fn bus_buffers(ptrs: *mut *mut f32, channels: usize) -> AudioBusBuffers {
 }
 
 impl Vst3PluginInstance {
+    /// # Safety
+    /// Call only from the audio thread that owns this instance, never from two threads at once, and only while the instance is alive.
     pub unsafe fn process(
         &self,
         inputs: &[&[f32]],

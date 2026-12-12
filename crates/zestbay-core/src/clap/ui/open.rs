@@ -1,5 +1,7 @@
 use super::*;
 
+/// # Safety
+/// `plugin_ptr` must point to a live, initialized CLAP plugin that outlives the GUI, and this must be called from the main thread.
 pub unsafe fn open_clap_gui(
     plugin_ptr: *const ClapPlugin,
     instance_id: PluginInstanceId,

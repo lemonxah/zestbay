@@ -107,6 +107,8 @@ impl Lv2WorkerSetup {
         }
     }
 
+    /// # Safety
+    /// `lv2_handle` must be a live LV2 plugin instance and `worker_iface` its valid `LV2_Worker_Interface`, both outliving the returned worker.
     pub unsafe fn activate(
         self,
         lv2_handle: *mut c_void,
@@ -177,6 +179,8 @@ impl Lv2Worker {
         self.worker_ns.swap(0, Ordering::Relaxed)
     }
 
+    /// # Safety
+    /// Call only from the plugin's audio thread while the plugin instance is alive.
     pub unsafe fn deliver_responses(&mut self) {
         unsafe {
             let iface = &*self.worker_iface;

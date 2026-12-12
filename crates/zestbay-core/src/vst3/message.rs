@@ -308,6 +308,8 @@ unsafe extern "system" fn msg_get_attributes(this: *mut IMessage) -> *mut IAttri
     unsafe { (*(this as *mut HostMessage)).attributes as *mut IAttributeList }
 }
 
+/// # Safety
+/// `cid` and `iid` must each be null or point to a valid `TUID`.
 pub unsafe fn create_instance(cid: *const TUID, iid: *const TUID) -> Option<*mut c_void> {
     if cid.is_null() || iid.is_null() {
         return None;

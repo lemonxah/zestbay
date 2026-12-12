@@ -1,15 +1,16 @@
 use super::*;
 
+use zestbay_ui_toolkit::{EmbedWindow, Lv2UiResize};
+
 pub(super) struct UiController {
     pub(super) instance_id: u64,
     pub(super) ui_closed: AtomicBool,
 }
 
 pub(super) struct PluginUiWindow {
-    pub(super) display: *mut c_void,
-    pub(super) host_window: c_ulong,
-    pub(super) child_window: c_ulong,
-    pub(super) wm_delete: c_ulong,
+    pub(super) embed: Option<Box<EmbedWindow>>,
+    pub(super) gtk_window: *mut c_void,
+    pub(super) gtk_destroyed: AtomicBool,
     pub(super) ui_handle: *mut c_void,
     pub(super) descriptor: *const LV2UI_Descriptor,
     pub(super) idle_iface: Option<*const LV2UiIdleInterface>,
@@ -17,7 +18,7 @@ pub(super) struct PluginUiWindow {
     pub(super) _lib: *mut c_void,
     pub(super) controller: UiController,
     pub(super) urid_map: LV2UridMap,
-    pub(super) resize: LV2UIResize,
+    pub(super) resize: Option<Lv2UiResize>,
     pub(super) sample_rate: f32,
     pub(super) options: [LV2Option; 2],
     pub(super) external: *mut ExternalUiWidget,
@@ -27,65 +28,86 @@ pub(super) struct PluginUiWindow {
     pub(super) feature_ptrs: Vec<*const LV2Feature>,
 }
 
-pub(super) fn find_child_window(display: *mut c_void, parent: c_ulong) -> c_ulong {
-    unsafe {
-        let mut root: c_ulong = 0;
-        let mut par: c_ulong = 0;
-        let mut children: *mut c_ulong = ptr::null_mut();
-        let mut nchildren: c_uint = 0;
+impl PluginUiWindow {
+    pub(super) fn new(instance_id: u64, sample_rate: f32, human_id: CString) -> Box<Self> {
+        let sr_urid = map_uri("http://lv2plug.in/ns/ext/parameters#sampleRate");
+        let float_urid = map_uri("http://lv2plug.in/ns/ext/atom#Float");
+        let mut win = Box::new(PluginUiWindow {
+            embed: None,
+            gtk_window: ptr::null_mut(),
+            gtk_destroyed: AtomicBool::new(false),
+            ui_handle: ptr::null_mut(),
+            descriptor: ptr::null(),
+            idle_iface: None,
+            closed: false,
+            _lib: ptr::null_mut(),
+            controller: UiController { instance_id, ui_closed: AtomicBool::new(false) },
+            urid_map: LV2UridMap { handle: ptr::null_mut(), map: urid_map_callback },
+            resize: None,
+            sample_rate,
+            options: [
+                LV2Option { context: 0, subject: 0, key: sr_urid, size: 4, type_: float_urid,
+                            value: ptr::null() },
+                LV2Option { context: 0, subject: 0, key: 0, size: 0, type_: 0, value: ptr::null() },
+            ],
+            external: ptr::null_mut(),
+            external_host: ExternalUiHost { ui_closed: None, plugin_human_id: ptr::null() },
+            human_id,
+            features: Vec::new(),
+            feature_ptrs: Vec::new(),
+        });
+        win.options[0].value = &win.sample_rate as *const f32 as *const c_void;
+        win.features = vec![
+            LV2Feature { uri: LV2_URID_MAP_URI.as_ptr(), data: &mut win.urid_map as *mut _ as *mut c_void },
+            LV2Feature { uri: LV2_OPTIONS_URI.as_ptr(), data: win.options.as_ptr() as *mut c_void },
+            LV2Feature { uri: LV2_UI_IDLE_INTERFACE.as_ptr(), data: ptr::null_mut() },
+        ];
+        win
+    }
 
-        if XQueryTree(display, parent, &mut root, &mut par, &mut children, &mut nchildren) != 0
-            && nchildren > 0 && !children.is_null()
-        {
-            let child = *children;
-            XFree(children as *mut c_void);
-            child
-        } else {
-            if !children.is_null() { XFree(children as *mut c_void); }
-            0
-        }
+    pub(super) fn add_feature(&mut self, uri: &'static CStr, data: *mut c_void) {
+        self.features.push(LV2Feature { uri: uri.as_ptr(), data });
+    }
+
+    pub(super) fn feature_list(&mut self) -> *const *const LV2Feature {
+        self.feature_ptrs = self
+            .features
+            .iter()
+            .map(|f| f as *const LV2Feature)
+            .chain(std::iter::once(ptr::null()))
+            .collect();
+        self.feature_ptrs.as_ptr()
+    }
+
+    pub(super) fn controller_ptr(&mut self) -> *mut c_void {
+        &mut self.controller as *mut UiController as *mut c_void
+    }
+}
+
+pub(super) unsafe fn idle_interface(
+    ui_descriptor: *const LV2UI_Descriptor,
+) -> Option<*const LV2UiIdleInterface> {
+    unsafe {
+        let ext_data = (*ui_descriptor).extension_data?;
+        let ext = ext_data(LV2_UI_IDLE_INTERFACE.as_ptr());
+        if ext.is_null() { None } else { Some(ext as *const LV2UiIdleInterface) }
     }
 }
 
 pub(super) fn idle_window(win: &mut PluginUiWindow) {
     unsafe {
-        while !win.display.is_null() && XPending(win.display) > 0 {
-            let mut event: XEvent = std::mem::zeroed();
-            XNextEvent(win.display, &mut event);
-
-            match event.type_() {
-                CONFIGURE_NOTIFY => {
-                    let cfg = &*(&event as *const XEvent as *const XConfigureEvent);
-                    if cfg.window != win.host_window && cfg.width > 0 && cfg.height > 0 {
-                        if win.child_window == 0 { win.child_window = cfg.window; }
-                        XResizeWindow(win.display, win.host_window, cfg.width as c_uint, cfg.height as c_uint);
-                    }
-                }
-                CLIENT_MESSAGE => {
-                    let cm = &*(&event as *const XEvent as *const XClientMessageEvent);
-                    if cm.data_l[0] == win.wm_delete {
-                        win.closed = true;
-                        XUnmapWindow(win.display, win.host_window);
-                    }
-                }
-                FOCUS_IN => {
-                    if win.child_window == 0 {
-                        win.child_window = find_child_window(win.display, win.host_window);
-                    }
-                    if win.child_window != 0 {
-                        let mut wa: XWindowAttributes = std::mem::zeroed();
-                        if XGetWindowAttributes(win.display, win.child_window, &mut wa) != 0
-                            && wa.map_state == IS_VIEWABLE
-                        {
-                            XSetInputFocus(win.display, win.child_window, 1, 0);
-                        }
-                    }
-                }
-                _ => {}
-            }
+        if let Some(embed) = &win.embed
+            && embed.pump()
+        {
+            win.closed = true;
         }
 
-        if let Some(iface) = win.idle_iface
+        if win.gtk_destroyed.load(Ordering::Acquire) {
+            win.closed = true;
+        }
+
+        if !win.closed
+            && let Some(iface) = win.idle_iface
             && let Some(idle_fn) = (*iface).idle
             && idle_fn(win.ui_handle) != 0
         {
@@ -115,6 +137,14 @@ pub(super) fn close_window(win: &mut PluginUiWindow) {
             hide(win.external);
         }
         win.external = ptr::null_mut();
+        if !win.gtk_window.is_null() {
+            if !win.gtk_destroyed.load(Ordering::Acquire)
+                && let Some(gtk) = zestbay_ui_toolkit::loaded_gtk3()
+            {
+                gtk.destroy(win.gtk_window);
+            }
+            win.gtk_window = ptr::null_mut();
+        }
         if !win.ui_handle.is_null()
             && !win.descriptor.is_null()
             && let Some(cleanup) = (*win.descriptor).cleanup
@@ -122,12 +152,7 @@ pub(super) fn close_window(win: &mut PluginUiWindow) {
             cleanup(win.ui_handle);
         }
         win.ui_handle = ptr::null_mut();
-        if !win.display.is_null() {
-            XDestroyWindow(win.display, win.host_window);
-            win.host_window = 0;
-            XCloseDisplay(win.display);
-            win.display = ptr::null_mut();
-        }
+        win.embed = None;
     }
 }
 

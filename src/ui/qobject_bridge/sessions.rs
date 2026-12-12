@@ -232,7 +232,7 @@ impl qobject::AppController {
         self.as_mut().release_held_keys();
         self.as_mut().save_session_now();
         self.as_mut().flush_hw_memory();
-        crate::lv2::ui::shutdown_gtk_thread();
+        crate::lv2::ui::shutdown_ui_thread();
         crate::exit_now(0);
     }
 }

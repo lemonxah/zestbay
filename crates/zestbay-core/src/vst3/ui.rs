@@ -40,6 +40,8 @@ where
     f(map)
 }
 
+/// # Safety
+/// `controller_ptr` must be null or a live `IEditController` that outlives the GUI, and this must be called from the main thread.
 pub unsafe fn open_vst3_gui(
     controller_ptr: *mut IEditController,
     instance_id: PluginInstanceId,

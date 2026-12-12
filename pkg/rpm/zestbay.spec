@@ -20,8 +20,6 @@ BuildRequires:  lilv-devel
 BuildRequires:  lv2-devel
 BuildRequires:  libX11-devel
 BuildRequires:  dbus-devel
-BuildRequires:  suil-devel
-BuildRequires:  gtk3-devel
 
 Requires:       pipewire
 Requires:       alsa-lib
@@ -30,8 +28,7 @@ Requires:       qt6-qtdeclarative
 Requires:       lilv
 Requires:       libX11
 Requires:       dbus
-Requires:       suil
-Requires:       gtk3
+Recommends:     gtk3
 
 %description
 ZestBay is a PipeWire patchbay application with LV2, CLAP, and VST3

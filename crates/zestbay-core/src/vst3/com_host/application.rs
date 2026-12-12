@@ -125,6 +125,8 @@ pub fn new_host_application(run_loop: *mut HostRunLoop) -> *mut HostApplication 
     Box::into_raw(app)
 }
 
+/// # Safety
+/// `app` must be null or a host application this side still holds a reference to; it must not be used after this call.
 pub unsafe fn release_host_application(app: *mut HostApplication) {
     if !app.is_null() {
         unsafe {

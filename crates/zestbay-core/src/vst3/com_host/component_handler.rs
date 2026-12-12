@@ -123,6 +123,8 @@ pub fn new_host_component_handler(
     Box::into_raw(ch)
 }
 
+/// # Safety
+/// `ch` must be null or a component handler this side still holds a reference to; it must not be used after this call.
 pub unsafe fn release_host_component_handler(ch: *mut HostComponentHandler) {
     if !ch.is_null() {
         unsafe {

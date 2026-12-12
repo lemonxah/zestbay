@@ -124,6 +124,8 @@ fn meter_name(channels: usize) -> String {
     format!("Meter ({channels} ch)")
 }
 
+/// # Safety
+/// Safe to call with any index; the returned pointer, when not null, is valid for the life of the process and must not be written through.
 pub unsafe extern "C" fn descriptor(index: c_ulong) -> *const Descriptor {
     builtins()
         .0
