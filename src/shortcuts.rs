@@ -276,6 +276,10 @@ impl Worker {
         }
 
         self.bind(&connection, portal, &sender, &session, &serial)?;
+        if self.wanted.is_empty() {
+            self.shared.close();
+            return Ok(());
+        }
 
         for message in signals {
             if self.shared.stopped() {

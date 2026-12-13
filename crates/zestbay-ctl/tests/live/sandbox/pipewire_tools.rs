@@ -15,6 +15,18 @@ impl Sandbox {
             .collect()
     }
 
+    pub(crate) fn node_property(&self, name: &str, key: &str) -> Option<String> {
+        self.pipewire_nodes()
+            .iter()
+            .filter(|o| o["type"].as_str().is_some_and(|t| t.ends_with(":Node")))
+            .find(|o| o["info"]["props"]["node.name"] == name)
+            .and_then(|o| match &o["info"]["props"][key] {
+                Value::String(text) => Some(text.clone()),
+                Value::Null => None,
+                other => Some(other.to_string()),
+            })
+    }
+
     pub(crate) fn node_state(&self, name: &str) -> String {
         self.pipewire_nodes()
             .iter()

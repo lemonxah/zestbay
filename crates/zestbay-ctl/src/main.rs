@@ -29,6 +29,38 @@ fn wait_until_restarted(path: &std::path::Path) -> bool {
     false
 }
 
+fn follow(path: &std::path::Path, request: &zestbay_ctl::Request, json: bool) -> ! {
+    let mut last: Option<serde_json::Value> = None;
+    loop {
+        match zestbay_ctl::call(path, request, Duration::from_secs(5)) {
+            Ok(reply) if reply.ok => {
+                let value = reply.data["param"]["value"].clone();
+                if last.as_ref() != Some(&value) {
+                    if json {
+                        println!("{}", serde_json::to_string(&reply.data).unwrap_or_default());
+                    } else {
+                        print_human(request, &reply.data);
+                    }
+                    last = Some(value);
+                }
+            }
+            Ok(reply) => {
+                eprintln!("zbctl: {}", reply.error.unwrap_or_else(|| "ZestBay refused the command".into()));
+                std::process::exit(1);
+            }
+            Err(e @ CallError::NotRunning(_)) => {
+                eprintln!("zbctl: {e}");
+                std::process::exit(3);
+            }
+            Err(e) => {
+                eprintln!("zbctl: {e}");
+                std::process::exit(1);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
@@ -41,6 +73,7 @@ fn main() {
     let path = zestbay_ctl::resolve_socket(cli.socket.as_deref(), cli.config_dir.as_deref());
     let json = cli.json;
     let wait_for_restart = matches!(cli.command, Command::Restart { no_wait: false });
+    let following = matches!(cli.command, Command::Param { follow: true, .. });
     let request = match request_for(cli.command) {
         Ok(r) => r,
         Err(e) => {
@@ -48,6 +81,9 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if following {
+        follow(&path, &request, json);
+    }
     match zestbay_ctl::call(&path, &request, Duration::from_secs(25)) {
         Ok(reply) if reply.ok => {
             if json {

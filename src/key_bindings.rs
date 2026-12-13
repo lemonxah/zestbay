@@ -158,13 +158,17 @@ pub struct NewBinding<'a> {
 pub fn bind(list: &mut Vec<KeyBinding>, new: NewBinding) {
     let value = new.action.takes_value().then_some(new.param.value);
     let label = format!("{}: {}", new.plugin, new.param.name);
-    let same = list.iter_mut().find(|b| {
+    let same = list.iter().position(|b| {
         b.stable_id == new.stable_id
             && (b.action == new.action || b.action.is_switch() && new.action.is_switch())
             && b.targets(new.param)
             && (b.action != KeyAction::Set || b.value == value)
     });
-    if let Some(binding) = same {
+    if let Some(at) = same {
+        if list[at].trigger != new.trigger {
+            list[at].id = free_id(list, new.plugin, &new.param.name, new.action);
+        }
+        let binding = &mut list[at];
         binding.action = new.action;
         binding.trigger = new.trigger.to_string();
         binding.value = value;
@@ -296,13 +300,26 @@ mod tests {
         let p = param(0.0, 0.0, 1.0, true);
         add(&mut list, "a", &p, KeyAction::Momentary, "F9");
         let before = list[0].description();
-        add(&mut list, "a", &p, KeyAction::Toggle, "F10");
+        assert_eq!(list[0].id, "push-to-talk-talk");
+        add(&mut list, "a", &p, KeyAction::Toggle, "F9");
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "push-to-talk-talk");
-        assert_eq!((list[0].action, list[0].trigger.as_str()), (KeyAction::Toggle, "F10"));
+        assert_eq!((list[0].action, list[0].trigger.as_str()), (KeyAction::Toggle, "F9"));
         assert_eq!(list[0].description(), before);
         add(&mut list, "b", &p, KeyAction::Momentary, "F11");
         assert_eq!(list[1].id, "push-to-talk-talk-2");
+    }
+
+    #[test]
+    fn a_new_key_gets_a_new_shortcut_id() {
+        let mut list = Vec::new();
+        let p = param(0.0, 0.0, 1.0, true);
+        add(&mut list, "a", &p, KeyAction::Momentary, "F9");
+        add(&mut list, "a", &p, KeyAction::Momentary, "F10");
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].id.as_str(), list[0].trigger.as_str()), ("push-to-talk-talk-2", "F10"));
+        add(&mut list, "a", &p, KeyAction::Momentary, "F11");
+        assert_eq!((list[0].id.as_str(), list[0].trigger.as_str()), ("push-to-talk-talk", "F11"));
     }
 
     #[test]

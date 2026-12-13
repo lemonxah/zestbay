@@ -112,6 +112,7 @@ impl qobject::AppController {
                 display_name: sp.display_name.clone(),
                 pw_node_id: None,
                 parameters: restored_params,
+                outputs: Vec::new(),
                 active: true,
                 bypassed: sp.bypassed,
                 enabled: sp.enabled,

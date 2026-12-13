@@ -110,12 +110,8 @@ impl PortNodes {
             return None;
         };
 
-        let PortRoles {
-            is_input,
-            is_control,
-            ..
-        } = roles;
-        let is_toggle = is_control && is_input && port.has_property(&self.toggled_prop);
+        let PortRoles { is_control, .. } = roles;
+        let is_toggle = is_control && port.has_property(&self.toggled_prop);
         let is_stepped = is_control
             && (port.has_property(&self.integer_prop) || port.has_property(&self.enumeration_prop));
         let step_count = if is_stepped && port_range.max > port_range.min {

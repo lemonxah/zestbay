@@ -49,9 +49,9 @@ fn control_output(port_info: &Lv2PortInfo) -> ControlPort {
         min: port_info.min_value,
         max: port_info.max_value,
         default: port_info.default_value,
-        is_toggle: false,
-        step_count: 0,
-        is_logarithmic: false,
+        is_toggle: port_info.is_toggle,
+        step_count: port_info.step_count,
+        is_logarithmic: port_info.is_logarithmic,
     }
 }
 

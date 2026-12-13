@@ -65,7 +65,10 @@ a call. **Talk** is the switch: sound passes only while it is on. With
 - **Fade** is the length of the fade in and out, so it does not click. **Tail**
   keeps sound passing a little longer after you let go, so the last word is
   not cut off.
-- **Live** lights up while sound is passing.
+- **Live** lights up while sound is passing. ZestBay also publishes it as
+  `zestbay.output.live` (`1` or `0`) on the plugin's PipeWire node and through
+  `zbctl param <plugin> live --follow`, so a status bar or an on-air light can
+  show when the microphone is actually on.
 - If Talk is already on when the plugin starts, it stays silent until Talk has
   been off once.
 - Bypass lets sound straight through, as with any plugin. To silence the

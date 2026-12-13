@@ -75,7 +75,7 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::PluginUi { .. } => plugins::ui_opened(data),
         Request::PluginLearn { plugin: None, .. } => println!("No longer waiting for a MIDI controller"),
         Request::PluginLearn { .. } => plugins::learning(data),
-        Request::Params { .. } => plugins::print_params(&data["params"]),
+        Request::Params { .. } => plugins::print_params(data),
         Request::Param { .. } => plugins::param(data),
         Request::Presets { .. } => plugins::presets(data),
         Request::PresetLoad { .. } => plugins::preset_loaded(data),
@@ -110,7 +110,7 @@ pub(crate) fn empty_note(request: &Request, data: &Value) -> Option<&'static str
         Request::Vdevs if empty(data) => Some("No virtual devices"),
         Request::Tray { node: None, .. } if empty(&data["nodes"]) => Some("No volume icons in the tray"),
         Request::Presets { .. } if empty(&data["presets"]) => Some("No presets"),
-        Request::Params { .. } if empty(&data["params"]) => Some("No parameters"),
+        Request::Params { .. } if empty(&data["params"]) && empty(&data["outputs"]) => Some("No parameters"),
         Request::Sessions if empty(&data["sessions"]) && !data["current"].is_null() => Some("No sessions"),
         _ => None,
     }

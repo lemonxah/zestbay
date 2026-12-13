@@ -49,6 +49,7 @@ impl Host {
             return;
         }
         self.last_param_report.set(now);
+        self.report_output_changes();
 
         let mut current: Vec<(u64, Vec<(usize, f32)>)> = Vec::new();
         for (id, inst) in self.lv2_instances.borrow().iter() {

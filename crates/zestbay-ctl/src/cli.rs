@@ -160,13 +160,15 @@ pub(crate) enum Command {
     },
     #[command(
         about = "List a plugin's parameters, or show or set one",
-        long_about = "List a plugin's parameters, or show or set one.\n\nVALUE: a number; =number (always absolute); +n or -n to change it (-n sets a negative value on a parameter that can go negative); n% of the range; +n% or -n%; min, max, default, on, off or toggle."
+        long_about = "List a plugin's parameters and outputs, or show or set one. Outputs can only be read.\n\nVALUE: a number; =number (always absolute); +n or -n to change it (-n sets a negative value on a parameter that can go negative); n% of the range; +n% or -n%; min, max, default, on, off or toggle."
     )]
     Param {
         plugin: String,
         param: Option<String>,
         #[arg(allow_hyphen_values = true)]
         value: Option<String>,
+        #[arg(long, requires = "param", conflicts_with = "value", help = "Keep running and print the value again each time it changes")]
+        follow: bool,
     },
     #[command(about = "List a plugin's presets, load one, or save the current settings with --save")]
     Preset {

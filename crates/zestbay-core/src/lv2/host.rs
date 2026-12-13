@@ -89,7 +89,6 @@ pub struct Lv2PluginInstance {
     pub audio_input_indices: Vec<usize>,
     pub audio_output_indices: Vec<usize>,
     pub control_inputs: Vec<ControlPort>,
-    #[allow(dead_code)]
     pub control_outputs: Vec<ControlPort>,
     pub midi_output_names: Vec<String>,
     midi_out_slots: Vec<usize>,

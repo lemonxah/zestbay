@@ -265,6 +265,7 @@ pub struct PluginInstanceInfo {
     pub display_name: String,
     pub pw_node_id: Option<u32>,
     pub parameters: Vec<ParameterValue>,
+    pub outputs: Vec<ParameterValue>,
     pub active: bool,
     pub bypassed: bool,
     pub enabled: bool,

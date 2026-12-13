@@ -41,17 +41,23 @@ pub(super) fn pick<T: Clone>(
     Err(format!("no {what} matches \"{query}\""))
 }
 
-pub(super) fn find_param(info: &crate::plugin::PluginInstanceInfo, param: &str) -> Result<crate::plugin::ParameterValue, String> {
+fn find_in(list: &[crate::plugin::ParameterValue], param: &str) -> Option<crate::plugin::ParameterValue> {
     let want = crate::osc::slug(param);
-    info.parameters
-        .iter()
+    list.iter()
         .find(|p| p.symbol == param)
-        .or_else(|| info.parameters.iter().find(|p| p.symbol.eq_ignore_ascii_case(param)))
-        .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && p.name.eq_ignore_ascii_case(param)))
-        .or_else(|| info.parameters.iter().find(|p| !p.name.is_empty() && crate::osc::slug(&p.name) == want))
-        .or_else(|| param.parse::<usize>().ok().and_then(|i| info.parameters.iter().find(|p| p.port_index == i)))
+        .or_else(|| list.iter().find(|p| p.symbol.eq_ignore_ascii_case(param)))
+        .or_else(|| list.iter().find(|p| !p.name.is_empty() && p.name.eq_ignore_ascii_case(param)))
+        .or_else(|| list.iter().find(|p| !p.name.is_empty() && crate::osc::slug(&p.name) == want))
+        .or_else(|| param.parse::<usize>().ok().and_then(|i| list.iter().find(|p| p.port_index == i)))
         .cloned()
-        .ok_or_else(|| format!("{} has no parameter \"{param}\"", info.display_name))
+}
+
+pub(super) fn find_param(info: &crate::plugin::PluginInstanceInfo, param: &str) -> Result<crate::plugin::ParameterValue, String> {
+    find_in(&info.parameters, param).ok_or_else(|| format!("{} has no parameter \"{param}\"", info.display_name))
+}
+
+pub(super) fn find_output(info: &crate::plugin::PluginInstanceInfo, param: &str) -> Option<crate::plugin::ParameterValue> {
+    find_in(&info.outputs, param)
 }
 
 fn plays_role(n: &Node, d: PortDirection) -> bool {

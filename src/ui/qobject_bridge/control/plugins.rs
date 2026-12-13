@@ -92,6 +92,7 @@ impl qobject::AppController {
         if let Some(node_id) = info.pw_node_id {
             v["presets"] = Self::json_call(self.as_mut().get_plugin_presets_json(node_id));
         }
+        v["outputs"] = json!(info.outputs.iter().map(output_json).collect::<Vec<_>>());
         Ok((v, false))
     }
 
@@ -182,13 +183,31 @@ impl qobject::AppController {
     pub(super) fn control_params(&self, plugin: String) -> Reply {
         let id = self.resolve_plugin(&plugin)?;
         let info = self.plugin_info(id)?;
-        Ok((json!({ "plugin": info.display_name, "params": info.parameters.iter().map(param_json).collect::<Vec<_>>() }), false))
+        Ok((
+            json!({
+                "plugin": info.display_name,
+                "params": info.parameters.iter().map(param_json).collect::<Vec<_>>(),
+                "outputs": info.outputs.iter().map(output_json).collect::<Vec<_>>(),
+            }),
+            false,
+        ))
     }
 
     pub(super) fn control_param(mut self: Pin<&mut Self>, plugin: String, param: String, value: Option<String>) -> Reply {
         let id = self.resolve_plugin(&plugin)?;
         let info = self.plugin_info(id)?;
-        let p = find_param(&info, &param)?;
+        let p = match find_param(&info, &param) {
+            Ok(p) => p,
+            Err(e) => {
+                let Some(out) = find_output(&info, &param) else {
+                    return Err(e);
+                };
+                if value.is_some() {
+                    return Err(format!("{} is an output of {}: it can be read but not set", out.name, info.display_name));
+                }
+                return Ok((json!({ "plugin": info.display_name, "param": output_json(&out) }), false));
+            }
+        };
         match value {
             None => Ok((json!({ "plugin": info.display_name, "param": param_json(&p) }), false)),
             Some(text) => {

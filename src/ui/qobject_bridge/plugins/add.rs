@@ -159,6 +159,7 @@ impl qobject::AppController {
                 display_name: added.display_name.clone(),
                 pw_node_id: None,
                 parameters: initial_params,
+                outputs: Vec::new(),
                 active: true,
                 bypassed: false,
                 enabled: true,

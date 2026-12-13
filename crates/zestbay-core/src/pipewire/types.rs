@@ -377,6 +377,10 @@ pub enum PluginEvent {
         instance_id: u64,
         params: Vec<crate::plugin::types::ParameterValue>,
     },
+    OutputChanged {
+        instance_id: u64,
+        output: crate::plugin::types::ParameterValue,
+    },
     PluginUiOpened {
         instance_id: u64,
     },

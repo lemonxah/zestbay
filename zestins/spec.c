@@ -58,7 +58,7 @@ static const ZPort gate_ports[GATE_N] = {
     [GATE_HOLD] = CTRL("hold", "Hold", 0, 500, 50, 0, "ms"),
     [GATE_RELEASE] = CTRL("release", "Release", 5, 2000, 150, ZF_LOG, "ms"),
     [GATE_RANGE] = CTRL("range", "Range", -90, 0, -90, 0, "dB"),
-    [GATE_OPEN] = OUT("open", "Open", 0, 1, ZF_LED, NULL),
+    [GATE_OPEN] = OUT("open", "Open", 0, 1, ZF_LED | ZF_TOGGLE, NULL),
 };
 
 static const ZPort compressor_ports[COMP_N] = {
@@ -148,7 +148,7 @@ static const ZPort push_to_talk_ports[PTT_N] = {
     [PTT_MUTE] = TOGGLE("push_to_mute", "Push to Mute", 0, 0),
     [PTT_FADE] = CTRL("fade", "Fade", 1, 200, 10, ZF_LOG | ZF_ROW, "ms"),
     [PTT_TAIL] = CTRL("tail", "Tail", 0, 2000, 150, 0, "ms"),
-    [PTT_LIVE] = OUT("live", "Live", 0, 1, ZF_LED, NULL),
+    [PTT_LIVE] = OUT("live", "Live", 0, 1, ZF_LED | ZF_TOGGLE, NULL),
 };
 
 #define PLUGIN(id, nm, cls, cmt, ports) \

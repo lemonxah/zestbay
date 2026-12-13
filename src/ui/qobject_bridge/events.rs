@@ -129,6 +129,11 @@ impl qobject::AppController {
                 instance_id,
                 params,
             } => self.handle_parameters_described(instance_id, params, tick),
+            PluginEvent::OutputChanged { instance_id, output } => {
+                if let Some(ref mut mgr) = self.rust_mut().plugin_manager {
+                    mgr.update_output(instance_id, output);
+                }
+            }
             PluginEvent::PluginSkipped { instance_id } => {
                 self.handle_plugin_skipped(instance_id, tick)
             }

@@ -66,7 +66,7 @@ pub(super) fn show(data: &Value) {
             println!("  preset:  {selected}");
         }
     }
-    print_params(&data["params"]);
+    print_params(data);
 }
 
 pub(super) fn added(data: &Value) {
@@ -102,7 +102,16 @@ pub(super) fn learning(data: &Value) {
     );
 }
 
-pub(super) fn print_params(params: &Value) {
+pub(super) fn print_params(data: &Value) {
+    print_rows(&data["params"]);
+    let outputs = &data["outputs"];
+    if outputs.as_array().is_some_and(|o| !o.is_empty()) {
+        println!("  outputs (read only):");
+        print_rows(outputs);
+    }
+}
+
+fn print_rows(params: &Value) {
     for p in params.as_array().into_iter().flatten() {
         println!(
             "  {:>4}  {:<24} {:>10}  {} .. {}  {}",
@@ -118,6 +127,16 @@ pub(super) fn print_params(params: &Value) {
 
 pub(super) fn param(data: &Value) {
     let p = &data["param"];
+    if b(p, "output") {
+        println!(
+            "{} = {}  (output, {} .. {})",
+            s(p, "symbol"),
+            num(f(p, "value").unwrap_or(0.0)),
+            num(f(p, "min").unwrap_or(0.0)),
+            num(f(p, "max").unwrap_or(0.0))
+        );
+        return;
+    }
     println!(
         "{} = {}  ({} .. {}, default {})",
         s(p, "symbol"),

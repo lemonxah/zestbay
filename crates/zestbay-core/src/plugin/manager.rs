@@ -128,6 +128,16 @@ impl PluginManager {
         }
     }
 
+    pub fn update_output(&mut self, instance_id: PluginInstanceId, output: ParameterValue) {
+        let Some(info) = self.active_instances.get_mut(&instance_id) else {
+            return;
+        };
+        match info.outputs.iter_mut().find(|o| o.port_index == output.port_index) {
+            Some(known) => *known = output,
+            None => info.outputs.push(output),
+        }
+    }
+
     pub fn describe_parameters(
         &mut self,
         instance_id: PluginInstanceId,
@@ -208,6 +218,7 @@ mod tests {
             display_name: "Test".to_string(),
             pw_node_id: None,
             parameters,
+            outputs: Vec::new(),
             active: true,
             bypassed: false,
             enabled: true,

@@ -4,6 +4,7 @@ mod audio_path;
 mod crash_policy;
 mod latency;
 mod midi;
+mod outputs;
 mod overload;
 mod parameters;
 mod pipewire_outage;

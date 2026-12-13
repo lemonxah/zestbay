@@ -45,7 +45,7 @@ impl qobject::AppController {
         }
         self.as_mut().release_held_keys();
         let previous = self.as_mut().rust_mut().shortcuts.take();
-        if wanted.is_empty() {
+        if wanted.is_empty() && previous.is_none() {
             return;
         }
         let thread = self.qt_thread();

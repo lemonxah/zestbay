@@ -215,6 +215,7 @@ fn synth_instance(
             default: 0.5,
             is_toggle: false,
         }],
+        outputs: Vec::new(),
         active: true,
         bypassed: old.bypassed,
         enabled: old.enabled,

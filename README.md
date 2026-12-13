@@ -496,6 +496,7 @@ zbctl plugin add "Zestins EQ"                  # by name or URI
 zbctl plugin bypass zestins_eq                 # enable, disable, toggle, bypass, unbypass, start, ui, show, remove
 zbctl param zestins_eq                         # list parameters
 zbctl param zestins_eq low_gain -6             # set: number, +n/-n, n%, min, max, default, on, off, toggle
+zbctl param zestins_push_to_talk live --follow # read a plugin output, printed again each time it changes
 zbctl plugin learn zestins_eq low_gain         # the next MIDI control you move drives that parameter; --cancel to stop waiting
 zbctl preset zestins_eq                        # list presets; give a name to load it, add --save to save
 
@@ -510,6 +511,7 @@ zbctl quit
 ```
 
 - **Names:** a node can be given by id, name, its ZestBay key (`Sink:Speakers`) or a unique part of its name. When a virtual device's sink and its loopback share a name, `connect` picks the right side and other commands pick the device. A port is `Node:port`, using the port name, its channel (`FL`) or its id. A plugin is its name, its OSC key or its node id.
+- **Plugin outputs:** on/off, whole-number and choice outputs of LV2 and LADSPA plugins, such as **Live** on Push to Talk or **Open** on the Gate, are listed by `zbctl param` and can be read but not set. Meters are left out. Each one is also a property on the plugin's PipeWire node, `zestbay.output.<symbol>`, updated when it changes, so any PipeWire tool can follow it without ZestBay's socket (`pw-mon`, or `pw-dump -m` for JSON). For a status bar or an on-air light: `zbctl --json param zestins_push_to_talk live --follow | jq --unbuffered '.param.value'` prints the new value on each change.
 - **Scripts:** `--json` prints the reply as JSON. Exit status is 0 on success, 1 when ZestBay refuses, 2 for a usage error and 3 when ZestBay isn't running.
 - **Several setups:** a ZestBay started with `--config-dir` gets its own socket; point `zbctl` at it with the same `--config-dir` (or `ZESTBAY_CONFIG_DIR`), or with `--socket`.
 - **One ZestBay at a time:** starting `zestbay` again while it runs shows the running window instead (unless `--hidden`), and `zestbay --session live` switches the running one to that session.

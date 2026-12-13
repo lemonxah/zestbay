@@ -52,6 +52,12 @@ pub(super) fn param_json(p: &crate::plugin::ParameterValue) -> Value {
     })
 }
 
+pub(super) fn output_json(p: &crate::plugin::ParameterValue) -> Value {
+    let mut v = param_json(p);
+    v["output"] = json!(true);
+    v
+}
+
 impl qobject::AppController {
     pub(super) fn plugin_json(&self, id: u64, info: &crate::plugin::PluginInstanceInfo) -> Value {
         let preset = self

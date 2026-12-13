@@ -1,6 +1,7 @@
 use super::*;
 
 mod instantiate;
+mod outputs;
 mod params;
 mod settings;
 mod ui;
@@ -225,6 +226,7 @@ impl Host {
         };
         self.meta.borrow_mut().remove(&instance_id);
         self.reported_params.borrow_mut().remove(&instance_id);
+        self.reported_outputs.borrow_mut().remove(&instance_id);
         self.last_lv2_state.borrow_mut().remove(&instance_id);
         found
     }

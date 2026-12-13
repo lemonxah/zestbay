@@ -140,6 +140,26 @@ impl<P: FilterProcessor> FilterNode<P> {
         }
     }
 
+    pub fn update_node_properties(&self, props: &[(String, String)]) {
+        if self.filter.is_null() || props.is_empty() {
+            return;
+        }
+        unsafe {
+            let p = pipewire::sys::pw_properties_new(std::ptr::null::<std::os::raw::c_char>());
+            if p.is_null() {
+                return;
+            }
+            for (key, value) in props {
+                let (Ok(key), Ok(value)) = (CString::new(key.as_str()), CString::new(value.as_str())) else {
+                    continue;
+                };
+                pipewire::sys::pw_properties_set(p, key.as_ptr(), value.as_ptr());
+            }
+            pipewire::sys::pw_filter_update_properties(self.filter, std::ptr::null_mut(), &(*p).dict);
+            pipewire::sys::pw_properties_free(p);
+        }
+    }
+
     pub fn set_hold(&self, hold: bool) {
         self.main.set_hold(hold);
     }

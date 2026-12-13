@@ -28,7 +28,7 @@ pub(crate) fn request_for(command: Command) -> Result<Request, String> {
         Command::Default { node, clear } => Request::Default { node, clear },
         Command::Plugins { action } => plugins_request(action.unwrap_or(PluginsCommand::List)),
         Command::Plugin { action } => plugin_request(action),
-        Command::Param { plugin, param, value } => match param {
+        Command::Param { plugin, param, value, .. } => match param {
             None => Request::Params { plugin },
             Some(param) => Request::Param { plugin, param, value },
         },
