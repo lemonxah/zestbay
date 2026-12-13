@@ -16,11 +16,11 @@ name = "zestbay-plugin-host"
 path = "src/bin/zestbay-plugin-host.rs"
 
 [dependencies]
-pipewire = "0.9"
-libspa = "0.9"
+pipewire = "0.10"
+libspa = "0.10"
 lilv = "0.2"
 lv2_raw = "0.3"
-clap-sys = "0.5"
+clap-sys = "0.6"
 vst3 = "0.3"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
@@ -29,10 +29,10 @@ libc = "0.2"
 zestbay-ui-toolkit = { path = "../ui-toolkit" }
 log = "0.4"
 env_logger = "0.11"
-dirs = "6"
+dirs = "7"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
-rtrb = "0.3"
+base64 = "0.23"
+rtrb = "0.4"
 alsa = "0.12"
 
 [lints]

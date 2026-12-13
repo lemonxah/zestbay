@@ -10,17 +10,17 @@ license = "MIT"
 [dependencies]
 zestbay-core = { path = "crates/zestbay-core" }
 zestbay-ctl = { path = "crates/zestbay-ctl" }
-cxx = "1.0"
-cxx-qt = "0.8"
-cxx-qt-lib = { version = "0.8", features = ["qt_full"] }
+cxx = "1.0.206"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
 
-pipewire = "0.9"
-libspa = "0.9"
+pipewire = "0.10"
+libspa = "0.10"
 
 lilv = "0.2"
 lv2_raw = "0.3"
 
-clap-sys = "0.5"
+clap-sys = "0.6"
 
 vst3 = "0.3"
 
@@ -36,12 +36,12 @@ libc = "0.2"
 
 log = "0.4"
 env_logger = "0.11"
-dirs = "6"
+dirs = "7"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
-rtrb = "0.3"
+base64 = "0.23"
+rtrb = "0.4"
 
-rosc = "0.10"
+rosc = "0.11"
 alsa = "0.12"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
@@ -69,4 +69,4 @@ unimplemented = "deny"
 workspace = true
 
 [build-dependencies]
-cxx-qt-build = { version = "0.8", features = ["link_qt_object_files"] }
+cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }
