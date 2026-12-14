@@ -119,6 +119,7 @@ impl qobject::AppController {
     }
 
     pub(super) fn begin_session_restore(mut self: Pin<&mut Self>) {
+        self.as_mut().load_tempo();
         self.as_mut().load_volumes();
         self.as_mut().load_key_bindings();
         self.as_mut().startup_queue_saved_links();

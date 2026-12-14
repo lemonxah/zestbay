@@ -53,6 +53,7 @@ impl Host {
             PwCommand::RequestPluginStates => self.send_plugin_states(),
             PwCommand::SetOwnedNode { key, spec } => self.set_owned_node(key, spec),
             PwCommand::SetMediaNames { enabled } => self.set_media_names(enabled),
+            PwCommand::SetTempo(tempo) => self.set_tempo(tempo),
             PwCommand::SetNodeVolume { node_id, volume } => {
                 self.set_node_level(node_id, Some(volume), None)
             }

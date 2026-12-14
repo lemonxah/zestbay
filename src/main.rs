@@ -20,7 +20,7 @@ mod tray_icon;
 mod ui;
 mod volume;
 
-use zestbay_core::{exit_now, ladspa, lv2, midi, pipewire, plugin, session, vst3};
+use zestbay_core::{exit_now, ladspa, lv2, midi, pipewire, plugin, session, tempo, vst3};
 
 use std::sync::atomic::AtomicBool;
 

@@ -20,6 +20,12 @@ pub(crate) fn request_for(command: Command) -> Result<Request, String> {
             hw,
         },
         Command::Master { value, mute, set, clear } => master_request(value, mute, set, clear),
+        Command::Tempo { bpm, signature, follow, tap } => Request::Tempo {
+            bpm,
+            signature,
+            follow: follow.map(Switch::from),
+            tap,
+        },
         Command::Tray { node, state, style, color, letter } => Request::Tray {
             node,
             state: state.map(Switch::from),

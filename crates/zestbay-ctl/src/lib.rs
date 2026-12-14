@@ -121,6 +121,12 @@ pub enum Request {
     MasterMute {
         state: Switch,
     },
+    Tempo {
+        bpm: Option<String>,
+        signature: Option<String>,
+        follow: Option<Switch>,
+        tap: bool,
+    },
     MasterTarget {
         node: Option<String>,
         clear: bool,
@@ -255,6 +261,12 @@ impl Request {
                 | Request::Vdevs
                 | Request::Volume { value: None, .. }
                 | Request::Master { value: None }
+                | Request::Tempo {
+                    bpm: None,
+                    signature: None,
+                    follow: None,
+                    tap: false
+                }
                 | Request::MasterTarget {
                     node: None,
                     clear: false
@@ -303,6 +315,30 @@ impl Response {
             error: Some(message.into()),
         }
     }
+}
+
+pub fn parse_bpm(text: &str, current: f64) -> Result<f64, String> {
+    let text = text.trim().trim_end_matches(|c: char| c.is_ascii_alphabetic()).trim();
+    let bad = || format!("\"{text}\" is not a tempo; give a BPM such as 128, or a change such as +2 or -0.5");
+    let (relative, digits) = match text.as_bytes().first() {
+        Some(b'+') | Some(b'-') => (true, text),
+        Some(b'=') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let value: f64 = digits.trim().parse().map_err(|_| bad())?;
+    let bpm = if relative { current + value } else { value };
+    if bpm.is_finite() && bpm > 0.0 { Ok(bpm) } else { Err(bad()) }
+}
+
+pub fn parse_signature(text: &str) -> Result<(u32, u32), String> {
+    let bad = || format!("\"{text}\" is not a time signature; give one such as 4/4, 3/4 or 7/8");
+    let (num, den) = text.trim().split_once('/').ok_or_else(bad)?;
+    let num: u32 = num.trim().parse().map_err(|_| bad())?;
+    let den: u32 = den.trim().parse().map_err(|_| bad())?;
+    if !(1..=32).contains(&num) || ![1, 2, 4, 8, 16, 32].contains(&den) {
+        return Err(bad());
+    }
+    Ok((num, den))
 }
 
 pub fn default_config_dir() -> PathBuf {
@@ -465,6 +501,9 @@ mod tests {
         );
         assert!(!Request::Quit.is_read_only());
         assert!(Request::Master { value: None }.is_read_only());
+        assert!(Request::Tempo { bpm: None, signature: None, follow: None, tap: false }.is_read_only());
+        assert!(!Request::Tempo { bpm: Some("120".into()), signature: None, follow: None, tap: false }.is_read_only());
+        assert!(!Request::Tempo { bpm: None, signature: None, follow: None, tap: true }.is_read_only());
         assert!(!Request::Master { value: Some("+5%".into()) }.is_read_only());
         assert!(!Request::MasterMute { state: Switch::Toggle }.is_read_only());
         assert!(Request::MasterTarget { node: None, clear: false }.is_read_only());
@@ -497,5 +536,21 @@ mod tests {
         assert!(!Request::Tray { node: Some("x".into()), state: Some(Switch::On), look: TrayLook::default() }.is_read_only());
         let look = TrayLook { style: Some("mic".into()), ..TrayLook::default() };
         assert!(!Request::Tray { node: Some("x".into()), state: None, look }.is_read_only());
+    }
+
+    #[test]
+    fn tempo_values_parse() {
+        assert_eq!(parse_bpm("128", 120.0), Ok(128.0));
+        assert_eq!(parse_bpm("97.5 bpm", 120.0), Ok(97.5));
+        assert_eq!(parse_bpm("+2", 120.0), Ok(122.0));
+        assert_eq!(parse_bpm("-0.5", 120.0), Ok(119.5));
+        assert_eq!(parse_bpm("=90", 120.0), Ok(90.0));
+        assert!(parse_bpm("fast", 120.0).is_err());
+        assert!(parse_bpm("-200", 120.0).is_err());
+        assert_eq!(parse_signature("7/8"), Ok((7, 8)));
+        assert_eq!(parse_signature(" 3 / 4 "), Ok((3, 4)));
+        assert!(parse_signature("4").is_err());
+        assert!(parse_signature("4/3").is_err());
+        assert!(parse_signature("0/4").is_err());
     }
 }

@@ -38,6 +38,7 @@ impl LoadedEffect {
             refresh: AtomicBool::new(false),
             resize: AtomicU64::new(0),
             position: AtomicU64::new(0),
+            time: SharedTime::new(),
         });
         let raw = CONSTRUCTING.with(|slot| {
             let previous = slot.replace(&*host);

@@ -167,6 +167,7 @@ impl qobject::AppController {
                 existing_label,
             } => self.handle_midi_mapping_conflict(source, existing_label),
             PluginEvent::PluginStatesDone => self.handle_plugin_states_done(),
+            PluginEvent::GraphTempo { meter } => self.show_graph_tempo(meter),
             PluginEvent::PluginStateSaved {
                 instance_id,
                 lv2_state,

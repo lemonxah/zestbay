@@ -21,6 +21,7 @@ const SESSION_ENTRIES: &[&str] = &[
     "pinned.json",
     "node-style.json",
     "viewport.json",
+    "tempo.json",
     "plugin-state",
     ".zestbay-restoring",
 ];

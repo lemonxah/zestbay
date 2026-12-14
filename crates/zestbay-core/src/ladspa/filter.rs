@@ -16,6 +16,7 @@ impl FilterProcessor for LadspaPluginInstance {
         samples: usize,
         midi: &[RawMidiEvent],
         _midi_out: &mut MidiSink,
+        _time: &crate::tempo::BlockTime,
     ) -> u64 {
         unsafe {
             let instance = &*instance;

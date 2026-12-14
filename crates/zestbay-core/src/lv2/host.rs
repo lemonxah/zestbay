@@ -68,6 +68,7 @@ struct Lv2Rt {
     dummy_audio_out: Box<[f32]>,
     atom_in_bufs: Vec<AtomBuf>,
     atom_out_bufs: Vec<AtomBuf>,
+    position_buf: [u8; position::POSITION_EVENT_LEN],
 }
 
 pub struct Lv2PluginInstance {
@@ -97,7 +98,10 @@ pub struct Lv2PluginInstance {
     atom_sequence_urid: u32,
     atom_chunk_urid: u32,
     midi_event_urid: u32,
-    position_event: Box<[u8]>,
+    position: position::PositionWriter,
+    position_ports: Box<[bool]>,
+    sends_position: bool,
+    time_controls: Box<[(usize, position::TimeControl)]>,
     bypassed: AtomicBool,
     pub sample_rate: f64,
     state_iface: Option<std::ptr::NonNull<LV2_State_Interface>>,

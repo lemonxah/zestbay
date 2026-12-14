@@ -74,6 +74,9 @@ impl qobject::AppController {
             Request::Master { value } => self.as_mut().control_master(value),
             Request::MasterMute { state } => self.as_mut().control_master_mute(state),
             Request::MasterTarget { node, clear } => self.as_mut().control_master_target(node, clear),
+            Request::Tempo { bpm, signature, follow, tap } => {
+                self.as_mut().control_tempo(bpm, signature, follow, tap)
+            }
             Request::PluginVolume { plugin, param, scale, clear, options } => {
                 self.as_mut().control_plugin_volume(&plugin, param.as_deref(), scale.as_deref(), clear, &options)
             }

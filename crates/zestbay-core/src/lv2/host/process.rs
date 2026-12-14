@@ -10,6 +10,7 @@ impl Lv2PluginInstance {
         sample_count: usize,
         midi_events: &[crate::midi::processing::RawMidiEvent],
         midi_out: &mut crate::midi::processing::MidiSink,
+        time: &crate::tempo::BlockTime,
     ) -> u64 {
         let rt = unsafe { &mut *self.rt.get() };
         let sample_count = sample_count.min(MAX_BLOCK);
@@ -19,6 +20,10 @@ impl Lv2PluginInstance {
             self.connect_audio_outputs(rt, outputs, sample_count);
         }
         self.load_control_inputs(rt);
+        self.apply_time_controls(rt, time);
+        if self.sends_position {
+            self.position.write(time, &mut rt.position_buf);
+        }
         self.fill_atom_inputs(rt, midi_events);
         self.reset_atom_outputs(rt);
 
@@ -85,21 +90,36 @@ impl Lv2PluginInstance {
     }
 
     #[inline]
+    fn apply_time_controls(&self, rt: &mut Lv2Rt, time: &crate::tempo::BlockTime) {
+        for &(k, control) in self.time_controls.iter() {
+            if let Some(mem) = rt.control_in_mem.get_mut(k) {
+                *mem = control.value(time);
+            }
+        }
+    }
+
+    #[inline]
     fn fill_atom_inputs(
         &self,
         rt: &mut Lv2Rt,
         midi_events: &[crate::midi::processing::RawMidiEvent],
     ) {
-        for (ab, shared) in rt
-            .atom_in_bufs
+        let Lv2Rt {
+            atom_in_bufs,
+            position_buf,
+            ..
+        } = rt;
+        for ((ab, shared), &wants_position) in atom_in_bufs
             .iter_mut()
             .zip(self.port_updates.atom_inputs.iter())
+            .zip(self.position_ports.iter())
         {
+            let position: &[u8] = if wants_position { &position_buf[..] } else { &[] };
             fill_atom_input(
                 ab.bytes_mut(),
                 self.atom_sequence_urid,
                 self.midi_event_urid,
-                &self.position_event,
+                position,
                 shared,
                 midi_events,
             );

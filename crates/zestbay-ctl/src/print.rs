@@ -60,6 +60,7 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::Disconnect { .. } => graph::disconnected(data),
         Request::Volume { .. } | Request::Master { .. } | Request::MasterMute { .. } => volume::level(data),
         Request::MasterTarget { .. } => volume::master_target(data),
+        Request::Tempo { .. } => app::tempo(data),
         Request::PluginVolume { .. } => volume::plugin_volume(data),
         Request::Tray { node: None, .. } => volume::tray_list(data),
         Request::Tray { .. } => volume::tray_node(data),

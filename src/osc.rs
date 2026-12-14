@@ -64,6 +64,10 @@ pub enum OscAction {
     MasterMute {
         muted: Option<bool>,
     },
+    Tempo {
+        bpm: Option<f32>,
+    },
+    TempoTap,
 }
 
 fn press(args: &[OscType]) -> bool {
@@ -141,6 +145,16 @@ pub fn parse(addr: &str, args: &[OscType]) -> Result<OscAction, String> {
                 Ok(OscAction::MasterStep {
                     steps: if *dir == "up" { 1 } else { -1 },
                 })
+            } else {
+                Err("button release ignored".into())
+            }
+        }
+        [r, "tempo"] if *r == ROOT => Ok(OscAction::Tempo {
+            bpm: args.first().and_then(number),
+        }),
+        [r, "tempo", "tap"] if *r == ROOT => {
+            if press(args) {
+                Ok(OscAction::TempoTap)
             } else {
                 Err("button release ignored".into())
             }
@@ -456,6 +470,11 @@ mod tests {
         assert!(parse("/zestbay/master/step", &[]).is_err());
         assert_eq!(parse("/zestbay/master/up", &f(1.0)), Ok(OscAction::MasterStep { steps: 1 }));
         assert_eq!(parse("/zestbay/master/down", &[]), Ok(OscAction::MasterStep { steps: -1 }));
+        assert_eq!(parse("/zestbay/tempo", &f(128.0)), Ok(OscAction::Tempo { bpm: Some(128.0) }));
+        assert_eq!(parse("/zestbay/tempo", &[]), Ok(OscAction::Tempo { bpm: None }));
+        assert_eq!(parse("/zestbay/tempo/tap", &[]), Ok(OscAction::TempoTap));
+        assert_eq!(parse("/zestbay/tempo/tap", &f(1.0)), Ok(OscAction::TempoTap));
+        assert!(parse("/zestbay/tempo/tap", &f(0.0)).is_err());
         assert!(parse("/zestbay/master/up", &f(0.0)).is_err());
         assert!(parse("/zestbay/master/sideways", &[]).is_err());
     }

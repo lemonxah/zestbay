@@ -21,6 +21,13 @@ pub mod qobject {
         #[qproperty(f64, plugin_scan_progress)]
         #[qproperty(bool, plugins_rescanning)]
         #[qproperty(f64, plugin_rescan_progress)]
+        #[qproperty(f64, tempo_bpm)]
+        #[qproperty(i32, tempo_beats_per_bar)]
+        #[qproperty(i32, tempo_beat_unit)]
+        #[qproperty(bool, tempo_follow_graph)]
+        #[qproperty(f64, graph_tempo_bpm)]
+        #[qproperty(i32, graph_tempo_beats_per_bar)]
+        #[qproperty(i32, graph_tempo_beat_unit)]
         type AppController = super::AppControllerRust;
 
         #[qinvokable]
@@ -332,6 +339,15 @@ pub mod qobject {
 
         #[qinvokable]
         fn get_viewport_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn change_tempo(self: Pin<&mut Self>, bpm: f64, beats_per_bar: i32, beat_unit: i32);
+
+        #[qinvokable]
+        fn follow_graph_tempo(self: Pin<&mut Self>, on: bool);
+
+        #[qinvokable]
+        fn tap_tempo(self: Pin<&mut Self>) -> f64;
 
         #[qinvokable]
         fn save_viewport(self: Pin<&mut Self>, json: QString);
@@ -670,6 +686,15 @@ pub struct AppControllerRust {
     plugin_scan_progress: f64,
     plugins_rescanning: bool,
     plugin_rescan_progress: f64,
+    tempo_bpm: f64,
+    tempo_beats_per_bar: i32,
+    tempo_beat_unit: i32,
+    tempo_follow_graph: bool,
+    graph_tempo_bpm: f64,
+    graph_tempo_beats_per_bar: i32,
+    graph_tempo_beat_unit: i32,
+    tempo: crate::tempo::Tempo,
+    tap: crate::tempo::TapTempo,
     last_plugin_scan: Option<Instant>,
     plugin_scan_rx: Option<Receiver<crate::plugin::scan::ScanEvent>>,
     rescan_pending: bool,
@@ -814,6 +839,15 @@ impl Default for AppControllerRust {
             plugin_scan_progress: -1.0,
             plugins_rescanning: false,
             plugin_rescan_progress: 0.0,
+            tempo_bpm: crate::tempo::DEFAULT_BPM,
+            tempo_beats_per_bar: 4,
+            tempo_beat_unit: 4,
+            tempo_follow_graph: true,
+            graph_tempo_bpm: 0.0,
+            graph_tempo_beats_per_bar: 0,
+            graph_tempo_beat_unit: 0,
+            tempo: crate::tempo::Tempo::default(),
+            tap: crate::tempo::TapTempo::default(),
             last_plugin_scan: None,
             plugin_scan_rx: None,
             rescan_pending: false,
@@ -869,6 +903,7 @@ mod saved_state;
 mod sessions;
 mod startup;
 mod stats;
+mod tempo;
 mod tray;
 mod volume;
 

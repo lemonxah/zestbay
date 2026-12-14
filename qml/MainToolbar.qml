@@ -19,7 +19,7 @@ Rectangle {
     signal showShortcuts
     signal openAbout
 
-    readonly property int oneRowWidth: Theme.toolbarPadding * 2 + 11 * 8 + toolbarLogo.implicitWidth + sessionTitle.implicitWidth + 5 + sessionButton.implicitWidth + 12 + searchField.Layout.minimumWidth + addPluginButton.implicitWidth + rulesButton.implicitWidth + viewDivider.implicitWidth + 8 + viewTools.implicitWidth + settingsDivider.implicitWidth + 8 + settingsButton.implicitWidth + menuButton.implicitWidth
+    readonly property int oneRowWidth: Theme.toolbarPadding * 2 + 11 * 8 + toolbarLogo.implicitWidth + sessionTitle.implicitWidth + 5 + sessionButton.implicitWidth + 12 + searchField.Layout.minimumWidth + addPluginButton.implicitWidth + rulesButton.implicitWidth + tempoButton.implicitWidth + 8 + viewDivider.implicitWidth + 8 + viewTools.implicitWidth + settingsDivider.implicitWidth + 8 + settingsButton.implicitWidth + menuButton.implicitWidth
     readonly property bool twoRows: width < oneRowWidth
     implicitHeight: Theme.toolbarHeight + (twoRows ? Theme.controlHeight + 8 : 0)
     color: Theme.bgPanel
@@ -181,6 +181,11 @@ Rectangle {
                     }
                 }
             }
+        }
+
+        MainTempoButton {
+            id: tempoButton
+            controller: toolbar.controller
         }
 
         ZbDivider {

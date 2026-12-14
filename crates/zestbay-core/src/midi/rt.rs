@@ -223,6 +223,10 @@ impl FilterMain {
         }
         drop(events);
 
+        if let Some(meter) = crate::tempo::take_graph_change() {
+            let _ = event_tx.send(PwEvent::Plugin(PluginEvent::GraphTempo { meter }));
+        }
+
         self.release_retired();
         self.delays.borrow_mut().pump();
     }

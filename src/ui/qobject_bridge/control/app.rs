@@ -1,6 +1,40 @@
 use super::*;
 
 impl qobject::AppController {
+    pub(super) fn control_tempo(
+        mut self: Pin<&mut Self>,
+        bpm: Option<String>,
+        signature: Option<String>,
+        follow: Option<zestbay_ctl::Switch>,
+        tap: bool,
+    ) -> Reply {
+        if tap {
+            self.as_mut().tap_tempo_now();
+            return Ok((self.tempo_json(), false));
+        }
+        let mut tempo = self.rust().tempo;
+        if let Some(text) = bpm {
+            tempo.bpm = zestbay_ctl::parse_bpm(&text, tempo.bpm)?;
+            if !(crate::tempo::MIN_BPM..=crate::tempo::MAX_BPM).contains(&tempo.bpm) {
+                return Err(format!(
+                    "The tempo must be between {} and {} BPM",
+                    crate::tempo::MIN_BPM,
+                    crate::tempo::MAX_BPM
+                ));
+            }
+        }
+        if let Some(text) = signature {
+            let (beats_per_bar, beat_unit) = zestbay_ctl::parse_signature(&text)?;
+            tempo.beats_per_bar = beats_per_bar;
+            tempo.beat_unit = beat_unit;
+        }
+        if let Some(state) = follow {
+            tempo.follow_graph = state.apply(tempo.follow_graph);
+        }
+        self.as_mut().apply_tempo(tempo, true);
+        Ok((self.tempo_json(), false))
+    }
+
     pub(super) fn control_status(mut self: Pin<&mut Self>) -> Reply {
         let (nodes, links) = match self.rust().graph.as_ref() {
             Some(g) => (
@@ -55,6 +89,7 @@ impl qobject::AppController {
                 "windowVisible": self.rust().window_shown,
                 "readOnly": crate::session::read_only(),
                 "osc": self.rust().osc.is_some(),
+                "tempo": self.tempo_json()["effective"].clone(),
                 "switchingSession": self.rust().session_swap.is_some(),
                 "sessionManager": self.session_manager_name(),
                 "nsmClientId": crate::nsm::get().map(|n| n.client_id.clone()),

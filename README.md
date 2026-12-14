@@ -105,7 +105,7 @@ qpwgraph is a straightforward PipeWire graph editor. ZestBay goes further:
 Carla is a full-featured plugin host and JACK patchbay. The differences are about scope and integration:
 
 - **PipeWire-native** -- ZestBay connects directly to PipeWire's native API, not through the JACK compatibility layer. Every PipeWire node (app streams, hardware devices, virtual sinks) appears naturally in the graph.
-- **Lightweight and focused** -- ZestBay is a patchbay first. There is no transport, no MIDI sequencing, no rack view. It hosts LV2, LADSPA, VST2, VST3, and CLAP plugins for inline effects processing with MIDI CC/note learn for hands-on parameter control from hardware controllers. If you need a full DAW-style plugin host environment with MIDI tracks and transport, use Carla. If you need persistent audio routing with inline effects and hardware knob control, ZestBay is simpler and faster to set up.
+- **Lightweight and focused** -- ZestBay is a patchbay first. There is no transport, no MIDI sequencing, no rack view. Plugins do get one shared [tempo](#plugin-tempo) to sync to, but there is no play, stop or record. It hosts LV2, LADSPA, VST2, VST3, and CLAP plugins for inline effects processing with MIDI CC/note learn for hands-on parameter control from hardware controllers. If you need a full DAW-style plugin host environment with MIDI tracks and transport, use Carla. If you need persistent audio routing with inline effects and hardware knob control, ZestBay is simpler and faster to set up.
 - **Presets live on the node** -- Carla keeps plugin settings in its project files. In ZestBay your session is saved automatically, and each plugin node also has its own named presets next to its On / UI / Params buttons. They are stored once per plugin and shared by every instance of it, with an optional default for new instances, so setting up the fifth copy of a mixer or EQ is one click instead of re-entering its values.
 - **Hands-on recovery** -- A **Restart PipeWire** item in the menu restarts PipeWire, PipeWire-Pulse and WirePlumber when a device drops out or something wedges. ZestBay reconnects and restores its plugins and links by itself.
 - **No runtime dependencies beyond Qt6, PipeWire, X11 and the LV2 libraries** -- No Python, no suil, no Qt5. GTK3 is optional and only needed for LV2 plugins whose UI is built with it. ZestBay ships its main binary, a small `zestbay-plugin-host` that runs each plugin in its own process without loading Qt, and a `zestbay-ui-bridge` helper that can run LV2 plugin UIs in a separate process.
@@ -251,6 +251,15 @@ Right-click any node → **Meter inputs (n)** or **Meter outputs (n)**. ZestBay 
 - **Latency compensation**: some plugins put their sound slightly behind. When sound splits through several plugins and meets again, the quicker route is held back so both arrive together; a single chain is never delayed. The **CPU usage** window and `zbctl plugin show` give each plugin's latency and how long it is held back. ZestBay can only hold back sound that passes through a plugin, so `zbctl status` names any place a wire without one arrives early. Switch it off under **Preferences → Advanced → Keep parallel plugins in time**
 - **Slow, deep sound protection**: some USB devices in the Pro Audio profile slow down and drop in pitch when they follow another device's clock and PipeWire's buffer is too large for them. ZestBay spots this, lowers PipeWire's `clock.max-quantum` while the device is at risk, and shows a notification. The limit applies to all audio; your old value returns about ten seconds after the risk is gone. If you change the maximum yourself while it is limited, ZestBay leaves it alone. Switch it off under **Preferences → Advanced → Stop devices playing slow and deep**
 - Optional "Let idle devices sleep" (passive effects) so a device linked only through plugins can suspend
+
+### Plugin Tempo
+Tempo-synced plugins (delays, tremolos, LFO filters, gates, arpeggiators) follow one shared tempo. The tempo button in the toolbar shows it, for example **120 BPM · 4/4**; click it to type a BPM (20 to 400), step it with **−** / **+** or the arrow keys, tap it in with **Tap**, or pick a time signature.
+
+- Every plugin format gets it: CLAP and VST3 through their transport info, VST2 through its time info, and LV2 through `time:Position` (for plugins that ask for it) and through control ports marked as tempo, time signature or beat. LADSPA has no notion of tempo.
+- Plugins are always told the music is playing, with a beat position counted from the audio clock, so synced LFOs and arpeggiators run. Every plugin shares the same beat grid. Changing the tempo moves the beat position once.
+- **Follow the PipeWire graph tempo** (on by default): when another app puts a tempo on the PipeWire graph, plugins use that instead and the button turns the accent colour. Only the tempo and time signature are taken from it, not its position.
+- This is only a tempo for plugins. There is no play, stop, record, timeline or MIDI clock.
+- The tempo is saved with the [session](#sessions), and can be set over [OSC](#osc-remote-control) and with [`zbctl tempo`](#zbctl-command-line-control).
 
 ### Renaming nodes and ports
 
@@ -436,6 +445,8 @@ Turn it on in **Preferences › Remote control (OSC)**:
 | `/zestbay/master/step` | number | Change the master volume by that many steps (the volume step in Preferences, 5% by default); negative goes down |
 | `/zestbay/master/up`, `/zestbay/master/down` | none, or `1` | One step up or down. A `0` is ignored, so a push button steps once per press |
 | `/zestbay/master/mute` | `1` / `0`, or none | Mute or unmute the master volume; with no argument, toggle |
+| `/zestbay/tempo` | number, or none | Set the [plugin tempo](#plugin-tempo) in BPM; with no argument, reply with it |
+| `/zestbay/tempo/tap` | none, or `1` | One tap of tap tempo. A `0` is ignored, so a push button taps once per press |
 | `/zestbay/session/load` | string | Switch to another session, live |
 | `/zestbay/plugins` | none | Query: list the plugins |
 | `/zestbay/plugin/<plugin>/params` | none | Query: list the plugin's parameters |
@@ -449,6 +460,7 @@ Numbers can be sent as float, int, double or boolean. Bundles are accepted.
 - `/zestbay/param <plugin> <symbol> <name> <value> <min> <max>`, one per parameter
 - `/zestbay/node <node> <name> <volume 0.0-1.0> <muted 0|1>`, one per node with a volume
 - `/zestbay/volume <node> <volume> <muted 0|1>` and `/zestbay/master <name> <volume> <muted 0|1>` for the volume queries
+- `/zestbay/tempo <bpm> <beats per bar> <beat unit>` for the tempo query: the tempo plugins are using right now
 - `/zestbay/session <name> <open 0|1>`, one per session
 - `/zestbay/error <message>` when `/zestbay/session/load` fails (unknown session, already open, still starting up)
 
@@ -462,6 +474,7 @@ oscsend localhost 9000 /zestbay/plugin/comp/preset s "Vocal"
 oscsend localhost 9000 /zestbay/node/firefox/volume f 0.4         # Firefox at 40%
 oscsend localhost 9000 /zestbay/master/step i -1                   # master volume one step down
 oscsend localhost 9000 /zestbay/master/mute                        # toggle the master mute
+oscsend localhost 9000 /zestbay/tempo f 128                         # plugins sync to 128 BPM
 oscsend localhost 9000 /zestbay/session/load s "live"
 ```
 
@@ -489,6 +502,8 @@ zbctl master +5%                               # the master volume; -5%, +2dB, -
 zbctl tray "Media Sink" on                     # a volume icon in the tray for that node; zbctl tray lists them
 zbctl tray "USB Mic" --style studio-mic --color blue --letter auto   # how that tray icon looks
 zbctl default "Sink:Speakers"                  # where new streams go; --clear to unset
+
+zbctl tempo 128                                # the plugin tempo; +2, -0.5, --signature 7/8, --follow [on|off], --tap
 
 zbctl plugins                                  # loaded plugins with their OSC keys
 zbctl plugins search compressor --format lv2   # the installed catalog
@@ -691,6 +706,7 @@ Everything is saved to `~/.config/zestbay/` as JSON. Settings and libraries sit 
 | `docked-meters.json` | Meters snapped onto a port, and to which side |
 | `default_node.txt` | The default node for unruled app streams |
 | `viewport.json` | Pan and zoom state |
+| `tempo.json` | The [plugin tempo](#plugin-tempo), time signature and whether it follows the PipeWire graph |
 | `nsm.json` | Whether the window was shown, when a [session manager](#session-managers-raysession-nsm-agordejo) runs ZestBay |
 
 Subgraph and virtual device files from older versions are upgraded when ZestBay starts (the original is kept as `<file>.pre-upgrade`); a config file that can't be read is kept as `<file>.corrupt-<date>` and reported.

@@ -127,6 +127,27 @@ pub(crate) enum Command {
         clear: bool,
     },
     #[command(
+        about = "Show or change the tempo that tempo-synced plugins follow",
+        long_about = "Show or change the shared tempo that tempo-synced plugins (delays, LFOs, arpeggiators and the like) follow. It only sets the tempo for plugins; ZestBay has no play, stop or record.\n\nBPM is a number from 20 to 400, or a change such as +2 or -0.5.\n\n--signature sets the time signature, such as 4/4, 3/4, 6/8 or 7/8.\n\n--follow picks whether plugins use a tempo another app has put on the PipeWire graph instead (on by default).\n\n--tap counts one tap of tap tempo: run it on each beat and the tempo follows after the second tap."
+    )]
+    Tempo {
+        #[arg(allow_hyphen_values = true, conflicts_with = "tap")]
+        bpm: Option<String>,
+        #[arg(long, value_name = "N/D", conflicts_with = "tap", help = "Time signature, such as 4/4 or 7/8")]
+        signature: Option<String>,
+        #[arg(
+            long,
+            value_enum,
+            num_args = 0..=1,
+            default_missing_value = "toggle",
+            conflicts_with = "tap",
+            help = "Follow a tempo set on the PipeWire graph by another app (toggle when no state is given)"
+        )]
+        follow: Option<SwitchArg>,
+        #[arg(long, help = "Count one tap of tap tempo")]
+        tap: bool,
+    },
+    #[command(
         about = "List the nodes with a volume icon in the tray, or add or remove one",
         long_about = "List the nodes with a volume icon in the tray, add or remove one, or change how its icon looks.\n\n--style picks the icon: speaker, headphones, monitor, microphone, studio-mic or headset; auto picks speaker or microphone from the node.\n\n--color takes a name (zest, orange, lime, red, pink, purple, blue, cyan, yellow, white, grey) or a hex colour such as #3b82f6; zest is the default two-tone look.\n\n--letter puts a letter or digit in a corner badge: auto uses the first letter of the node's name, none removes it."
     )]

@@ -79,7 +79,7 @@ fn scan_process_parameters_midi_bypass_and_chunk_restore() {
     let mut output = [9.0f32; 16];
     let mut missing = [9.0f32; 16];
     unsafe {
-        inst.process(&[&input], &mut [&mut output, &mut missing], 16, &[]);
+        inst.process(&[&input], &mut [&mut output, &mut missing], 16, &[], &crate::tempo::BlockTime::default());
     }
     assert_eq!(output, [0.25; 16]);
     assert_eq!(missing, [0.0; 16]);
@@ -89,13 +89,13 @@ fn scan_process_parameters_midi_bypass_and_chunk_restore() {
         size: 3,
     }];
     unsafe {
-        inst.process(&[&input], &mut [&mut output], 16, &midi);
+        inst.process(&[&input], &mut [&mut output], 16, &midi, &crate::tempo::BlockTime::default());
     }
     assert_eq!(&output[..7], &[0.25; 7]);
     assert_eq!(&output[7..], &[0.5; 9]);
     inst.set_bypassed(true);
     unsafe {
-        inst.process(&[&input], &mut [&mut output, &mut missing], 16, &[]);
+        inst.process(&[&input], &mut [&mut output, &mut missing], 16, &[], &crate::tempo::BlockTime::default());
     }
     assert_eq!(output, input);
     assert_eq!(missing, [0.0; 16]);
@@ -104,7 +104,7 @@ fn scan_process_parameters_midi_bypass_and_chunk_restore() {
     let restored = fixture.load(info, Some(&state));
     assert_eq!(restored.get_parameters()[0].value, 0.25);
     unsafe {
-        restored.process(&[&input], &mut [&mut output], 16, &[]);
+        restored.process(&[&input], &mut [&mut output], 16, &[], &crate::tempo::BlockTime::default());
     }
     assert_eq!(output, [0.25; 16]);
     let json = serde_json::to_vec(info).unwrap();
@@ -126,7 +126,7 @@ fn legacy_main_accumulating_process_and_parameter_state() {
     let mut output = [9.0; 32];
     for _ in 0..2 {
         unsafe {
-            inst.process(&[&input], &mut [&mut output], 32, &[]);
+            inst.process(&[&input], &mut [&mut output], 32, &[], &crate::tempo::BlockTime::default());
         }
         assert_eq!(output, [0.75; 32]);
     }
@@ -188,7 +188,7 @@ fn idle_leaves_running_audio_alone() {
     let mut output = [0.0f32; 8];
     let mut run = |inst: &Vst2PluginInstance| {
         unsafe {
-            inst.process(&[&input], &mut [&mut output], 8, &[]);
+            inst.process(&[&input], &mut [&mut output], 8, &[], &crate::tempo::BlockTime::default());
         }
         output
     };
@@ -231,7 +231,7 @@ fn host_callbacks_sync_gui_edits_and_park_changed_layouts() {
     assert!(inst.is_parked());
     let mut output = [0.0; 4];
     unsafe {
-        inst.process(&[&[1.0; 4]], &mut [&mut output], 4, &[]);
+        inst.process(&[&[1.0; 4]], &mut [&mut output], 4, &[], &crate::tempo::BlockTime::default());
     }
     assert_eq!(output, [1.0; 4]);
     assert!(inst.get_state().is_some());
@@ -287,7 +287,7 @@ fn installed_plugin_processes_and_restores() {
         let mut outputs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
         for _ in 0..10 {
             unsafe {
-                inst.process(&inputs, &mut outputs, 256, &[]);
+                inst.process(&inputs, &mut outputs, 256, &[], &crate::tempo::BlockTime::default());
             }
         }
         assert!(output.iter().flatten().all(|x| x.is_finite()));

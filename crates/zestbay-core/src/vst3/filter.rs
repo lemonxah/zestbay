@@ -16,10 +16,11 @@ impl FilterProcessor for Vst3PluginInstance {
         samples: usize,
         midi: &[RawMidiEvent],
         midi_out: &mut MidiSink,
+        time: &crate::tempo::BlockTime,
     ) -> u64 {
         unsafe {
             let instance = &*instance;
-            instance.process(inputs, outputs, samples, midi, midi_out);
+            instance.process(inputs, outputs, samples, midi, midi_out, time);
             0
         }
     }

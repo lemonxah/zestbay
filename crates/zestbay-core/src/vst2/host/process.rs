@@ -44,6 +44,7 @@ impl Vst2PluginInstance {
         outputs: &mut [&mut [f32]],
         n: usize,
         midi: &[RawMidiEvent],
+        time: &crate::tempo::BlockTime,
     ) {
         threading::mark_audio_thread();
         let n = n.min(MAX_BLOCK);
@@ -59,6 +60,7 @@ impl Vst2PluginInstance {
             self.gate.leave();
             return;
         }
+        self.loaded.host.time.store(time);
         let audio = unsafe { &mut *self.audio.get() };
         self.params_dirty.store(false, Ordering::Release);
         self.apply_parameters();

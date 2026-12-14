@@ -123,7 +123,36 @@ impl qobject::AppController {
             }
             OscAction::MasterMute { muted } => self.as_mut().osc_master_mute(muted),
             OscAction::Preset { plugin, name } => self.as_mut().osc_apply_preset(plugin, name),
+            OscAction::Tempo { bpm: Some(bpm) } => {
+                self.as_mut().set_tempo_bpm_value(bpm as f64);
+                false
+            }
+            OscAction::Tempo { bpm: None } => {
+                self.osc_reply_tempo(from);
+                false
+            }
+            OscAction::TempoTap => {
+                self.as_mut().tap_tempo_now();
+                false
+            }
         }
+    }
+
+    fn osc_reply_tempo(&self, to: SocketAddr) {
+        let tempo = self.rust().tempo;
+        let effective = match self.graph_meter() {
+            Some(m) if tempo.follow_graph => m,
+            _ => tempo.meter(),
+        };
+        self.osc_reply(
+            to,
+            "/zestbay/tempo",
+            vec![
+                OscType::Float(effective.bpm as f32),
+                OscType::Int(effective.beats_per_bar as i32),
+                OscType::Int(effective.beat_unit as i32),
+            ],
+        );
     }
 
     fn osc_reply(&self, to: SocketAddr, addr: &str, args: Vec<OscType>) {

@@ -1,4 +1,28 @@
 use super::*;
+use crate::tempo::BlockTime;
+
+pub(super) fn process_context(time: &BlockTime) -> ProcessContext {
+    use ProcessContext_::StatesAndFlags_::*;
+    let mut ctx: ProcessContext = unsafe { std::mem::zeroed() };
+    let mut state = kTempoValid
+        | kTimeSigValid
+        | kProjectTimeMusicValid
+        | kBarPositionValid
+        | kContTimeValid;
+    if time.playing {
+        state |= kPlaying;
+    }
+    ctx.state = state;
+    ctx.sampleRate = time.sample_rate;
+    ctx.projectTimeSamples = time.frame as i64;
+    ctx.continousTimeSamples = time.frame as i64;
+    ctx.projectTimeMusic = time.quarters();
+    ctx.barPositionMusic = time.bar_start_quarters();
+    ctx.tempo = time.bpm;
+    ctx.timeSigNumerator = time.beats_per_bar as i32;
+    ctx.timeSigDenominator = time.beat_unit as i32;
+    ctx
+}
 
 pub(super) struct RtState {
     pub(super) block: u64,
@@ -14,6 +38,7 @@ pub(super) struct RtState {
     out_bufs: Vec<AudioBusBuffers>,
     silence: Vec<f32>,
     scratch: Vec<f32>,
+    context: ProcessContext,
 }
 
 impl RtState {
@@ -36,6 +61,7 @@ impl RtState {
             out_bufs: Vec::with_capacity(output_buses.len()),
             silence: vec![0.0; MAX_BLOCK],
             scratch: vec![0.0; MAX_BLOCK],
+            context: process_context(&BlockTime::default()),
         };
         let mut off = 0;
         for &ch in input_buses {
@@ -83,7 +109,7 @@ impl RtState {
     }
 
     #[inline]
-    fn process_data(&mut self, n: usize) -> ProcessData {
+    fn process_data(&mut self, n: usize, time: &BlockTime) -> ProcessData {
         let mut process_data: ProcessData = unsafe { std::mem::zeroed() };
         process_data.processMode = ProcessModes_::kRealtime as i32;
         process_data.symbolicSampleSize = SymbolicSampleSizes_::kSample32 as i32;
@@ -108,7 +134,8 @@ impl RtState {
             &mut self.input_event_list as *mut InlineEventList as *mut IEventList;
         process_data.outputEvents =
             &mut self.output_event_list as *mut InlineEventList as *mut IEventList;
-        process_data.processContext = std::ptr::null_mut();
+        self.context = process_context(time);
+        process_data.processContext = &mut self.context;
         process_data
     }
 
@@ -145,6 +172,7 @@ impl Vst3PluginInstance {
         sample_count: usize,
         midi_events: &[crate::midi::processing::RawMidiEvent],
         midi_out: &mut crate::midi::processing::MidiSink,
+        time: &BlockTime,
     ) {
         threading::mark_audio_thread();
         let n = sample_count.min(MAX_BLOCK);
@@ -164,7 +192,7 @@ impl Vst3PluginInstance {
         };
         let active = self.active.load(Ordering::Acquire);
         if active {
-            unsafe { self.process_locked(inputs, outputs, n, midi_events, sink) };
+            unsafe { self.process_locked(inputs, outputs, n, midi_events, sink, time) };
         }
         if !active || bypassed {
             threading::passthrough(inputs, outputs, n);
@@ -180,6 +208,7 @@ impl Vst3PluginInstance {
         n: usize,
         midi_events: &[crate::midi::processing::RawMidiEvent],
         midi_out: *mut crate::midi::processing::MidiSink,
+        time: &BlockTime,
     ) {
         let rt = unsafe { &mut *self.rt.get() };
         let Self {
@@ -196,7 +225,7 @@ impl Vst3PluginInstance {
         rt.output_event_list.reset();
         rt.output_param_changes.reset();
 
-        let mut process_data = rt.process_data(n);
+        let mut process_data = rt.process_data(n, time);
 
         rt.output_event_list.sink = midi_out;
         unsafe {
@@ -225,5 +254,24 @@ mod tests {
         }
         assert_eq!(rt.output_param_changes.queues.len(), 3);
         assert_eq!(rt.input_event_list.events.len(), MAX_MIDI_EVENTS);
+    }
+
+    #[test]
+    fn process_context_reports_tempo_and_bar() {
+        use ProcessContext_::StatesAndFlags_::*;
+        let meter = crate::tempo::Meter {
+            bpm: 90.0,
+            beats_per_bar: 6,
+            beat_unit: 8,
+        };
+        let ctx = process_context(&BlockTime::at(44100 * 4, 44100.0, meter));
+        assert_eq!(ctx.tempo, 90.0);
+        assert_eq!(ctx.projectTimeMusic, 6.0);
+        assert_eq!(ctx.barPositionMusic, 6.0);
+        assert_eq!((ctx.timeSigNumerator, ctx.timeSigDenominator), (6, 8));
+        assert_eq!(ctx.projectTimeSamples, 44100 * 4);
+        for flag in [kPlaying, kTempoValid, kTimeSigValid, kProjectTimeMusicValid, kBarPositionValid] {
+            assert_ne!(ctx.state & flag, 0);
+        }
     }
 }

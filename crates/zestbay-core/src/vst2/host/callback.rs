@@ -111,15 +111,68 @@ fn automate(data: &HostData, index: i32, opt: f32) -> isize {
     0
 }
 
+pub(super) fn fill_time_info(info: &mut TimeInfo, time: &crate::tempo::BlockTime) {
+    use super::abi::time_flags::*;
+    *info = TimeInfo {
+        sample_pos: time.frame as f64,
+        sample_rate: time.sample_rate,
+        ppq: time.quarters(),
+        tempo: time.bpm,
+        bar_start: time.bar_start_quarters(),
+        signature_numerator: time.beats_per_bar as i32,
+        signature_denominator: time.beat_unit as i32,
+        flags: PPQ_VALID
+            | TEMPO_VALID
+            | BARS_VALID
+            | SIGNATURE_VALID
+            | if time.playing { PLAYING } else { 0 },
+        ..TimeInfo::default()
+    };
+}
+
 #[inline]
 fn time_info(data: &HostData) -> isize {
     TIME.with(|time| unsafe {
         let info = &mut *time.get();
-        *info = TimeInfo {
-            sample_pos: data.position.load(Ordering::Relaxed) as f64,
-            sample_rate: data.sample_rate,
-            ..TimeInfo::default()
-        };
+        fill_time_info(info, &data.time.load(data.sample_rate));
         time.get() as isize
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_info_reports_tempo_bars_and_signature() {
+        use super::super::abi::time_flags::*;
+        let meter = crate::tempo::Meter {
+            bpm: 150.0,
+            beats_per_bar: 4,
+            beat_unit: 4,
+        };
+        let mut info = TimeInfo::default();
+        fill_time_info(&mut info, &crate::tempo::BlockTime::at(48000 * 2, 48000.0, meter));
+        assert_eq!(info.tempo, 150.0);
+        assert_eq!(info.ppq, 5.0);
+        assert_eq!(info.bar_start, 4.0);
+        assert_eq!(info.sample_pos, 96000.0);
+        assert_eq!((info.signature_numerator, info.signature_denominator), (4, 4));
+        for flag in [PLAYING, PPQ_VALID, TEMPO_VALID, BARS_VALID, SIGNATURE_VALID] {
+            assert_ne!(info.flags & flag, 0);
+        }
+    }
+
+    #[test]
+    fn shared_time_round_trips_a_block() {
+        let shared = SharedTime::new();
+        let meter = crate::tempo::Meter {
+            bpm: 97.5,
+            beats_per_bar: 7,
+            beat_unit: 8,
+        };
+        let block = crate::tempo::BlockTime::at(12345, 44100.0, meter);
+        shared.store(&block);
+        assert_eq!(shared.load(44100.0), block);
+    }
 }

@@ -1,7 +1,7 @@
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::{CStr, CString, c_void};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,47 @@ pub(super) struct HostData {
     refresh: AtomicBool,
     pub resize: AtomicU64,
     position: AtomicU64,
+    time: SharedTime,
+}
+
+pub(super) struct SharedTime {
+    frame: AtomicU64,
+    bpm: AtomicU64,
+    signature: AtomicU32,
+}
+
+impl SharedTime {
+    fn new() -> Self {
+        let time = Self {
+            frame: AtomicU64::new(0),
+            bpm: AtomicU64::new(0),
+            signature: AtomicU32::new(0),
+        };
+        time.store(&crate::tempo::BlockTime::default());
+        time
+    }
+
+    fn store(&self, time: &crate::tempo::BlockTime) {
+        self.frame.store(time.frame, Ordering::Relaxed);
+        self.bpm.store(time.bpm.to_bits(), Ordering::Relaxed);
+        self.signature.store(
+            (time.beats_per_bar << 16) | (time.beat_unit & 0xffff),
+            Ordering::Relaxed,
+        );
+    }
+
+    fn load(&self, sample_rate: f64) -> crate::tempo::BlockTime {
+        let signature = self.signature.load(Ordering::Relaxed);
+        crate::tempo::BlockTime::at(
+            self.frame.load(Ordering::Relaxed),
+            sample_rate,
+            crate::tempo::Meter {
+                bpm: f64::from_bits(self.bpm.load(Ordering::Relaxed)),
+                beats_per_bar: signature >> 16,
+                beat_unit: signature & 0xffff,
+            },
+        )
+    }
 }
 
 #[derive(Clone)]

@@ -31,6 +31,9 @@ pub(super) fn status(data: &Value) {
     }
     let default = s(data, "defaultNode");
     println!("Default   {}", if default.is_empty() { "none".into() } else { default });
+    if !data["tempo"].is_null() {
+        println!("Tempo     {}", meter_text(&data["tempo"]));
+    }
     println!("CPU       {}%", num(f(data, "cpu").unwrap_or(0.0)));
     println!("Window    {}", if b(data, "windowVisible") { "shown" } else { "hidden" });
     if b(data, "readOnly") {
@@ -69,4 +72,23 @@ pub(super) fn session_deleted(data: &Value) {
 
 pub(super) fn window(data: &Value) {
     println!("Window {}", if b(data, "visible") { "shown" } else { "hidden" });
+}
+
+fn meter_text(v: &Value) -> String {
+    format!("{} BPM, {}/{}", num(f(v, "bpm").unwrap_or(0.0)), s(v, "beatsPerBar"), s(v, "beatUnit"))
+}
+
+pub(super) fn tempo(data: &Value) {
+    let graph = &data["graph"];
+    let follow = b(data, "followGraph");
+    if graph.is_null() {
+        println!("Tempo     {}", meter_text(data));
+    } else if follow {
+        println!("Tempo     {} (from the PipeWire graph)", meter_text(graph));
+        println!("Own       {}", meter_text(data));
+    } else {
+        println!("Tempo     {}", meter_text(data));
+        println!("Graph     {} (not followed)", meter_text(graph));
+    }
+    println!("Follow    {}", on_off(follow));
 }

@@ -24,6 +24,12 @@ impl Host {
         }
     }
 
+    pub(super) fn set_tempo(&self, tempo: crate::tempo::Tempo) {
+        let tempo = tempo.sanitized();
+        crate::tempo::publish(tempo);
+        self.broadcast_remote(&PwCommand::SetTempo(tempo));
+    }
+
     pub(super) fn route_remote(&self, cmd: PwCommand) -> Option<PwCommand> {
         let target = match &cmd {
             PwCommand::SetPluginParameter { instance_id, .. }
@@ -168,6 +174,7 @@ impl Host {
             req.display_name,
             instance_id
         );
+        process.send(&PwCommand::SetTempo(crate::tempo::current()));
         if req.format == "LV2"
             && let Some(bundle_uri) = crate::lv2::plugin_bundle_uri(&req.plugin_uri)
         {

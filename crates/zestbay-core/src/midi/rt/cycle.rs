@@ -1,4 +1,5 @@
 use super::*;
+use crate::tempo::BlockTime;
 
 pub fn block_chunks(n: usize, max: usize) -> impl Iterator<Item = (usize, usize)> {
     let max = max.max(1);
@@ -70,6 +71,7 @@ struct CycleShape {
     n_samples: usize,
     n_midi_events: usize,
     held: bool,
+    time: BlockTime,
 }
 
 impl FilterRt {
@@ -80,7 +82,7 @@ impl FilterRt {
         position: *mut libspa::sys::spa_io_position,
         process: F,
     ) where
-        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink) -> u64,
+        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink, &BlockTime) -> u64,
     {
         if position.is_null() || !self.shared.gate.enter() {
             return;
@@ -92,7 +94,7 @@ impl FilterRt {
 
     unsafe fn cycle<F>(&mut self, position: *mut libspa::sys::spa_io_position, mut process: F)
     where
-        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink) -> u64,
+        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink, &BlockTime) -> u64,
     {
         let (n_samples, rate) = unsafe {
             (
@@ -123,6 +125,7 @@ impl FilterRt {
         }
 
         let held = self.shared.hold.load(Ordering::Relaxed);
+        let time = unsafe { crate::tempo::cycle_time(position, rate) };
         let t0 = std::time::Instant::now();
         let mut worker_ns = 0u64;
         self.midi_sink.begin_cycle();
@@ -130,6 +133,7 @@ impl FilterRt {
             n_samples,
             n_midi_events,
             held,
+            time,
         };
         for (start, len) in block_chunks(n_samples, MAX_BLOCK) {
             worker_ns += unsafe { self.run_block(shape, start, len, &mut process) };
@@ -224,7 +228,7 @@ impl FilterRt {
         process: &mut F,
     ) -> u64
     where
-        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink) -> u64,
+        F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink, &BlockTime) -> u64,
     {
         self.midi_sink.set_block(start, len);
         self.in_slices.clear();
@@ -254,6 +258,7 @@ impl FilterRt {
                 len,
                 &self.chunk_events[..n_ev],
                 &mut self.midi_sink,
+                &shape.time.advanced(start),
             )
         };
         self.delay_outputs();

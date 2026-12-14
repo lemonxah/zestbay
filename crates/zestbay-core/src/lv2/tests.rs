@@ -114,7 +114,7 @@ impl Plug {
             let mut outputs: [&mut [f32]; 2] = [&mut ol[start..start + len], &mut or[start..start + len]];
             sink.begin_cycle();
             sink.set_block(0, len);
-            unsafe { self.inst.process(&inputs, &mut outputs, len, &[], &mut sink) };
+            unsafe { self.inst.process(&inputs, &mut outputs, len, &[], &mut sink, &crate::tempo::BlockTime::default()) };
         }
         out
     }
@@ -133,7 +133,7 @@ impl Plug {
             let [ol, or] = &mut out;
             let mut outputs: [&mut [f32]; 2] = [&mut ol[..], &mut or[..]];
             let n_out = self.info.audio_outputs.min(2);
-            unsafe { self.inst.process(&[], &mut outputs[..n_out], BLOCK, input, &mut sink) };
+            unsafe { self.inst.process(&[], &mut outputs[..n_out], BLOCK, input, &mut sink, &crate::tempo::BlockTime::default()) };
         }
         let midi = (0..sink.port_count()).map(|i| decode(sink.output(i))).collect();
         (out, midi)

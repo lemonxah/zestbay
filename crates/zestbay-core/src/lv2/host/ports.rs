@@ -10,6 +10,8 @@ pub(super) struct PortLayout {
     pub(super) atom_out_bufs: Vec<AtomBuf>,
     pub(super) midi_output_names: Vec<String>,
     pub(super) midi_out_slots: Vec<usize>,
+    pub(super) position_ports: Vec<bool>,
+    pub(super) time_controls: Vec<(usize, position::TimeControl)>,
 }
 
 pub(super) struct PortMemory {
@@ -63,6 +65,8 @@ impl PortLayout {
     ) -> Self {
         let mut layout = PortLayout::default();
         let midi_event_node = world.new_uri(MIDI_EVENT_URI);
+        let position_node = world.new_uri(&position::position_uri());
+        let designation_node = world.new_uri(position::LV2_DESIGNATION);
 
         for port_info in &plugin_info.ports {
             match port_info.port_type {
@@ -73,12 +77,25 @@ impl PortLayout {
                     layout.audio_output_indices.push(port_info.index);
                 }
                 Lv2PortType::ControlInput => {
+                    if let Some(control) = plugin
+                        .port_by_index(port_info.index)
+                        .and_then(|port| port.get(&designation_node))
+                        .and_then(|node| node.as_uri().and_then(position::TimeControl::from_designation))
+                    {
+                        layout.time_controls.push((layout.control_inputs.len(), control));
+                    }
                     layout.control_inputs.push(control_input(port_info));
                 }
                 Lv2PortType::ControlOutput => {
                     layout.control_outputs.push(control_output(port_info));
                 }
                 Lv2PortType::AtomInput => {
+                    let port = plugin.port_by_index(port_info.index);
+                    layout.position_ports.push(position::port_wants_position(
+                        &plugin_info.uri,
+                        port.as_ref(),
+                        &position_node,
+                    ));
                     layout.atom_in_bufs.push(AtomBuf::new(port_info.index, ATOM_BUF_SIZE));
                 }
                 Lv2PortType::AtomOutput => {

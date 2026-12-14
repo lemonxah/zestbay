@@ -333,6 +333,7 @@ pub enum PwCommand {
         device_id: ObjectId,
         index: i32,
     },
+    SetTempo(crate::tempo::Tempo),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,4 +434,7 @@ pub enum PluginEvent {
         blob: Option<Vec<u8>>,
     },
     PluginStatesDone,
+    GraphTempo {
+        meter: Option<crate::tempo::Meter>,
+    },
 }

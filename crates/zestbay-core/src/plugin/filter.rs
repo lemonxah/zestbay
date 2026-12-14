@@ -45,6 +45,7 @@ pub trait FilterProcessor {
         samples: usize,
         midi: &[crate::midi::processing::RawMidiEvent],
         midi_out: &mut crate::midi::processing::MidiSink,
+        time: &crate::tempo::BlockTime,
     ) -> u64;
 }
 
@@ -240,7 +241,7 @@ unsafe extern "C" fn on_process<P: FilterProcessor>(
 
         rt.run_cycle(
             position,
-            |inputs, outputs, n_samples, midi_events, midi_out| {
+            |inputs, outputs, n_samples, midi_events, midi_out, time| {
                 P::process_cycle(
                     instance_ptr,
                     inputs,
@@ -248,6 +249,7 @@ unsafe extern "C" fn on_process<P: FilterProcessor>(
                     n_samples,
                     midi_events,
                     midi_out,
+                    time,
                 )
             },
         );

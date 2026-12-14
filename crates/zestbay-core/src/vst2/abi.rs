@@ -65,6 +65,14 @@ pub mod eff {
     pub const STOP: i32 = 72;
 }
 
+pub mod time_flags {
+    pub const PLAYING: i32 = 1 << 1;
+    pub const PPQ_VALID: i32 = 1 << 9;
+    pub const TEMPO_VALID: i32 = 1 << 10;
+    pub const BARS_VALID: i32 = 1 << 11;
+    pub const SIGNATURE_VALID: i32 = 1 << 13;
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct MidiEvent {

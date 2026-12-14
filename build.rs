@@ -27,6 +27,7 @@ fn qml_module() -> QmlModule {
         .qml_file("qml/MainToolbar.qml")
         .qml_file("qml/MainViewTools.qml")
         .qml_file("qml/MainZoomCell.qml")
+        .qml_file("qml/MainTempoButton.qml")
         .qml_file("qml/MainStatusBar.qml")
         .qml_file("qml/GraphView.qml")
         .qml_file("qml/GraphMenus.qml")

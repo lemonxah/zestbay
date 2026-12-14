@@ -1,35 +1,48 @@
 use clap_sys::events::{
     CLAP_EVENT_TRANSPORT, CLAP_TRANSPORT_HAS_BEATS_TIMELINE, CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
-    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, clap_event_transport,
+    CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE, CLAP_TRANSPORT_IS_PLAYING,
+    clap_event_transport,
 };
+use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 
 use super::*;
+use crate::tempo::BlockTime;
 
-static STOPPED_TRANSPORT: clap_event_transport = clap_event_transport {
-    header: clap_event_header {
-        size: std::mem::size_of::<clap_event_transport>() as u32,
-        time: 0,
-        space_id: CLAP_CORE_EVENT_SPACE_ID,
-        type_: CLAP_EVENT_TRANSPORT,
-        flags: 0,
-    },
-    flags: CLAP_TRANSPORT_HAS_TEMPO
+fn fixed(value: f64, factor: i64) -> i64 {
+    (value * factor as f64).round() as i64
+}
+
+pub(super) fn transport(time: &BlockTime) -> clap_event_transport {
+    let mut flags = CLAP_TRANSPORT_HAS_TEMPO
         | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
         | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE
-        | CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
-    song_pos_beats: 0,
-    song_pos_seconds: 0,
-    tempo: 120.0,
-    tempo_inc: 0.0,
-    loop_start_beats: 0,
-    loop_end_beats: 0,
-    loop_start_seconds: 0,
-    loop_end_seconds: 0,
-    bar_start: 0,
-    bar_number: 0,
-    tsig_num: 4,
-    tsig_denom: 4,
-};
+        | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    if time.playing {
+        flags |= CLAP_TRANSPORT_IS_PLAYING;
+    }
+    clap_event_transport {
+        header: clap_event_header {
+            size: std::mem::size_of::<clap_event_transport>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_TRANSPORT,
+            flags: 0,
+        },
+        flags,
+        song_pos_beats: fixed(time.quarters(), CLAP_BEATTIME_FACTOR),
+        song_pos_seconds: fixed(time.seconds(), CLAP_SECTIME_FACTOR),
+        tempo: time.bpm,
+        tempo_inc: 0.0,
+        loop_start_beats: 0,
+        loop_end_beats: 0,
+        loop_start_seconds: 0,
+        loop_end_seconds: 0,
+        bar_start: fixed(time.bar_start_quarters(), CLAP_BEATTIME_FACTOR),
+        bar_number: time.bar().clamp(0, i32::MAX as i64) as i32,
+        tsig_num: time.beats_per_bar as u16,
+        tsig_denom: time.beat_unit as u16,
+    }
+}
 
 impl ClapPluginInstance {
     /// # Safety
@@ -41,6 +54,7 @@ impl ClapPluginInstance {
         sample_count: usize,
         midi_events: &[crate::midi::processing::RawMidiEvent],
         midi_out: &mut crate::midi::processing::MidiSink,
+        time: &BlockTime,
     ) {
         threading::mark_audio_thread();
         let n = sample_count.min(MAX_BLOCK);
@@ -61,7 +75,7 @@ impl ClapPluginInstance {
         } else {
             midi_out
         };
-        let ran = unsafe { self.process_locked(inputs, outputs, n, midi_events, sink) };
+        let ran = unsafe { self.process_locked(inputs, outputs, n, midi_events, sink, time) };
         if !ran || bypassed {
             threading::passthrough(inputs, outputs, n);
             midi_out.thru(midi_events);
@@ -76,6 +90,7 @@ impl ClapPluginInstance {
         n: usize,
         midi_events: &[crate::midi::processing::RawMidiEvent],
         midi_out: *mut crate::midi::processing::MidiSink,
+        time: &BlockTime,
     ) -> bool {
         unsafe {
             let plugin = self.plugin;
@@ -109,11 +124,12 @@ impl ClapPluginInstance {
                 midi: midi_out,
             };
             let out_events = out_ctx.as_clap();
+            let transport = transport(time);
 
             let process = clap_sys::process::clap_process {
                 steady_time: -1,
                 frames_count: n as u32,
-                transport: &STOPPED_TRANSPORT,
+                transport: &transport,
                 audio_inputs: if rt.in_bufs.is_empty() {
                     std::ptr::null()
                 } else {
@@ -172,5 +188,29 @@ fn bind_audio_buffers(inputs: &[&[f32]], outputs: &mut [&mut [f32]], n: usize, r
     }
     for b in rt.out_bufs.iter_mut() {
         b.constant_mask = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tempo::Meter;
+
+    #[test]
+    fn transport_carries_tempo_position_and_signature() {
+        let meter = Meter {
+            bpm: 120.0,
+            beats_per_bar: 3,
+            beat_unit: 4,
+        };
+        let t = transport(&BlockTime::at(48000 * 2, 48000.0, meter));
+        assert_eq!(t.tempo, 120.0);
+        assert_eq!(t.song_pos_beats, 4 * CLAP_BEATTIME_FACTOR);
+        assert_eq!(t.song_pos_seconds, 2 * CLAP_SECTIME_FACTOR);
+        assert_eq!(t.bar_number, 1);
+        assert_eq!(t.bar_start, 3 * CLAP_BEATTIME_FACTOR);
+        assert_eq!((t.tsig_num, t.tsig_denom), (3, 4));
+        assert_ne!(t.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
+        assert_ne!(t.flags & CLAP_TRANSPORT_HAS_TEMPO, 0);
     }
 }

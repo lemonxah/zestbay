@@ -7,6 +7,7 @@ pub mod midi;
 pub mod pipewire;
 pub mod plugin;
 pub mod session;
+pub mod tempo;
 pub mod ui_bridge;
 pub mod vst2;
 pub mod vst3;
