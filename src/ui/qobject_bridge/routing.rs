@@ -72,7 +72,9 @@ impl qobject::AppController {
             let _ = tx.send(PwCommand::Disconnect { link_id });
         }
 
-        if let Some(link) = link_info {
+        if let Some(link) = link_info
+            && self.rust().prefs.auto_learn_rules
+        {
             let unlearned = self.as_mut().link_unlearn_from_disconnect(&link);
 
             if unlearned {

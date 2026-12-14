@@ -120,7 +120,7 @@ pub fn spawn_tray() -> TrayState {
                 icon_theme_path,
                 scroll: ScrollSteps::default(),
             };
-            match tray.spawn() {
+            match tray.assume_sni_available(true).spawn() {
                 Ok(handle) => {
                     *handle_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
                     loop {

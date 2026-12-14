@@ -86,6 +86,20 @@ ZbWindow {
         requestActivate();
     }
 
+    function confirmSnapshot() {
+        open();
+        snapshotConfirmDialog.open();
+    }
+
+    function connectRuleCount() {
+        var count = 0;
+        for (var i = 0; i < rules.length; i++) {
+            if (rules[i].action !== "block")
+                count++;
+        }
+        return count;
+    }
+
     Connections {
         target: ruleEditor.controller
         function onGraph_changed() {
@@ -145,7 +159,7 @@ ZbWindow {
 
         BodyText {
             width: parent.width
-            text: "This will delete all existing rules (" + ruleEditor.rules.length + ") and replace them with rules based on the connections currently active on the graph.\n\nThis cannot be undone."
+            text: "This will delete your connect rules (" + ruleEditor.connectRuleCount() + ") and replace them with rules based on the connections currently active on the graph. Block rules are kept.\n\nThis cannot be undone."
         }
 
         onAccepted: {

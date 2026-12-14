@@ -148,6 +148,20 @@ TestCase {
         fuzzyCompare(after.y, before.y, 0.001);
     }
 
+    function test_restored_plugin_keeps_unpinned() {
+        verify(!graph.nodeIsPinned(graph.nodes[1]));
+        compare(JSON.parse(backend.pinned).length, 0);
+    }
+
+    function test_click_selects_node() {
+        graph.selectedNodes = {};
+        var node = graph.nodePositions[2];
+        var screen = graph.toScreen(node.x + 20, node.y + 10);
+        mouseClick(graph, screen.x, screen.y, Qt.LeftButton);
+        compare(graph.selectedNodeIds().length, 1);
+        verify(!!graph.selectedNodes[2]);
+    }
+
     function test_pointer_drag_and_keyboard_undo() {
         graph.snapToGrid = false;
         var node = graph.nodePositions[2];

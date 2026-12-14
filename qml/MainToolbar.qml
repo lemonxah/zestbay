@@ -11,6 +11,7 @@ Rectangle {
     signal openSwitchSession
     signal openDeleteSession
     signal openRules
+    signal snapshotRules
     signal openPreferences
     signal openPluginManager
     signal openMidiMappings
@@ -252,8 +253,8 @@ Rectangle {
                     onTriggered: controller.apply_rules()
                 }
                 ZbMenuItem {
-                    text: "Snapshot connections"
-                    onTriggered: controller.snapshot_rules()
+                    text: "Snapshot connections…"
+                    onTriggered: toolbar.snapshotRules()
                 }
                 ZbMenuSeparator {}
                 ZbMenuItem {

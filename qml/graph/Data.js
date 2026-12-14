@@ -453,9 +453,10 @@ function placeAppearedNodes(graph) {
         };
         appeared.push(n.id);
 
+        var restoring = !!(key && graph.savedLayout[key]);
         placeNewNode(graph, n, key);
 
-        if (n.type === "Plugin" && n.layoutKey && !graph.pinnedNodes[n.layoutKey]) {
+        if (!restoring && n.type === "Plugin" && n.layoutKey && !graph.pinnedNodes[n.layoutKey]) {
             graph.pinnedNodes[n.layoutKey] = true;
             graph.pinnedNodes = graph.pinnedNodes;
             graph.persistPinned();

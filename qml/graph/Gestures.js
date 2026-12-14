@@ -230,8 +230,7 @@ function pressNode(graph, nodeIdDrag, mouse) {
         return;
     }
 
-    var loneMeter = nodeIsSelected && graph.isMeterNode(graph.findNodeData(nodeIdDrag)) && graph.selectedNodeIds().length === 1;
-    if (nodeIsSelected && !loneMeter) {
+    if (nodeIsSelected && graph.selectedNodeIds().length > 1) {
         startGroupDrag(graph, mouse);
     } else {
         startNodeDrag(graph, nodeIdDrag, mouse);
@@ -273,7 +272,9 @@ function startGroupDrag(graph, mouse) {
 }
 
 function startNodeDrag(graph, nodeIdDrag, mouse) {
-    graph.selectedNodes = {};
+    var only = {};
+    only[nodeIdDrag] = graph.nodeSig(graph.findNodeData(nodeIdDrag));
+    graph.selectedNodes = only;
     graph.selectedLinks = {};
     graph.selectedBlocks = {};
     graph.dragNodeId = nodeIdDrag;

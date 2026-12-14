@@ -80,7 +80,7 @@ ZbWindow {
 
         ZbDialogHeader {
             title: "MIDI mappings"
-            subtitle: "Connect your MIDI controller to “ZestBay MIDI In” in the graph, then use the MIDI button in Plugin Parameters to learn a mapping."
+            subtitle: "Connect your MIDI controller to the plugin's MIDI input in the graph, then use the MIDI button in Plugin Parameters to learn a mapping."
         }
 
         RowLayout {

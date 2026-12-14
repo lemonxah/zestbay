@@ -102,7 +102,7 @@ fn run_volume_icons(state: TrayState, rx: Receiver<Vec<VolumeEntry>>) {
                 entry,
                 scroll: ScrollSteps::default(),
             };
-            match icon.spawn() {
+            match icon.assume_sni_available(true).spawn() {
                 Ok(handle) => {
                     icons.insert(key, handle);
                 }

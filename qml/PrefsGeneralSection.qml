@@ -25,7 +25,7 @@ PrefsSection {
     PrefsToggleRow {
         dialog: generalSection.dialog
         title: "Auto-learn patchbay rules"
-        description: "Create or update a rule whenever you connect ports by hand."
+        description: "Create or update a rule whenever you connect or disconnect ports by hand."
         key: "auto_learn_rules"
         fallback: true
     }

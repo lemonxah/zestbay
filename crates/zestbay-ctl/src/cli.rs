@@ -369,7 +369,7 @@ pub(crate) enum VdevCommand {
         name: String,
         #[arg(long, help = "Make a source (a microphone apps can record from)")]
         source: bool,
-        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=64))]
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=16))]
         channels: u32,
     },
     #[command(about = "Rename a virtual device or change its channels")]
@@ -377,7 +377,7 @@ pub(crate) enum VdevCommand {
         vdev: String,
         #[arg(long)]
         name: Option<String>,
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=64))]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=16))]
         channels: Option<u32>,
     },
     #[command(about = "Remove a virtual device")]

@@ -252,6 +252,7 @@ impl qobject::AppController {
                         "instanceId": info.id,
                         "stableId": info.stable_id,
                         "pluginUri": info.plugin_uri,
+                        "format": info.format.as_str(),
                         "displayName": info.display_name,
                         "bypassed": info.bypassed,
                         "enabled": info.enabled,

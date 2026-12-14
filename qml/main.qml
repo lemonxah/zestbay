@@ -518,6 +518,7 @@ ZbWindow {
         onOpenSwitchSession: switchSessionDialog.open()
         onOpenDeleteSession: deleteSessionDialog.open()
         onOpenRules: ruleEditor.open()
+        onSnapshotRules: ruleEditor.confirmSnapshot()
         onOpenPreferences: preferencesDialog.open()
         onOpenPluginManager: pluginManagerDialog.open()
         onOpenMidiMappings: midiMappingsDialog.open()
