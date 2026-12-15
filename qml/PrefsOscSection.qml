@@ -48,6 +48,7 @@ PrefsSection {
             + "/zestbay/plugin/<name>/param/<param>/normalized <0..1>\n"
             + "/zestbay/plugin/<name>/preset <preset name>\n"
             + "/zestbay/plugin/<name>/params\n"
+            + "/zestbay/subgraph/<subgraph>/bypass <1|0>\n"
             + "/zestbay/nodes\n"
             + "/zestbay/node/<node>/volume <0..1>\n"
             + "/zestbay/node/<node>/mute [1|0]\n"
@@ -56,6 +57,7 @@ PrefsSection {
             + "/zestbay/master/up, /zestbay/master/down\n"
             + "/zestbay/master/mute [1|0]\n\n"
             + "<name>: the plugin's name in lowercase, _ for spaces.\n"
+            + "<subgraph>: a subgraph's name the same way.\n"
             + "<node>: a node's name the same way, or its id.\n"
             + "<param>: parameter symbol, name or port index."
     }

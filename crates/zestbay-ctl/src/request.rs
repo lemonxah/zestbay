@@ -1,6 +1,8 @@
 use zestbay_ctl::{PluginAction, Request, Switch, TrayLook, VdevKind, WindowAction};
 
-use crate::cli::{Command, PluginCommand, PluginsCommand, RuleCommand, RulesCommand, SessionCommand, SwitchArg, VdevCommand};
+use crate::cli::{
+    Command, PluginCommand, PluginsCommand, RuleCommand, RulesCommand, SessionCommand, SubgraphCommand, SwitchArg, VdevCommand,
+};
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +49,7 @@ pub(crate) fn request_for(command: Command) -> Result<Request, String> {
         Command::Rule { action } => rule_request(action),
         Command::Sessions => Request::Sessions,
         Command::Session { action } => session_request(action.unwrap_or(SessionCommand::Show)),
+        Command::Subgraph { action } => subgraph_request(action.unwrap_or(SubgraphCommand::List)),
         Command::Vdev { action } => vdev_request(action.unwrap_or(VdevCommand::List)),
         Command::Show => Request::Window { action: WindowAction::Show },
         Command::Hide => Request::Window { action: WindowAction::Hide },
@@ -129,6 +132,17 @@ fn session_request(action: SessionCommand) -> Request {
         SessionCommand::Switch { name } => Request::SessionSwitch { name },
         SessionCommand::Create { name } => Request::SessionCreate { name },
         SessionCommand::Delete { name } => Request::SessionDelete { name },
+    }
+}
+
+fn subgraph_request(action: SubgraphCommand) -> Request {
+    match action {
+        SubgraphCommand::List => Request::Subgraphs,
+        SubgraphCommand::Bypass { subgraph, state } => Request::SubgraphBypass {
+            subgraph,
+            state: state.map(Switch::from).unwrap_or(Switch::On),
+        },
+        SubgraphCommand::Unbypass { subgraph } => Request::SubgraphBypass { subgraph, state: Switch::Off },
     }
 }
 

@@ -80,8 +80,12 @@ impl qobject::AppController {
         for def in &built.defs {
             self.as_mut().sync_subgraph_nodes(def);
         }
+        let bypassed = built.defs.iter().any(|d| d.bypassed);
         self.as_mut().rust_mut().subgraphs.defs.extend(built.defs);
         self.persist_subgraphs();
+        if bypassed {
+            self.sync_subgraph_bypass();
+        }
         self.as_mut().queue_links(&built.links);
         self.as_mut().subgraphs_changed();
         QString::from(&serde_json::json!({ "subgraphId": root.id, "layout": built.layout }).to_string())
@@ -142,6 +146,7 @@ impl qobject::AppController {
             as_source: tpl.as_source && !nested,
             members: Vec::new(),
             parent,
+            bypassed: tpl.bypassed,
             view: serde_json::Value::Null,
         }
     }

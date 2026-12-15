@@ -188,6 +188,30 @@ impl Subgraphs {
         self.subtree(id).into_iter().flat_map(|d| d.members.iter().cloned()).collect()
     }
 
+    pub fn bypasses(&self, stable_id: &str) -> bool {
+        self.owner_of(stable_id).is_some_and(|d| self.chain_bypassed(&d.id))
+    }
+
+    pub fn bypassed_above(&self, id: &str) -> bool {
+        self.find(id).and_then(|d| d.parent.as_deref()).is_some_and(|p| self.chain_bypassed(p))
+    }
+
+    fn chain_bypassed(&self, id: &str) -> bool {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut cur = self.find(id);
+        while let Some(d) = cur {
+            if d.bypassed {
+                return true;
+            }
+            if seen.contains(&d.id.as_str()) {
+                return false;
+            }
+            seen.push(&d.id);
+            cur = d.parent.as_deref().and_then(|p| self.find(p));
+        }
+        false
+    }
+
     pub fn is_nested(&self, id: &str) -> bool {
         self.find(id).is_some_and(|d| d.parent.is_some())
     }
@@ -450,6 +474,7 @@ mod tests {
             as_source: false,
             members: members.iter().map(|m| m.to_string()).collect(),
             parent: parent.map(String::from),
+            bypassed: false,
             view: serde_json::Value::Null,
         }
     }
@@ -665,5 +690,31 @@ mod tests {
         assert_eq!(sgs.children(Some("outer")).len(), 1);
         assert!(sgs.children(Some("deep")).is_empty());
         assert_eq!(sgs.subtree("inner").len(), 2);
+    }
+
+    #[test]
+    fn bypass_reaches_plugins_in_nested_subgraphs() {
+        let (_, mut sgs, _) = world();
+        assert!(!sgs.bypasses("gate") && !sgs.bypasses("comp") && !sgs.bypasses("eq"));
+        sgs.find_mut("inner").unwrap().bypassed = true;
+        assert!(sgs.bypassed_above("deep") && !sgs.bypassed_above("inner") && !sgs.bypassed_above("outer"));
+        assert!(!sgs.bypasses("gate"));
+        assert!(sgs.bypasses("comp"));
+        assert!(sgs.bypasses("eq"));
+        assert!(!sgs.bypasses("free"));
+        sgs.find_mut("inner").unwrap().bypassed = false;
+        sgs.find_mut("outer").unwrap().bypassed = true;
+        assert!(sgs.bypasses("gate") && sgs.bypasses("comp") && sgs.bypasses("eq"));
+        sgs.dissolve("outer");
+        assert!(!sgs.bypasses("gate") && !sgs.bypasses("comp"));
+    }
+
+    #[test]
+    fn bypass_survives_a_parent_loop() {
+        let (_, mut sgs, _) = world();
+        sgs.find_mut("outer").unwrap().parent = Some("deep".into());
+        assert!(!sgs.bypasses("eq"));
+        sgs.find_mut("deep").unwrap().bypassed = true;
+        assert!(sgs.bypasses("gate"));
     }
 }

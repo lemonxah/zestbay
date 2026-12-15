@@ -28,6 +28,10 @@ pub enum OscAction {
     Toggle {
         plugin: String,
     },
+    SubgraphBypass {
+        subgraph: String,
+        bypassed: bool,
+    },
     Param {
         plugin: String,
         param: String,
@@ -159,6 +163,10 @@ pub fn parse(addr: &str, args: &[OscType]) -> Result<OscAction, String> {
                 Err("button release ignored".into())
             }
         }
+        [r, "subgraph", subgraph, "bypass"] if *r == ROOT && !subgraph.is_empty() => Ok(OscAction::SubgraphBypass {
+            subgraph: subgraph.to_string(),
+            bypassed: args.first().and_then(number).is_none_or(|v| v > 0.5),
+        }),
         [r, "sessions"] if *r == ROOT => Ok(OscAction::ListSessions),
         [r, "session", "load"] if *r == ROOT => args
             .first()
@@ -354,6 +362,25 @@ mod tests {
                 enabled: true
             })
         );
+    }
+
+    #[test]
+    fn subgraph_bypass() {
+        assert_eq!(
+            parse("/zestbay/subgraph/listen/bypass", &[]),
+            Ok(OscAction::SubgraphBypass {
+                subgraph: "listen".into(),
+                bypassed: true
+            })
+        );
+        assert_eq!(
+            parse("/zestbay/subgraph/listen/bypass", &[OscType::Int(0)]),
+            Ok(OscAction::SubgraphBypass {
+                subgraph: "listen".into(),
+                bypassed: false
+            })
+        );
+        assert!(parse("/zestbay/subgraph//bypass", &[]).is_err());
     }
 
     #[test]

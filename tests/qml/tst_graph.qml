@@ -19,17 +19,22 @@ TestCase {
         signal session_changed()
         signal subgraphs_changed()
         property bool meter: false
+        property bool card: false
+        property bool cardBypassed: false
         property string layout: "{}"
         property string hidden: "[]"
         property string pinned: "[]"
         property string viewport: "{}"
         property var commands: []
         function get_nodes_json() {
-            return JSON.stringify([
+            var list = [
                 {id: 1, name: "Source", type: "Source", layoutKey: "Source:source"},
                 {id: 2, name: "Effect", type: "Plugin", layoutKey: "Plugin:effect", enabled: true, meterChannels: meter ? 1 : 0},
                 {id: 3, name: "Sink", type: "Sink", layoutKey: "Sink:sink"}
-            ]);
+            ];
+            if (card)
+                list.push({id: 4, name: "Listen", type: "Subgraph", layoutKey: "Subgraph:sg-1", subgraphId: "sg-1", memberCount: 2, missing: 0, bypassed: cardBypassed});
+            return JSON.stringify(list);
         }
         function get_ports_json(id) {
             var ports = {
@@ -62,6 +67,7 @@ TestCase {
         function blocked_reason(outPort, inPort) { return ""; }
         function connect_ports(outPort, inPort) { commands.push(["connect", outPort, inPort]); }
         function disconnect_link(id) { commands.push(["disconnect", id]); }
+        function set_subgraph_bypass(id, on) { commands.push(["sgbypass", id, on]); }
     }
 
     Component {
@@ -76,7 +82,9 @@ TestCase {
     function init() {
         failOnWarning(/.*/);
         backend.meter = false;
-        backend.layout = JSON.stringify({"Source:source": [60, 120], "Plugin:effect": [380, 120], "Sink:sink": [720, 120]});
+        backend.card = false;
+        backend.cardBypassed = false;
+        backend.layout = JSON.stringify({"Source:source": [60, 120], "Plugin:effect": [380, 120], "Sink:sink": [720, 120], "Subgraph:sg-1": [380, 400]});
         backend.hidden = "[]";
         backend.pinned = "[]";
         backend.viewport = "{}";
@@ -219,5 +227,26 @@ TestCase {
         graph.elements.nodeContextMenu.close();
         graph.clearSelection();
         verify(!graph.hasSelection());
+    }
+
+    function test_subgraph_card_bypass_button() {
+        backend.card = true;
+        graph.refreshData();
+        tryVerify(function() { return graph.nodePositions[4] !== undefined; });
+        var card = graph.findNodeData(4);
+        var pos = graph.nodePositions[4];
+        var btns = graph.footerButtons(card, pos.x, pos.y, graph.calculateNodeHeight(card));
+        compare(btns[0].key, "bypass");
+        compare(btns[1].key, "open");
+        var screen = graph.toScreen(btns[0].x + btns[0].w / 2, btns[0].y + btns[0].h / 2);
+        mouseClick(graph, screen.x, screen.y, Qt.LeftButton);
+        compare(backend.commands[backend.commands.length - 1], ["sgbypass", "sg-1", true]);
+        backend.cardBypassed = true;
+        graph.refreshData();
+        tryVerify(function() { return graph.findNodeData(4).bypassed === true; });
+        graph.elements.canvas.requestPaint();
+        verify(waitForRendering(graph));
+        mouseClick(graph, screen.x, screen.y, Qt.LeftButton);
+        compare(backend.commands[backend.commands.length - 1], ["sgbypass", "sg-1", false]);
     }
 }

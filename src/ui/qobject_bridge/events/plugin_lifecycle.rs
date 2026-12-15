@@ -85,9 +85,10 @@ impl qobject::AppController {
     }
 
     fn resend_saved_plugin_values(&self, instance_id: u64) {
+        let bypassed = self.effective_bypass(instance_id);
         if let Some(ref mgr) = self.rust().plugin_manager
             && let Some(info) = mgr.get_instance(instance_id)
-            && (!info.parameters.is_empty() || info.bypassed)
+            && (!info.parameters.is_empty() || bypassed)
             && let Some(ref tx) = self.rust().cmd_tx
         {
             for param in &info.parameters {
@@ -97,7 +98,7 @@ impl qobject::AppController {
                     value: param.value,
                 });
             }
-            if info.bypassed {
+            if bypassed {
                 let _ = tx.send(PwCommand::SetPluginBypass {
                     instance_id,
                     bypassed: true,
@@ -106,7 +107,7 @@ impl qobject::AppController {
             log::info!(
                 "Restored {} params + bypass={} for instance {}",
                 info.parameters.len(),
-                info.bypassed,
+                bypassed,
                 instance_id
             );
         }

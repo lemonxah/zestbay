@@ -292,6 +292,8 @@ pub mod qobject {
         #[qinvokable]
         fn update_subgraph(self: Pin<&mut Self>, subgraph_id: QString, config_json: QString);
         #[qinvokable]
+        fn set_subgraph_bypass(self: Pin<&mut Self>, subgraph_id: QString, bypassed: bool);
+        #[qinvokable]
         fn ungroup_subgraph(self: Pin<&mut Self>, subgraph_id: QString);
         #[qinvokable]
         fn delete_subgraph(self: Pin<&mut Self>, subgraph_id: QString);

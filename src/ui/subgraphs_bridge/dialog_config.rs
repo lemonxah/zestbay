@@ -37,6 +37,7 @@ impl qobject::AppController {
             as_source: device("asSource"),
             members: plugins.iter().map(|(_, s, _)| s.clone()).collect(),
             parent,
+            bypassed: false,
             view: serde_json::Value::Null,
         }
     }

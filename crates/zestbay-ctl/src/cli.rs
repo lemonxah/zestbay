@@ -215,6 +215,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: Option<SessionCommand>,
     },
+    #[command(visible_alias = "subgraphs", about = "List the subgraphs, or bypass one")]
+    Subgraph {
+        #[command(subcommand)]
+        action: Option<SubgraphCommand>,
+    },
     #[command(about = "List, add, change or remove virtual devices")]
     Vdev {
         #[command(subcommand)]
@@ -358,6 +363,23 @@ pub(crate) enum SessionCommand {
     Create { name: String },
     #[command(about = "Delete a session that isn't open")]
     Delete { name: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub(crate) enum SubgraphCommand {
+    #[command(about = "List the subgraphs")]
+    List,
+    #[command(
+        about = "Bypass every plugin in a subgraph (on when no state is given)",
+        long_about = "Bypass every plugin in a subgraph, nested subgraphs included. Audio passes through the plugins unprocessed. Each plugin keeps its own Bypass setting, and it applies again when the subgraph is no longer bypassed.\n\nSUBGRAPH is the subgraph's name, a unique part of it, or its id."
+    )]
+    Bypass {
+        subgraph: String,
+        #[arg(value_enum)]
+        state: Option<SwitchArg>,
+    },
+    #[command(about = "Stop bypassing a subgraph")]
+    Unbypass { subgraph: String },
 }
 
 #[derive(Subcommand, Debug)]

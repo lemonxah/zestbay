@@ -9,6 +9,8 @@ use super::*;
 use crate::patchbay::EndpointMap;
 use crate::pipewire::OwnedNodeSpec;
 
+#[path = "subgraphs_bridge/bypass.rs"]
+mod bypass;
 #[path = "subgraphs_bridge/create.rs"]
 mod create;
 #[path = "subgraphs_bridge/dialog_config.rs"]

@@ -120,16 +120,16 @@ impl qobject::AppController {
     }
 
     pub(super) fn set_instance_bypass(mut self: Pin<&mut Self>, instance_id: u64, bypassed: bool) {
-        if let Some(ref tx) = self.rust().cmd_tx {
-            let _ = tx.send(PwCommand::SetPluginBypass {
-                instance_id,
-                bypassed,
-            });
-        }
         if let Some(ref mut mgr) = self.as_mut().rust_mut().plugin_manager
             && let Some(info) = mgr.get_instance_mut(instance_id)
         {
             info.bypassed = bypassed;
+        }
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetPluginBypass {
+                instance_id,
+                bypassed: bypassed || self.effective_bypass(instance_id),
+            });
         }
         self.as_mut().rust_mut().params_dirty = true;
         if self.rust().params_dirty_since.is_none() {

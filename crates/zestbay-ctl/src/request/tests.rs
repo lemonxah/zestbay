@@ -105,6 +105,27 @@ fn plugin_volume_commands_map_to_requests() {
 }
 
 #[test]
+fn subgraph_commands_map_to_requests() {
+    assert_eq!(parse(&["subgraph"]).unwrap(), Request::Subgraphs);
+    assert_eq!(parse(&["subgraphs"]).unwrap(), Request::Subgraphs);
+    assert_eq!(
+        parse(&["subgraph", "bypass", "Listen"]).unwrap(),
+        Request::SubgraphBypass { subgraph: "Listen".into(), state: Switch::On }
+    );
+    assert_eq!(
+        parse(&["subgraph", "bypass", "Listen", "toggle"]).unwrap(),
+        Request::SubgraphBypass { subgraph: "Listen".into(), state: Switch::Toggle }
+    );
+    assert_eq!(
+        parse(&["subgraph", "unbypass", "Listen"]).unwrap(),
+        Request::SubgraphBypass { subgraph: "Listen".into(), state: Switch::Off }
+    );
+    assert!(parse(&["subgraph", "bypass"]).is_err());
+    assert!(Request::Subgraphs.is_read_only());
+    assert!(!Request::SubgraphBypass { subgraph: "x".into(), state: Switch::On }.is_read_only());
+}
+
+#[test]
 fn guarded_and_invalid_commands() {
     assert!(parse(&["rules", "snapshot"]).is_err());
     assert_eq!(parse(&["rules", "snapshot", "--yes"]).unwrap(), Request::RulesSnapshot);

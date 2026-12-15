@@ -221,6 +221,11 @@ pub enum Request {
     SessionDelete {
         name: String,
     },
+    Subgraphs,
+    SubgraphBypass {
+        subgraph: String,
+        state: Switch,
+    },
     Vdevs,
     VdevAdd {
         name: String,
@@ -258,6 +263,7 @@ impl Request {
                 | Request::Presets { .. }
                 | Request::Rules
                 | Request::Sessions
+                | Request::Subgraphs
                 | Request::Vdevs
                 | Request::Volume { value: None, .. }
                 | Request::Master { value: None }

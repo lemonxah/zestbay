@@ -15,6 +15,8 @@ pub(super) struct SubgraphTemplate {
     pub(super) as_sink: bool,
     #[serde(default)]
     pub(super) as_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) bypassed: bool,
     pub(super) plugins: Vec<SavedPlugin>,
     #[serde(default)]
     pub(super) links: Vec<TemplateLink>,
@@ -107,6 +109,7 @@ impl qobject::AppController {
             midi_out: def.midi_out,
             as_sink: def.as_sink,
             as_source: def.as_source,
+            bypassed: def.bypassed,
             plugins,
             links,
             layout,

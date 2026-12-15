@@ -1,22 +1,32 @@
 use super::*;
 
+fn bypass_text(data: &Value) -> &'static str {
+    match (b(data, "bypassed"), b(data, "subgraphBypassed")) {
+        (true, _) => ", bypassed",
+        (false, true) => ", bypassed by its subgraph",
+        (false, false) => "",
+    }
+}
+
 pub(super) fn list(data: &Value) {
     for p in data.as_array().into_iter().flatten() {
+        let by_subgraph = !b(p, "bypassed") && b(p, "subgraphBypassed");
         let state = if !b(p, "enabled") {
             "off"
-        } else if b(p, "bypassed") {
+        } else if b(p, "bypassed") || by_subgraph {
             "bypassed"
         } else {
             "on"
         };
         let preset = s(p, "preset");
         println!(
-            "{:<6} {:<9} {:<28} {}{}",
+            "{:<6} {:<9} {:<28} {}{}{}",
             s(p, "format"),
             state,
             s(p, "key"),
             s(p, "name"),
-            if preset.is_empty() { String::new() } else { format!(" [{preset}]") }
+            if preset.is_empty() { String::new() } else { format!(" [{preset}]") },
+            if by_subgraph && b(p, "enabled") { " (by its subgraph)" } else { "" }
         );
     }
 }
@@ -42,7 +52,7 @@ pub(super) fn show(data: &Value) {
     println!(
         "  {}{}, node {}",
         if b(data, "enabled") { "on" } else { "off" },
-        if b(data, "bypassed") { ", bypassed" } else { "" },
+        bypass_text(data),
         if data["nodeId"].is_null() { "none".into() } else { s(data, "nodeId") }
     );
     if f(data, "latency").unwrap_or(0.0) > 0.0 {
@@ -82,7 +92,7 @@ pub(super) fn state(data: &Value) {
         "{}: {}{}{}",
         s(data, "name"),
         on_off(b(data, "enabled")),
-        if b(data, "bypassed") { ", bypassed" } else { "" },
+        bypass_text(data),
         match s(data, "state").as_str() {
             "" | "running" => String::new(),
             state => format!(", {state}"),

@@ -97,6 +97,30 @@ pub(super) fn default_node(data: &Value) {
     }
 }
 
+pub(super) fn subgraphs(data: &Value) {
+    for g in data.as_array().into_iter().flatten() {
+        let plugins = g["plugins"].as_u64().unwrap_or(0);
+        let parent = s(g, "parent");
+        println!(
+            "{:<9} {:>2} plugin{}  {}{}",
+            if b(g, "bypassed") || b(g, "bypassedAbove") { "bypassed" } else { "on" },
+            plugins,
+            if plugins == 1 { " " } else { "s" },
+            s(g, "name"),
+            if parent.is_empty() { String::new() } else { format!("  (inside {parent})") }
+        );
+    }
+}
+
+pub(super) fn subgraph_bypass(data: &Value) {
+    let state = match (b(data, "bypassed"), b(data, "bypassedAbove")) {
+        (true, _) => "bypassed",
+        (false, true) => "not bypassed itself, but a subgraph it is in is",
+        (false, false) => "not bypassed",
+    };
+    println!("{}: {state}", s(data, "name"));
+}
+
 pub(super) fn vdevs(data: &Value) {
     for v in data.as_array().into_iter().flatten() {
         println!("{:<7} {:>2} ch  {}  ({})", s(v, "kind"), s(v, "channels"), s(v, "name"), s(v, "id"));

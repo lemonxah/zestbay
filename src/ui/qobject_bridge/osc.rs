@@ -107,6 +107,7 @@ impl qobject::AppController {
             OscAction::Enable { plugin, enabled } => self.as_mut().osc_enable_plugin(plugin, enabled),
             OscAction::Bypass { plugin, bypassed } => self.as_mut().osc_bypass_plugin(plugin, bypassed),
             OscAction::Toggle { plugin } => self.as_mut().osc_toggle_plugin(plugin),
+            OscAction::SubgraphBypass { subgraph, bypassed } => self.as_mut().osc_bypass_subgraph(subgraph, bypassed),
             OscAction::Param {
                 plugin,
                 param,

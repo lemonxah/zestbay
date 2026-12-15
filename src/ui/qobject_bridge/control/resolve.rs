@@ -249,6 +249,18 @@ impl qobject::AppController {
         pick("virtual device", q, tiers, |v: &VirtualDevice| format!("{} ({})", v.name, v.id))
     }
 
+    pub(super) fn resolve_subgraph(&self, query: &str) -> Result<SubgraphDef, String> {
+        let q = query.trim();
+        let defs = self.rust().subgraphs.defs.clone();
+        let lower = q.to_lowercase();
+        let tiers = vec![
+            defs.iter().filter(|d| d.id == q || d.name == q).cloned().collect(),
+            defs.iter().filter(|d| d.name.eq_ignore_ascii_case(q) || crate::osc::slug(&d.name) == q).cloned().collect(),
+            defs.iter().filter(|d| d.name.to_lowercase().contains(&lower)).cloned().collect(),
+        ];
+        pick("subgraph", q, tiers, |d: &SubgraphDef| format!("{} ({})", d.name, d.id))
+    }
+
     pub(super) fn resolve_rule(&self, query: &str) -> Result<String, String> {
         let q = query.trim();
         let ids: Vec<String> = self

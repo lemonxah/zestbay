@@ -128,6 +128,13 @@ impl qobject::AppController {
         if let Some(&out_id) = self.rust().subgraphs.vm.loopbacks.get(&n.id) {
             val["outNodeId"] = serde_json::json!(out_id);
         }
+        if val.get("pluginBypassed").is_some()
+            && let Some(id) = self.find_instance_id_for_node(n.id)
+            && let Some(info) = self.rust().plugin_manager.as_ref().and_then(|m| m.get_instance(id))
+            && self.rust().subgraphs.bypasses(&info.stable_id)
+        {
+            val["subgraphBypassed"] = serde_json::json!(true);
+        }
         self.decorate_volume(n, &mut val);
         val
     }

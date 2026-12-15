@@ -381,8 +381,12 @@ function footerButtons(graph, n, nx, ny, nh) {
     var y = ny + nh - graph.theme.nodeFooter + (graph.theme.nodeFooter - graph.theme.nodeFooterBtn) / 2;
     var base = n.type === "Subgraph" ? [
         {
+            key: "bypass",
+            w: 50
+        },
+        {
             key: "open",
-            w: 1
+            w: 110
         }
     ] : [
         {
@@ -591,6 +595,13 @@ function footerButtonAt(graph, n, pos, c) {
                     button: "onoff",
                     nodeId: n.id,
                     enabled: graph.isNodeEnabled(n)
+                };
+            if (b.key === "bypass" && n.type === "Subgraph")
+                return {
+                    button: "sgbypass",
+                    nodeId: n.id,
+                    subgraphId: n.subgraphId,
+                    bypassed: n.bypassed === true
                 };
             if (b.key === "bypass")
                 return {

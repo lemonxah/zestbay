@@ -89,6 +89,9 @@ function pressNodeButton(graph, btnHit, mouse) {
         graph.openPresetSave(btnHit.nodeId);
     } else if (btnHit.button === "open") {
         graph.enterSubgraph(btnHit.subgraphId);
+    } else if (btnHit.button === "sgbypass") {
+        graph.controller.set_subgraph_bypass(btnHit.subgraphId, !btnHit.bypassed);
+        graph.elements.canvas.requestPaint();
     }
 }
 

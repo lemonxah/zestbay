@@ -10,6 +10,7 @@ mod plugins;
 mod resolve;
 mod rules;
 mod sessions;
+mod subgraphs;
 mod tray;
 mod volume;
 
@@ -110,6 +111,8 @@ impl qobject::AppController {
             Request::SessionSwitch { name } => self.as_mut().control_session_switch(name),
             Request::SessionCreate { name } => self.as_mut().control_session_create(name),
             Request::SessionDelete { name } => self.as_mut().control_session_delete(name),
+            Request::Subgraphs => self.control_subgraphs(),
+            Request::SubgraphBypass { subgraph, state } => self.as_mut().control_subgraph_bypass(subgraph, state),
             Request::Vdevs => self.control_vdevs(),
             Request::VdevAdd { name, kind, channels } => self.as_mut().control_vdev_add(name, kind, channels),
             Request::VdevSet { vdev, name, channels } => self.as_mut().control_vdev_set(vdev, name, channels),
