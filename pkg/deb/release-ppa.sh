@@ -79,7 +79,7 @@ fi
 
 [ -n "$UPLOAD" ] || { echo "Built and signed; not uploading (--no-upload)."; exit 0; }
 
-run podman run --rm -v "$PWD/$OUT:/ppa:Z" "$UPLOAD_IMAGE" bash -c \
+run podman run --rm --network=host -v "$PWD/$OUT:/ppa:Z" "$UPLOAD_IMAGE" bash -c \
     "apt-get update -qq && apt-get install -y -qq dput >/dev/null 2>&1 && cd /ppa && dput -u $FORCE $PPA ${changes_files[*]}"
 
 cat <<MSG
