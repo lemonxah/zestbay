@@ -10,6 +10,7 @@ TextField {
     leftPadding: 6
     rightPadding: 8
     selectByMouse: true
+    hoverEnabled: true
     font.family: Theme.fontMono
     font.pixelSize: Theme.sizeValue
     color: Theme.textPrimary
@@ -19,6 +20,6 @@ TextField {
         radius: Theme.radiusSmall
         color: Theme.bgInset
         border.width: 1
-        border.color: control.activeFocus ? Theme.accent : Theme.borderStrong
+        border.color: control.activeFocus ? Theme.accent : control.hovered ? Theme.borderHover : Theme.borderStrong
     }
 }

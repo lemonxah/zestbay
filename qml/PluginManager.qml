@@ -122,7 +122,7 @@ ZbWindow {
 
                         width: ListView.view.width
                         height: Theme.rowRule
-                        color: selected || pluginMouse.containsMouse ? Theme.bgHover : "transparent"
+                        color: selected ? Theme.accentFaint : pluginMouse.containsMouse ? Theme.hoverOverlay : "transparent"
 
                         Rectangle {
                             visible: pluginRow.selected

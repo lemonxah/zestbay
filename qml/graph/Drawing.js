@@ -351,7 +351,7 @@ function drawSubgraphFooter(graph, ctx, node, nx, ny, nw, nh) {
     var inherited = !own && node.subgraphBypassed === true;
     var hoverB = graph.hoveredButton === node.id + ":sgbypass";
     graph.roundRectPath(ctx, bb.x, bb.y, bb.w, bb.h, graph.theme.radiusSmall);
-    ctx.fillStyle = "" + (own || inherited ? graph.theme.bypassFaint : (hoverB ? graph.theme.borderStrong : graph.theme.bgSubtle));
+    ctx.fillStyle = "" + (own || inherited ? graph.theme.bypassFaint : (hoverB ? graph.theme.subtleHover : graph.theme.bgSubtle));
     ctx.fill();
     ctx.font = graph.fontSpec(own ? 600 : 500, 11, false);
     ctx.fillStyle = "" + (own || inherited ? graph.theme.bypass : graph.theme.textMuted);
@@ -361,7 +361,7 @@ function drawSubgraphFooter(graph, ctx, node, nx, ny, nw, nh) {
     var ob = btns[1];
     var hoverO = graph.hoveredButton === node.id + ":open";
     graph.roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, graph.theme.radiusSmall);
-    ctx.fillStyle = "" + (hoverO ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fillStyle = "" + (hoverO ? graph.theme.subtleHover : graph.theme.bgSubtle);
     ctx.fill();
     ctx.font = graph.fontSpec(500, 11, false);
     var openTxt = graph.elide(ctx, "Open subgraph", ob.w - 12 - 18 - 12);
@@ -385,7 +385,7 @@ function drawPresetRow(graph, ctx, node, nx, ny, nh) {
     var hoverName = graph.hoveredButton === node.id + ":preset";
     var hoverSave = graph.hoveredButton === node.id + ":presetsave";
     graph.roundRectPath(ctx, prr.name.x, prr.name.y, prr.name.w, prr.name.h, graph.theme.radiusSmall);
-    ctx.fillStyle = "" + (hoverName ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fillStyle = "" + (hoverName ? graph.theme.subtleHover : graph.theme.bgSubtle);
     ctx.fill();
     var hasName = pinfo.name !== "";
     var label = hasName ? (pinfo.isDefault ? "\u2605 " : "") + pinfo.name + (pinfo.modified ? " *" : "") : (pinfo.count > 0 ? "Preset\u2026" : "No presets");
@@ -404,7 +404,7 @@ function drawPresetRow(graph, ctx, node, nx, ny, nh) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
     graph.roundRectPath(ctx, prr.save.x, prr.save.y, prr.save.w, prr.save.h, graph.theme.radiusSmall);
-    ctx.fillStyle = "" + (hoverSave ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fillStyle = "" + (hoverSave ? graph.theme.subtleHover : graph.theme.bgSubtle);
     ctx.fill();
     ctx.font = graph.fontSpec(500, 11, false);
     ctx.fillStyle = "" + graph.theme.textIcon;
@@ -426,7 +426,7 @@ function drawPluginFooter(graph, ctx, node, nx, ny, nw, nh) {
         var byp = bt.key === "bypass" && bypassed;
         var bypSg = bt.key === "bypass" && !bypassed && node.subgraphBypassed === true;
         graph.roundRectPath(ctx, bt.x, bt.y, bt.w, bt.h, graph.theme.radiusSmall);
-        ctx.fillStyle = "" + (on ? graph.theme.accentFaint : byp || bypSg ? graph.theme.bypassFaint : (hoverB ? graph.theme.borderStrong : graph.theme.bgSubtle));
+        ctx.fillStyle = "" + (on ? graph.theme.accentFaint : byp || bypSg ? graph.theme.bypassFaint : (hoverB ? graph.theme.subtleHover : graph.theme.bgSubtle));
         ctx.fill();
         var txt = bt.key === "onoff" ? (enabled ? "On" : "Off") : bt.key === "bypass" ? "Bypass" : bt.key === "ui" ? "UI" : "Params";
         var col = on ? graph.theme.accent : byp || bypSg ? graph.theme.bypass : bt.key === "ui" && !hasUi ? graph.theme.textDisabled : bt.key === "onoff" || bt.key === "bypass" ? graph.theme.textMuted : graph.theme.textIcon;
@@ -461,7 +461,7 @@ function drawProfileRow(graph, ctx, node, nx, ny, nw, nh) {
     ctx.fillStyle = "" + graph.theme.borderHairline;
     ctx.fillRect(nx + 1, pr.row.y, nw - 2, 1);
     graph.roundRectPath(ctx, b.x, b.y, b.w, b.h, graph.theme.radiusSmall);
-    ctx.fillStyle = "" + (hover ? graph.theme.borderStrong : graph.theme.bgSubtle);
+    ctx.fillStyle = "" + (hover ? graph.theme.subtleHover : graph.theme.bgSubtle);
     ctx.fill();
     graph.drawGlyph(ctx, "settings", b.x + 6, b.y + (b.h - 12) / 2, 12, graph.theme.textIcon);
     ctx.font = graph.fontSpec(500, 11, false);
@@ -484,7 +484,7 @@ function drawVolumeRow(graph, ctx, node, nx, ny, nw, nh, kind) {
     ctx.fillRect(nx + 1, vr.row.y, nw - 2, 1);
     if (hoverMute) {
         graph.roundRectPath(ctx, vr.mute.x, vr.mute.y, vr.mute.w, vr.mute.h, graph.theme.radiusSmall);
-        ctx.fillStyle = "" + graph.theme.bgHover;
+        ctx.fillStyle = "" + graph.theme.subtleHover;
         ctx.fill();
     }
     var iconCol = muted ? graph.theme.textDestructive : (hoverMute ? graph.theme.textPrimary : (canMute ? graph.theme.textIcon : graph.theme.textDisabled));

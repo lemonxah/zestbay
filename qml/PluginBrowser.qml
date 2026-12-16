@@ -348,7 +348,7 @@ ZbWindow {
 
                     width: ListView.view.width
                     height: Theme.rowPlugin
-                    color: active ? Theme.bgHover : "transparent"
+                    color: active ? Theme.hoverOverlay : "transparent"
 
                     MouseArea {
                         anchors.fill: parent

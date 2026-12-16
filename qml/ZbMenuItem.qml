@@ -10,6 +10,7 @@ MenuItem {
 
     implicitHeight: Theme.menuItemHeight
     implicitWidth: Theme.menuWidth - 12
+    hoverEnabled: true
     leftPadding: 10
     rightPadding: 10
     font.family: Theme.fontSans
@@ -90,6 +91,7 @@ MenuItem {
         anchors.fill: parent
         enabled: control.checkable && control.enabled
         visible: enabled
+        hoverEnabled: false
         cursorShape: Qt.PointingHandCursor
         onClicked: control.toggled()
     }
@@ -107,6 +109,6 @@ MenuItem {
     background: Rectangle {
         implicitHeight: Theme.menuItemHeight
         radius: Theme.radiusSmall
-        color: control.highlighted && control.enabled ? Theme.bgHover : "transparent"
+        color: (control.highlighted || control.hovered) && control.enabled ? Theme.menuHover : "transparent"
     }
 }

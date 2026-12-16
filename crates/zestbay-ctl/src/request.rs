@@ -1,7 +1,8 @@
 use zestbay_ctl::{PluginAction, Request, Switch, TrayLook, VdevKind, WindowAction};
 
 use crate::cli::{
-    Command, PluginCommand, PluginsCommand, RuleCommand, RulesCommand, SessionCommand, SubgraphCommand, SwitchArg, VdevCommand,
+    Command, ExtCommand, PluginCommand, PluginsCommand, RuleCommand, RulesCommand, SessionCommand, SubgraphCommand, SwitchArg,
+    VdevCommand,
 };
 
 #[cfg(test)]
@@ -51,6 +52,9 @@ pub(crate) fn request_for(command: Command) -> Result<Request, String> {
         Command::Session { action } => session_request(action.unwrap_or(SessionCommand::Show)),
         Command::Subgraph { action } => subgraph_request(action.unwrap_or(SubgraphCommand::List)),
         Command::Vdev { action } => vdev_request(action.unwrap_or(VdevCommand::List)),
+        Command::Ext { action } => ext_request(action.unwrap_or(ExtCommand::List)),
+        Command::Watch { events } => Request::Subscribe { events },
+        Command::Notify { title, body } => Request::Notify { title, body: body.unwrap_or_default() },
         Command::Show => Request::Window { action: WindowAction::Show },
         Command::Hide => Request::Window { action: WindowAction::Hide },
         Command::Toggle => Request::Window { action: WindowAction::Toggle },
@@ -143,6 +147,22 @@ fn subgraph_request(action: SubgraphCommand) -> Request {
             state: state.map(Switch::from).unwrap_or(Switch::On),
         },
         SubgraphCommand::Unbypass { subgraph } => Request::SubgraphBypass { subgraph, state: Switch::Off },
+    }
+}
+
+fn ext_request(action: ExtCommand) -> Request {
+    match action {
+        ExtCommand::List => Request::Extensions,
+        ExtCommand::Enable { extension } => Request::ExtensionSet { extension, state: Switch::On },
+        ExtCommand::Disable { extension } => Request::ExtensionSet { extension, state: Switch::Off },
+        ExtCommand::Restart { extension } => Request::ExtensionRestart { extension },
+        ExtCommand::Run { extension, action } => Request::ExtensionRun { extension, action },
+        ExtCommand::Search { query, refresh } => Request::ExtensionMarket {
+            query: (!query.is_empty()).then(|| query.join(" ")),
+            refresh,
+        },
+        ExtCommand::Install { extension } => Request::ExtensionInstall { extension },
+        ExtCommand::Uninstall { extension } => Request::ExtensionUninstall { extension },
     }
 }
 

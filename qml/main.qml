@@ -521,6 +521,7 @@ ZbWindow {
         onSnapshotRules: ruleEditor.confirmSnapshot()
         onOpenPreferences: preferencesDialog.open()
         onOpenPluginManager: pluginManagerDialog.open()
+        onOpenExtensions: extensionsWindow.open()
         onOpenMidiMappings: midiMappingsDialog.open()
         onOpenCpuOverlay: cpuOverlayDialog.open()
         onOpenRestartPipewire: restartPipewireDialog.open()
@@ -580,6 +581,11 @@ ZbWindow {
 
     PluginManager {
         id: pluginManagerDialog
+        controller: controller
+    }
+
+    ExtensionsWindow {
+        id: extensionsWindow
         controller: controller
     }
 

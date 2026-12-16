@@ -15,13 +15,13 @@ ScrollBar {
         implicitWidth: Theme.scrollBarWidth - 4
         implicitHeight: Theme.scrollBarWidth - 4
         radius: Math.min(width, height) / 2
-        color: control.pressed ? Theme.textMuted
-             : control.hovered ? Theme.textDisabled
+        color: control.pressed ? Theme.textSecondary
+             : control.hovered ? Theme.textMuted
              : Theme.borderStrong
     }
 
     background: Rectangle {
         radius: Math.min(width, height) / 2
-        color: control.hovered || control.pressed ? Theme.bgSubtle : "transparent"
+        color: control.hovered || control.pressed ? Theme.hoverOverlay : "transparent"
     }
 }

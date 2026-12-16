@@ -108,6 +108,13 @@ impl qobject::AppController {
             OscAction::Bypass { plugin, bypassed } => self.as_mut().osc_bypass_plugin(plugin, bypassed),
             OscAction::Toggle { plugin } => self.as_mut().osc_toggle_plugin(plugin),
             OscAction::SubgraphBypass { subgraph, bypassed } => self.as_mut().osc_bypass_subgraph(subgraph, bypassed),
+            OscAction::ExtensionAction { extension, action } => match self.run_extension_action(&extension, &action) {
+                Ok(_) => true,
+                Err(e) => {
+                    log::debug!("OSC: {e}");
+                    false
+                }
+            },
             OscAction::Param {
                 plugin,
                 param,

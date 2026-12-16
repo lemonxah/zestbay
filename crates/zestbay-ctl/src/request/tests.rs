@@ -138,3 +138,36 @@ fn guarded_and_invalid_commands() {
     assert!(parse(&["plugin", "volume", "x", "gain", "--clear"]).is_err());
     assert!(parse(&["plugin", "volume", "x", "gain", "--scale", "loud"]).is_err());
 }
+
+#[test]
+fn extension_commands_map_to_requests() {
+    assert_eq!(parse(&["ext"]).unwrap(), Request::Extensions);
+    assert_eq!(parse(&["extensions"]).unwrap(), Request::Extensions);
+    assert_eq!(
+        parse(&["ext", "enable", "chains"]).unwrap(),
+        Request::ExtensionSet { extension: "chains".into(), state: Switch::On }
+    );
+    assert_eq!(
+        parse(&["ext", "disable", "chains"]).unwrap(),
+        Request::ExtensionSet { extension: "chains".into(), state: Switch::Off }
+    );
+    assert_eq!(parse(&["ext", "restart", "chains"]).unwrap(), Request::ExtensionRestart { extension: "chains".into() });
+    assert_eq!(
+        parse(&["ext", "run", "chains", "next"]).unwrap(),
+        Request::ExtensionRun { extension: "chains".into(), action: "next".into() }
+    );
+    assert!(parse(&["ext", "run", "chains"]).is_err());
+    assert_eq!(parse(&["ext", "search"]).unwrap(), Request::ExtensionMarket { query: None, refresh: false });
+    assert_eq!(
+        parse(&["ext", "search", "tray", "menu", "--refresh"]).unwrap(),
+        Request::ExtensionMarket { query: Some("tray menu".into()), refresh: true }
+    );
+    assert_eq!(parse(&["ext", "install", "notifier"]).unwrap(), Request::ExtensionInstall { extension: "notifier".into() });
+    assert_eq!(parse(&["ext", "uninstall", "notifier"]).unwrap(), Request::ExtensionUninstall { extension: "notifier".into() });
+    assert_eq!(parse(&["notify", "Hi"]).unwrap(), Request::Notify { title: "Hi".into(), body: String::new() });
+    assert_eq!(parse(&["watch"]).unwrap(), Request::Subscribe { events: Vec::new() });
+    assert_eq!(
+        parse(&["watch", "node", "plugin-changed"]).unwrap(),
+        Request::Subscribe { events: vec!["node".into(), "plugin-changed".into()] }
+    );
+}

@@ -26,7 +26,7 @@ Rectangle {
                 width: label.implicitWidth + 20
                 height: Theme.segmentedInner
                 radius: Theme.radiusSmall
-                color: active ? Theme.bgSubtle : (mouse.containsMouse ? Theme.bgHover : "transparent")
+                color: active ? Theme.bgSubtle : (mouse.containsMouse ? Qt.tint(Theme.bgInset, Theme.tint(Theme.textPrimary, Theme.dark ? 0.07 : 0.06)) : "transparent")
                 Text {
                     id: label
                     anchors.centerIn: parent

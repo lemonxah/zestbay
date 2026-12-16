@@ -63,6 +63,7 @@ fn qml_module() -> QmlModule {
         .qml_file("qml/PrefsPluginFoldersSection.qml")
         .qml_file("qml/PrefsVolumeSection.qml")
         .qml_file("qml/PrefsOscSection.qml")
+        .qml_file("qml/ExtensionsWindow.qml")
         .qml_file("qml/PrefsAppearanceSection.qml")
         .qml_file("qml/PrefsGraphSection.qml")
         .qml_file("qml/PrefsTimingSection.qml")

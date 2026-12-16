@@ -9,6 +9,7 @@ use crate::tray_icon::{COLORS, IconStyle, Look};
 
 mod app_menu;
 mod app_tray;
+mod ext_menu;
 mod scroll;
 mod volume_icon;
 mod volume_menu;
@@ -42,6 +43,7 @@ pub enum TrayAction {
     IconStyle(String, IconStyle),
     IconColor(String, String),
     IconLetter(String, bool),
+    Extension { ext: String, item: String, checked: Option<bool> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +106,7 @@ pub struct TrayState {
     pub exclusive: Arc<AtomicBool>,
     pub actions: Arc<Mutex<Vec<TrayAction>>>,
     pub master: Arc<Mutex<Option<VolumeEntry>>>,
+    extension_menus: Arc<Mutex<Vec<crate::extensions::TrayMenu>>>,
     volume_icons: Arc<Mutex<Option<Sender<Vec<VolumeEntry>>>>>,
     sent_icons: Arc<Mutex<Option<Vec<VolumeEntry>>>>,
     handle: Arc<Mutex<Option<ksni::blocking::Handle<ZestBayTray>>>>,
@@ -122,6 +125,7 @@ impl TrayState {
             exclusive: Arc::new(AtomicBool::new(true)),
             actions: Arc::new(Mutex::new(Vec::new())),
             master: Arc::new(Mutex::new(None)),
+            extension_menus: Arc::new(Mutex::new(Vec::new())),
             volume_icons: Arc::new(Mutex::new(None)),
             sent_icons: Arc::new(Mutex::new(None)),
             handle: Arc::new(Mutex::new(None)),
@@ -133,6 +137,21 @@ impl TrayState {
             let mut master = self.master.lock().unwrap_or_else(|e| e.into_inner());
             if *master != entry {
                 *master = entry;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.refresh();
+        }
+    }
+
+    pub fn set_extension_menus(&self, menus: Vec<crate::extensions::TrayMenu>) {
+        let changed = {
+            let mut current = self.extension_menus.lock().unwrap_or_else(|e| e.into_inner());
+            if *current != menus {
+                *current = menus;
                 true
             } else {
                 false

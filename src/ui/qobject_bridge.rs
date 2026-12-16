@@ -293,6 +293,36 @@ pub mod qobject {
         fn update_subgraph(self: Pin<&mut Self>, subgraph_id: QString, config_json: QString);
         #[qinvokable]
         fn set_subgraph_bypass(self: Pin<&mut Self>, subgraph_id: QString, bypassed: bool);
+
+        #[qinvokable]
+        fn get_extensions_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn set_extension_enabled(self: Pin<&mut Self>, id: QString, enabled: bool) -> QString;
+
+        #[qinvokable]
+        fn restart_extension(self: Pin<&mut Self>, id: QString) -> QString;
+
+        #[qinvokable]
+        fn extensions_folder(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn extension_catalog_json(self: Pin<&mut Self>, query: QString) -> QString;
+
+        #[qinvokable]
+        fn refresh_extension_catalog(self: Pin<&mut Self>, force: bool);
+
+        #[qinvokable]
+        fn install_extension(self: Pin<&mut Self>, id: QString) -> QString;
+
+        #[qinvokable]
+        fn uninstall_extension(self: Pin<&mut Self>, id: QString) -> QString;
+
+        #[qinvokable]
+        fn extension_node_menu_json(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
+        fn run_extension_node_item(self: Pin<&mut Self>, ext: QString, item: QString, node_json: QString);
         #[qinvokable]
         fn ungroup_subgraph(self: Pin<&mut Self>, subgraph_id: QString);
         #[qinvokable]
@@ -556,6 +586,9 @@ pub mod qobject {
         fn subgraphs_changed(self: Pin<&mut AppController>);
 
         #[qsignal]
+        fn extensions_changed(self: Pin<&mut AppController>);
+
+        #[qsignal]
         fn session_changing(self: Pin<&mut AppController>);
 
         #[qsignal]
@@ -767,6 +800,7 @@ pub struct AppControllerRust {
 
     osc: Option<crate::osc::OscServer>,
     control: Option<crate::control::ControlServer>,
+    extensions: Option<crate::extensions::Extensions>,
     default_node_key: Option<String>,
     window_shown: bool,
 
@@ -866,6 +900,7 @@ impl Default for AppControllerRust {
             plugins_frozen: false,
             osc: None,
             control: None,
+            extensions: None,
             default_node_key: None,
             window_shown: true,
             volumes: crate::volume::VolumeConfig::default(),
@@ -883,6 +918,7 @@ impl Default for AppControllerRust {
 mod config;
 mod control;
 mod events;
+mod extensions;
 mod graph_model;
 mod hw_memory;
 mod keys;

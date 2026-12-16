@@ -2,6 +2,7 @@ use serde_json::Value;
 use zestbay_ctl::Request;
 
 mod app;
+mod ext;
 mod graph;
 mod plugins;
 mod rules;
@@ -100,8 +101,23 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::Window { .. } => app::window(data),
         Request::Quit => println!("ZestBay is quitting"),
         Request::Restart => println!("ZestBay is restarting"),
+        Request::Subscribe { .. } => println!("Watching for changes"),
+        Request::Hello { .. }
+        | Request::ExtensionMenu { .. }
+        | Request::ExtensionNodeMenu { .. }
+        | Request::ExtensionActions { .. } => println!("OK"),
+        Request::Extensions => ext::list(data),
+        Request::ExtensionSet { .. } => ext::switched(data),
+        Request::ExtensionRestart { .. } => ext::restarted(data),
+        Request::ExtensionRun { .. } => ext::ran(data),
+        Request::ExtensionMarket { .. } => ext::market(data),
+        Request::ExtensionInstall { .. } => ext::installed(data),
+        Request::ExtensionUninstall { .. } => println!("Uninstalled {}", s(data, "uninstalled")),
+        Request::Notify { .. } => println!("Notification shown"),
     }
 }
+
+pub(crate) use ext::event as print_event;
 
 pub(crate) fn empty_note(request: &Request, data: &Value) -> Option<&'static str> {
     let empty = |v: &Value| v.as_array().is_some_and(|a| a.is_empty());
@@ -112,6 +128,8 @@ pub(crate) fn empty_note(request: &Request, data: &Value) -> Option<&'static str
         Request::Catalog { .. } if empty(&data["plugins"]) => Some("No plugins match"),
         Request::Subgraphs if empty(data) => Some("No subgraphs"),
         Request::Vdevs if empty(data) => Some("No virtual devices"),
+        Request::Extensions if empty(data) => Some("No extensions installed"),
+        Request::ExtensionMarket { .. } if empty(&data["entries"]) => Some("No extensions match"),
         Request::Tray { node: None, .. } if empty(&data["nodes"]) => Some("No volume icons in the tray"),
         Request::Presets { .. } if empty(&data["presets"]) => Some("No presets"),
         Request::Params { .. } if empty(&data["params"]) && empty(&data["outputs"]) => Some("No parameters"),

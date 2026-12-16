@@ -5,6 +5,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+pub mod ext;
+
+pub use ext::{ActionDef, MenuItem, MenuKind, NodeKind, NodeMenuItem};
+
 pub const CONFIG_DIR_ENV: &str = "ZESTBAY_CONFIG_DIR";
 pub const SOCKET_ENV: &str = "ZESTBAY_SOCKET";
 pub const MAX_LINE: usize = 1 << 20;
@@ -245,6 +249,58 @@ pub enum Request {
     },
     Quit,
     Restart,
+    Subscribe {
+        #[serde(default)]
+        events: Vec<String>,
+    },
+    Hello {
+        extension: String,
+        #[serde(default)]
+        protocol: u32,
+    },
+    ExtensionMenu {
+        #[serde(default)]
+        items: Vec<MenuItem>,
+        #[serde(default)]
+        inline: bool,
+    },
+    ExtensionNodeMenu {
+        #[serde(default)]
+        items: Vec<NodeMenuItem>,
+    },
+    ExtensionActions {
+        #[serde(default)]
+        actions: Vec<ActionDef>,
+    },
+    Extensions,
+    ExtensionSet {
+        extension: String,
+        state: Switch,
+    },
+    ExtensionRestart {
+        extension: String,
+    },
+    ExtensionRun {
+        extension: String,
+        action: String,
+    },
+    ExtensionMarket {
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        refresh: bool,
+    },
+    ExtensionInstall {
+        extension: String,
+    },
+    ExtensionUninstall {
+        extension: String,
+    },
+    Notify {
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
 }
 
 impl Request {
@@ -265,6 +321,9 @@ impl Request {
                 | Request::Sessions
                 | Request::Subgraphs
                 | Request::Vdevs
+                | Request::Subscribe { .. }
+                | Request::Extensions
+                | Request::ExtensionMarket { .. }
                 | Request::Volume { value: None, .. }
                 | Request::Master { value: None }
                 | Request::Tempo {
@@ -294,10 +353,23 @@ impl Request {
             } if options.is_empty()
         ) || matches!(self, Request::Tray { state: None, look, .. } if look.is_empty())
     }
+
+    pub fn is_extension_setup(&self) -> bool {
+        matches!(
+            self,
+            Request::Hello { .. }
+                | Request::ExtensionMenu { .. }
+                | Request::ExtensionNodeMenu { .. }
+                | Request::ExtensionActions { .. }
+                | Request::Notify { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Response {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<serde_json::Value>,
     pub ok: bool,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub data: serde_json::Value,
@@ -308,6 +380,7 @@ pub struct Response {
 impl Response {
     pub fn ok(data: serde_json::Value) -> Self {
         Self {
+            id: None,
             ok: true,
             data,
             error: None,
@@ -316,6 +389,7 @@ impl Response {
 
     pub fn err(message: impl Into<String>) -> Self {
         Self {
+            id: None,
             ok: false,
             data: serde_json::Value::Null,
             error: Some(message.into()),
@@ -469,6 +543,22 @@ mod tests {
     }
 
     #[test]
+    fn extension_requests_read_with_defaults() {
+        let hello: Request = serde_json::from_str(r#"{"cmd":"hello","extension":"chains"}"#).unwrap();
+        assert_eq!(hello, Request::Hello { extension: "chains".into(), protocol: 0 });
+        let sub: Request = serde_json::from_str(r#"{"cmd":"subscribe"}"#).unwrap();
+        assert_eq!(sub, Request::Subscribe { events: Vec::new() });
+        let menu: Request = serde_json::from_str(
+            r#"{"cmd":"extension-menu","items":[{"id":"a","label":"A","kind":"check","checked":true}]}"#,
+        )
+        .unwrap();
+        let Request::ExtensionMenu { items, inline } = menu else { panic!("not a menu") };
+        assert!(!inline);
+        assert_eq!(items[0].kind, MenuKind::Check);
+        assert!(items[0].checked);
+    }
+
+    #[test]
     fn socket_names_depend_on_the_config_dir() {
         let default = socket_path(None);
         assert!(default.ends_with("control.sock"));
@@ -506,6 +596,11 @@ mod tests {
             .is_read_only()
         );
         assert!(!Request::Quit.is_read_only());
+        assert!(Request::Subscribe { events: Vec::new() }.is_read_only());
+        assert!(Request::Extensions.is_read_only());
+        assert!(!Request::ExtensionRun { extension: "x".into(), action: "y".into() }.is_read_only());
+        assert!(Request::ExtensionMenu { items: Vec::new(), inline: false }.is_extension_setup());
+        assert!(!Request::Status.is_extension_setup());
         assert!(Request::Master { value: None }.is_read_only());
         assert!(Request::Tempo { bpm: None, signature: None, follow: None, tap: false }.is_read_only());
         assert!(!Request::Tempo { bpm: Some("120".into()), signature: None, follow: None, tap: false }.is_read_only());

@@ -66,11 +66,11 @@ Button {
             if (control.kind === "primary")
                 return control.hovered || control.down ? Theme.accentHover : Theme.accent
             if (control.kind === "subtle")
-                return control.hovered || control.down ? Theme.borderStrong : Theme.bgSubtle
-            return control.hovered || control.down ? Theme.bgHover : Theme.bgRaised
+                return control.hovered || control.down ? Theme.subtleHover : Theme.bgSubtle
+            return control.hovered || control.down ? Theme.controlHover : Theme.bgRaised
         }
         border.width: control.kind === "ghost" ? 1 : 0
-        border.color: Theme.borderStrong
+        border.color: control.hovered || control.down ? Theme.borderHover : Theme.borderStrong
 
         Rectangle {
             visible: control.visualFocus

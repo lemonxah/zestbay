@@ -24,9 +24,9 @@ ColumnLayout {
             implicitHeight: 22
             implicitWidth: chipRow.implicitWidth + 14
             radius: Theme.radiusSmall
-            color: chipMouse.containsMouse ? Theme.bgHover : "transparent"
+            color: chipMouse.containsMouse ? Theme.hoverOverlay : "transparent"
             border.width: 1
-            border.color: Theme.borderStrong
+            border.color: chipMouse.containsMouse ? Theme.borderHover : Theme.borderStrong
 
             Row {
                 id: chipRow

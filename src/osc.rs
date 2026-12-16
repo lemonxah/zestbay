@@ -32,6 +32,10 @@ pub enum OscAction {
         subgraph: String,
         bypassed: bool,
     },
+    ExtensionAction {
+        extension: String,
+        action: String,
+    },
     Param {
         plugin: String,
         param: String,
@@ -167,6 +171,12 @@ pub fn parse(addr: &str, args: &[OscType]) -> Result<OscAction, String> {
             subgraph: subgraph.to_string(),
             bypassed: args.first().and_then(number).is_none_or(|v| v > 0.5),
         }),
+        [r, "ext", extension, action] if *r == ROOT && !extension.is_empty() && !action.is_empty() => {
+            match args.first().and_then(number) {
+                Some(v) if v <= 0.5 => Err("action release ignored".into()),
+                _ => Ok(OscAction::ExtensionAction { extension: extension.to_string(), action: action.to_string() }),
+            }
+        }
         [r, "sessions"] if *r == ROOT => Ok(OscAction::ListSessions),
         [r, "session", "load"] if *r == ROOT => args
             .first()
@@ -381,6 +391,20 @@ mod tests {
             })
         );
         assert!(parse("/zestbay/subgraph//bypass", &[]).is_err());
+    }
+
+    #[test]
+    fn extension_actions_run_on_press() {
+        assert_eq!(
+            parse("/zestbay/ext/chains/next", &[]),
+            Ok(OscAction::ExtensionAction { extension: "chains".into(), action: "next".into() })
+        );
+        assert_eq!(
+            parse("/zestbay/ext/chains/next", &f(1.0)),
+            Ok(OscAction::ExtensionAction { extension: "chains".into(), action: "next".into() })
+        );
+        assert!(parse("/zestbay/ext/chains/next", &f(0.0)).is_err());
+        assert!(parse("/zestbay/ext//next", &[]).is_err());
     }
 
     #[test]

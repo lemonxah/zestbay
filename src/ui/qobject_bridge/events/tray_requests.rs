@@ -57,6 +57,10 @@ impl qobject::AppController {
                     self.as_mut().toggle_patchbay_exclusive(on);
                     None
                 }
+                TrayAction::Extension { ext, item, checked } => {
+                    self.extension_tray_clicked(&ext, &item, checked);
+                    None
+                }
                 other => {
                     self.as_mut().handle_volume_tray_action(other);
                     None

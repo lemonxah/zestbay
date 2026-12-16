@@ -37,7 +37,7 @@ Item {
             onClicked: graph.requestAutoLayout(graph.shiftHeld)
             background: Rectangle {
                 radius: Theme.radiusSmall
-                color: autoLayoutCell.down ? Theme.borderStrong : autoLayoutCell.hovered ? Theme.bgHover : "transparent"
+                color: autoLayoutCell.down ? Theme.borderStrong : autoLayoutCell.hovered ? Theme.hoverOverlay : "transparent"
             }
             contentItem: Item {
                 ZbIcon {
@@ -76,7 +76,7 @@ Item {
             onClicked: graph.showShortcuts()
             background: Rectangle {
                 radius: width / 2
-                color: helpCell.down ? Theme.borderStrong : helpCell.hovered ? Theme.bgHover : "transparent"
+                color: helpCell.down ? Theme.borderStrong : helpCell.hovered ? Theme.hoverOverlay : "transparent"
             }
             contentItem: Text {
                 text: "?"
@@ -115,7 +115,7 @@ Item {
             onClicked: graph.mixerOpen = !graph.mixerOpen
             background: Rectangle {
                 radius: width / 2
-                color: mixerCell.down ? Theme.borderStrong : mixerCell.hovered && !graph.mixerOpen ? Theme.bgHover : "transparent"
+                color: mixerCell.down ? Theme.borderStrong : mixerCell.hovered && !graph.mixerOpen ? Theme.hoverOverlay : "transparent"
             }
             contentItem: Item {
                 ZbIcon {

@@ -15,7 +15,7 @@ Slider {
         width: control.availableWidth
         height: 4
         radius: 2
-        color: Theme.borderStrong
+        color: control.hovered || control.pressed ? Theme.borderHover : Theme.borderStrong
         Rectangle {
             width: control.visualPosition * parent.width
             height: parent.height
@@ -30,10 +30,10 @@ Slider {
         width: 14
         height: 14
         radius: 7
-        color: Theme.accent
+        color: control.hovered || control.pressed ? Theme.accentHover : Theme.accent
         border.width: 2
         border.color: Theme.bgSurface
-        scale: control.pressed ? 1.1 : 1
+        scale: control.pressed ? 1.15 : control.hovered ? 1.1 : 1
         Rectangle {
             visible: control.visualFocus
             anchors.fill: parent

@@ -18,6 +18,8 @@ TestCase {
         signal session_changing()
         signal session_changed()
         signal subgraphs_changed()
+        signal extensions_changed()
+        property string extensionItems: "[]"
         property bool meter: false
         property bool card: false
         property bool cardBypassed: false
@@ -68,6 +70,8 @@ TestCase {
         function connect_ports(outPort, inPort) { commands.push(["connect", outPort, inPort]); }
         function disconnect_link(id) { commands.push(["disconnect", id]); }
         function set_subgraph_bypass(id, on) { commands.push(["sgbypass", id, on]); }
+        function extension_node_menu_json() { return extensionItems; }
+        function run_extension_node_item(ext, item, node) { commands.push(["extnode", ext, item, JSON.parse(node).kind, JSON.parse(node).id]); }
     }
 
     Component {
@@ -89,6 +93,7 @@ TestCase {
         backend.pinned = "[]";
         backend.viewport = "{}";
         backend.commands = [];
+        backend.extensionItems = "[]";
         graph = createTemporaryObject(graphComponent, testCase);
         verify(graph !== null);
         graph.refreshData();
@@ -248,5 +253,25 @@ TestCase {
         verify(waitForRendering(graph));
         mouseClick(graph, screen.x, screen.y, Qt.LeftButton);
         compare(backend.commands[backend.commands.length - 1], ["sgbypass", "sg-1", false]);
+    }
+
+    function test_extension_node_menu_items() {
+        var menu = graph.elements.nodeContextMenu;
+        compare(menu.extensionShown.length, 0);
+        backend.extensionItems = JSON.stringify([
+            {ext: "chains", extName: "Chains", id: "pick", label: "Make active", nodes: ["plugin", "subgraph"]},
+            {ext: "chains", extName: "Chains", id: "dev", label: "Device only", nodes: ["device"]}
+        ]);
+        backend.extensions_changed();
+        compare(menu.extensionItems.length, 2);
+        var screen = graph.toScreen(graph.nodePositions[2].x + 30, graph.nodePositions[2].y + 10);
+        mouseClick(graph, screen.x, screen.y, Qt.RightButton);
+        tryCompare(menu, "opened", true);
+        compare(menu.extensionKind, "plugin");
+        compare(menu.extensionShown.length, 1);
+        compare(menu.extensionShown[0].id, "pick");
+        menu.runExtensionItem(menu.extensionShown[0]);
+        compare(backend.commands[backend.commands.length - 1], ["extnode", "chains", "pick", "plugin", 2]);
+        menu.close();
     }
 }

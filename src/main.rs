@@ -2,6 +2,7 @@ mod app_start;
 mod cli;
 mod color_scheme;
 mod control;
+mod extensions;
 mod hw_memory;
 mod key_bindings;
 mod restart;

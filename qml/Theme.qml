@@ -91,6 +91,11 @@ QtObject {
     readonly property color borderPanel:    pick("borderPanel", dark ? "#262b33" : "#dde0e5")
     readonly property color gridDot:        pick("gridDot", dark ? "#3a404b" : "#b9bec7")
     readonly property color menuSeparator:  dark ? borderStrong : borderHairline
+    readonly property color menuHover:      Qt.tint(bgMenu, tint(textPrimary, dark ? 0.10 : 0.08))
+    readonly property color controlHover:   Qt.tint(bgRaised, tint(textPrimary, dark ? 0.10 : 0.08))
+    readonly property color borderHover:    Qt.tint(borderStrong, tint(textPrimary, dark ? 0.22 : 0.18))
+    readonly property color subtleHover:    Qt.tint(bgSubtle, tint(textPrimary, dark ? 0.14 : 0.12))
+    readonly property color hoverOverlay:   tint(textPrimary, dark ? 0.10 : 0.08)
 
     readonly property color textPrimary:     pick("textPrimary", dark ? "#e8eaee" : "#1a1d23")
     readonly property color textStrong:      pick("textStrong", dark ? "#f2f3f5" : "#14161a")

@@ -2,7 +2,7 @@ use super::*;
 use zestbay_ctl::Switch;
 
 impl qobject::AppController {
-    fn subgraph_json(&self, def: &SubgraphDef) -> Value {
+    pub(super) fn subgraph_json(&self, def: &SubgraphDef) -> Value {
         let sgs = &self.rust().subgraphs;
         json!({
             "id": def.id,

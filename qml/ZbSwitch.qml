@@ -22,7 +22,8 @@ Switch {
         implicitWidth: control.trackW
         implicitHeight: control.trackH
         radius: height / 2
-        color: control.checked ? Theme.accent : Theme.switchTrackOff
+        color: control.checked ? (control.hovered ? Theme.accentHover : Theme.accent)
+                              : (control.hovered ? Qt.tint(Theme.switchTrackOff, Theme.tint(Theme.textPrimary, Theme.dark ? 0.16 : 0.12)) : Theme.switchTrackOff)
         opacity: control.enabled ? 1 : 0.5
         Behavior on color { ColorAnimation { duration: 120 } }
 

@@ -14,6 +14,7 @@ Rectangle {
     signal snapshotRules
     signal openPreferences
     signal openPluginManager
+    signal openExtensions
     signal openMidiMappings
     signal openCpuOverlay
     signal openRestartPipewire
@@ -267,6 +268,10 @@ Rectangle {
                 ZbMenuItem {
                     text: "Manage plugins…"
                     onTriggered: toolbar.openPluginManager()
+                }
+                ZbMenuItem {
+                    text: "Extensions…"
+                    onTriggered: toolbar.openExtensions()
                 }
                 ZbMenuItem {
                     text: "MIDI mappings…"

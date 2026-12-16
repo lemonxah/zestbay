@@ -228,6 +228,7 @@ impl qobject::AppController {
 
     pub fn request_quit(mut self: Pin<&mut Self>) {
         log::info!("Quit requested");
+        self.as_mut().stop_extensions();
         self.as_mut().rust_mut().control = None;
         self.as_mut().release_held_keys();
         self.as_mut().save_session_now();

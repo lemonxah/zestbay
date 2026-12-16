@@ -4,6 +4,7 @@ use crate::volume::{self as vol, parse_level};
 use zestbay_ctl::{PluginAction, Request, Response, VdevKind, WindowAction};
 
 mod app;
+mod extensions;
 mod graph;
 mod json;
 mod plugins;
@@ -26,22 +27,29 @@ impl qobject::AppController {
             Ok(server) => self.as_mut().rust_mut().control = Some(server),
             Err(e) => log::warn!("zbctl control socket unavailable at {}: {e}", path.display()),
         }
+        self.as_mut().start_extensions();
     }
 
     pub(super) fn poll_control(mut self: Pin<&mut Self>) {
-        let pending = match self.rust().control.as_ref() {
-            Some(server) => server.drain(),
+        let (pending, closed) = match self.rust().control.as_ref() {
+            Some(server) => (server.drain(), server.take_closed()),
             None => return,
         };
+        self.as_mut().extension_connections_closed(closed);
         let mut quit = false;
         let mut changed = false;
         for item in pending {
-            let busy = self.rust().session_swap.is_some() && !item.request.is_read_only();
+            let writes = !item.request.is_read_only() && !item.request.is_extension_setup();
+            let busy = self.rust().session_swap.is_some() && writes;
             let wants_quit = matches!(item.request, Request::Quit | Request::Restart);
             let result = if busy {
                 Err("ZestBay is switching sessions; try again in a moment.".to_string())
+            } else if writes && let Some(name) = self.read_only_extension(item.conn) {
+                Err(format!(
+                    "{name} can only read: its extension.json does not ask for the \"control\" permission."
+                ))
             } else {
-                self.as_mut().handle_control(item.request.clone())
+                self.as_mut().handle_control(item.request.clone(), item.conn)
             };
             match result {
                 Ok((data, did_change)) => {
@@ -58,10 +66,13 @@ impl qobject::AppController {
         if quit {
             self.as_mut().rust_mut().control = None;
             self.as_mut().request_quit();
+            return;
         }
+        self.as_mut().supervise_extensions();
+        self.as_mut().publish_extension_events();
     }
 
-    pub(super) fn handle_control(mut self: Pin<&mut Self>, request: Request) -> Reply {
+    pub(super) fn handle_control(mut self: Pin<&mut Self>, request: Request, conn: crate::control::ConnId) -> Reply {
         match request {
             Request::Ping => Ok((json!({ "version": env!("CARGO_PKG_VERSION") }), false)),
             Request::Status => self.as_mut().control_status(),
@@ -120,6 +131,19 @@ impl qobject::AppController {
             Request::Window { action } => self.as_mut().control_window(action),
             Request::Quit => Ok((json!({ "quitting": true }), false)),
             Request::Restart => self.control_restart(),
+            Request::Subscribe { events } => self.control_subscribe(conn, events),
+            Request::Hello { extension, protocol } => self.as_mut().control_hello(conn, &extension, protocol),
+            Request::ExtensionMenu { items, inline } => self.as_mut().control_extension_menu(conn, items, inline),
+            Request::ExtensionNodeMenu { items } => self.as_mut().control_extension_node_menu(conn, items),
+            Request::ExtensionActions { actions } => self.as_mut().control_extension_actions(conn, actions),
+            Request::Extensions => self.as_mut().control_extensions(),
+            Request::ExtensionSet { extension, state } => self.as_mut().control_extension_set(&extension, state),
+            Request::ExtensionRestart { extension } => self.as_mut().control_extension_restart(&extension),
+            Request::ExtensionRun { extension, action } => self.control_extension_run(&extension, &action),
+            Request::ExtensionMarket { query, refresh } => self.as_mut().control_extension_market(query.as_deref(), refresh),
+            Request::ExtensionInstall { extension } => self.as_mut().control_extension_install(&extension),
+            Request::ExtensionUninstall { extension } => self.as_mut().control_extension_uninstall(&extension),
+            Request::Notify { title, body } => self.control_notify(conn, &title, &body),
         }
     }
 }

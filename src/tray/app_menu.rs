@@ -24,6 +24,7 @@ impl ZestBayTray {
         self.add_plugin_uis(&mut items);
         self.add_master_volume(&mut items);
         Self::add_patchbay_section(&mut items, rules_on, exclusive);
+        self.add_extension_section(&mut items);
         Self::add_application_section(&mut items);
 
         items

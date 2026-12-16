@@ -225,6 +225,27 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: Option<VdevCommand>,
     },
+    #[command(
+        visible_alias = "extensions",
+        about = "List extensions, switch one on or off, or run one of its actions"
+    )]
+    Ext {
+        #[command(subcommand)]
+        action: Option<ExtCommand>,
+    },
+    #[command(
+        about = "Print changes as they happen until stopped (Ctrl+C)",
+        long_about = "Print changes as they happen until stopped (Ctrl+C): nodes, links, plugins and subgraphs that are added, changed or removed, and changes to the status (session, default node, rules).\n\nEVENT limits what is printed: a family such as node, link, plugin, subgraph or status, or one event such as node-added. With --json every event is printed as one line of JSON."
+    )]
+    Watch {
+        #[arg(value_name = "EVENT")]
+        events: Vec<String>,
+    },
+    #[command(about = "Show a desktop notification from ZestBay")]
+    Notify {
+        title: String,
+        body: Option<String>,
+    },
     #[command(about = "Show the ZestBay window")]
     Show,
     #[command(about = "Hide the ZestBay window")]
@@ -380,6 +401,33 @@ pub(crate) enum SubgraphCommand {
     },
     #[command(about = "Stop bypassing a subgraph")]
     Unbypass { subgraph: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub(crate) enum ExtCommand {
+    #[command(about = "List the installed extensions")]
+    List,
+    #[command(about = "Switch an extension on and start it")]
+    Enable { extension: String },
+    #[command(about = "Stop an extension and switch it off")]
+    Disable { extension: String },
+    #[command(about = "Stop an extension and start it again")]
+    Restart { extension: String },
+    #[command(
+        about = "Run one of an extension's actions",
+        long_about = "Run one of an extension's actions. zbctl ext list shows the actions each running extension offers. Bind this command to a key in your desktop's settings to run an action from the keyboard."
+    )]
+    Run { extension: String, action: String },
+    #[command(about = "Search the extension list")]
+    Search {
+        query: Vec<String>,
+        #[arg(long, help = "Download the list again")]
+        refresh: bool,
+    },
+    #[command(about = "Install an extension from the extension list, or update it. A new one stays off until you enable it")]
+    Install { extension: String },
+    #[command(about = "Stop an extension and delete it (its settings in extension-data are kept)")]
+    Uninstall { extension: String },
 }
 
 #[derive(Subcommand, Debug)]

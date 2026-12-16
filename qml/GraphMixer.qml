@@ -153,7 +153,7 @@ Rectangle {
             onClicked: mixer.graph.mixerOpen = false
             background: Rectangle {
                 radius: Theme.radiusSmall
-                color: closeCell.down ? Theme.borderStrong : closeCell.hovered ? Theme.bgHover : "transparent"
+                color: closeCell.down ? Theme.borderStrong : closeCell.hovered ? Theme.hoverOverlay : "transparent"
             }
             contentItem: Item {
                 ZbIcon {
@@ -260,7 +260,7 @@ Rectangle {
                         anchors.topMargin: 4
                         anchors.bottomMargin: 4
                         radius: Theme.radiusSmall
-                        color: stripHover.hovered ? Theme.bgHover : "transparent"
+                        color: stripHover.hovered ? Theme.hoverOverlay : "transparent"
                     }
 
                     HoverHandler {
@@ -472,7 +472,7 @@ Rectangle {
                                     }
                                     background: Rectangle {
                                         radius: Theme.radiusSmall
-                                        color: muteCell.down ? Theme.borderStrong : muteCell.hovered ? Theme.bgSubtle : "transparent"
+                                        color: muteCell.down ? Theme.borderStrong : muteCell.hovered ? Theme.hoverOverlay : "transparent"
                                     }
                                     contentItem: Item {
                                         ZbIcon {

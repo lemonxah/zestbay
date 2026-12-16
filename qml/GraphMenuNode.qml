@@ -5,6 +5,50 @@ ZbMenu {
     required property var graph
     required property var dialogs
 
+    readonly property string extensionKind: {
+        if (!graph.contextNode || graph.contextIsMeter)
+            return "";
+        if (graph.contextIsSubgraph)
+            return "subgraph";
+        if (graph.contextIsVdev)
+            return "virtual";
+        if (graph.contextIsPlugin)
+            return "plugin";
+        const t = graph.contextNode.type;
+        return t === "StreamOutput" || t === "StreamInput" ? "app" : "device";
+    }
+    property var extensionItems: []
+    readonly property var extensionShown: extensionItems.filter(i => extensionKind !== "" && i.nodes.indexOf(extensionKind) >= 0)
+
+    function loadExtensionItems() {
+        try {
+            extensionItems = JSON.parse(graph.controller.extension_node_menu_json());
+        } catch (e) {
+            extensionItems = [];
+        }
+    }
+
+    function runExtensionItem(item) {
+        const n = graph.contextNode;
+        graph.controller.run_extension_node_item(item.ext, item.id, JSON.stringify({
+            id: n.id,
+            name: n.name,
+            type: n.type,
+            subgraphId: n.subgraphId || "",
+            vdevId: n.vdevId || "",
+            kind: extensionKind
+        }));
+    }
+
+    Component.onCompleted: loadExtensionItems()
+
+    Connections {
+        target: nodeContextMenu.graph.controller
+        function onExtensions_changed() {
+            nodeContextMenu.loadExtensionItems();
+        }
+    }
+
     ZbMenuItem {
         text: "Open subgraph"
         visible: graph.contextIsSubgraph
@@ -308,5 +352,26 @@ ZbMenu {
         visible: graph.contextIsVdev
         height: visible ? implicitHeight : 0
         onTriggered: graph.controller.remove_virtual_device(graph.contextNode.vdevId)
+    }
+
+    ZbMenuSeparator {
+        visible: nodeContextMenu.extensionShown.length > 0
+        height: visible ? implicitHeight : 0
+    }
+    ZbMenu {
+        id: extensionMenu
+        title: "Extensions"
+        shown: nodeContextMenu.extensionShown.length > 0
+        enabled: shown
+        Instantiator {
+            model: nodeContextMenu.extensionShown
+            delegate: ZbMenuItem {
+                required property var modelData
+                text: modelData.label
+                onTriggered: nodeContextMenu.runExtensionItem(modelData)
+            }
+            onObjectAdded: (index, object) => extensionMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => extensionMenu.removeItem(object)
+        }
     }
 }

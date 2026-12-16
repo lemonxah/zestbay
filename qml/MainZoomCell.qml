@@ -15,7 +15,7 @@ AbstractButton {
     focusPolicy: Qt.TabFocus
     background: Rectangle {
         radius: Theme.radiusControl - 1
-        color: cell.active ? Theme.accentFaint : cell.hovered || cell.down ? Theme.bgHover : "transparent"
+        color: cell.active ? Theme.accentFaint : cell.hovered || cell.down ? Theme.controlHover : "transparent"
     }
     contentItem: Item {
         Row {

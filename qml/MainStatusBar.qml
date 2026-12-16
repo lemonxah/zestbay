@@ -102,11 +102,14 @@ Rectangle {
             }
         }
 
-        Item {
-            implicitWidth: cpuRow.implicitWidth
-            implicitHeight: cpuRow.implicitHeight
+        Rectangle {
+            implicitWidth: cpuRow.implicitWidth + 12
+            implicitHeight: 20
+            radius: Theme.radiusSmall
+            color: cpuMouse.containsMouse ? Theme.hoverOverlay : "transparent"
             Row {
                 id: cpuRow
+                anchors.centerIn: parent
                 spacing: 8
                 Canvas {
                     id: cpuSparkline
@@ -165,7 +168,9 @@ Rectangle {
                 }
             }
             MouseArea {
+                id: cpuMouse
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: statusBar.openCpuOverlay()
             }
@@ -175,9 +180,9 @@ Rectangle {
             implicitHeight: 20
             implicitWidth: chipRow.implicitWidth + 16
             radius: Theme.radiusSmall
-            color: controller.patchbay_enabled ? Theme.accentFaint : "transparent"
+            color: controller.patchbay_enabled ? (rulesMouse.containsMouse ? Theme.accentRing : Theme.accentFaint) : (rulesMouse.containsMouse ? Theme.hoverOverlay : "transparent")
             border.width: controller.patchbay_enabled ? 0 : 1
-            border.color: Theme.borderStrong
+            border.color: rulesMouse.containsMouse ? Theme.borderHover : Theme.borderStrong
             Row {
                 id: chipRow
                 anchors.centerIn: parent
@@ -195,7 +200,9 @@ Rectangle {
                 }
             }
             MouseArea {
+                id: rulesMouse
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: statusBar.openRules()
             }
