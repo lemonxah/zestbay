@@ -1,5 +1,5 @@
 Name:           zestins
-Version:        1.5.3
+Version:        1.5.4
 Release:        1%{?dist}
 Summary:        LV2 plugins from ZestBay
 

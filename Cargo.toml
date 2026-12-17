@@ -1,6 +1,6 @@
 [package]
 name = "zestbay"
-version = "1.5.3"
+version = "1.5.4"
 edition = "2024"
 rust-version = "1.88"
 description = "A PipeWire patchbay application"
