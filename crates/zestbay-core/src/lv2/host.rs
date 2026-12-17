@@ -125,6 +125,19 @@ pub struct ControlPort {
 }
 
 impl Lv2PluginInstance {
+    pub fn reset_state(&self) {
+        let rt = unsafe { &*self.rt.get() };
+        let instance = rt.instance.instance();
+        let Some(desc) = instance.descriptor() else { return };
+        let handle = instance.handle();
+        if let Some(deactivate) = desc.deactivate {
+            deactivate(handle);
+        }
+        if let Some(activate) = desc.activate {
+            activate(handle);
+        }
+    }
+
     pub fn latency(&self) -> u32 {
         match self.latency_slot {
             Some(k) => samples_from_port(self.port_updates.control_outputs[k].value.load()),

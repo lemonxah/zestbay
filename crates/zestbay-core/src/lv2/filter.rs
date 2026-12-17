@@ -22,4 +22,8 @@ impl FilterProcessor for Lv2PluginInstance {
             (*instance).process(inputs, outputs, samples, midi, midi_out, time)
         }
     }
+
+    fn reset(&self) {
+        self.reset_state();
+    }
 }

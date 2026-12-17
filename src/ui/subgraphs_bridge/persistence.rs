@@ -75,6 +75,9 @@ impl qobject::AppController {
         if defs_upgraded || !self.rust().subgraphs.legacy_vdevs.is_empty() {
             self.persist_subgraphs();
         }
+        if self.rust().subgraphs.defs.iter().any(|d| d.off) {
+            self.sync_subgraph_switches();
+        }
     }
 
     pub(in crate::ui::qobject_bridge) fn start_virtual_devices(mut self: Pin<&mut Self>) {

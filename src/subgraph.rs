@@ -39,6 +39,8 @@ pub struct SubgraphDef {
     pub parent: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bypassed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     #[serde(default)]
     pub view: serde_json::Value,
 }
@@ -604,6 +606,7 @@ mod tests {
             members: vec![],
             parent: None,
             bypassed: false,
+            off: false,
             view: serde_json::Value::Null,
         }
     }
@@ -841,10 +844,21 @@ mod tests {
     }
 
     #[test]
+    fn off_is_saved_only_when_on() {
+        let mut d = def(2, 2);
+        assert!(!serde_json::to_string(&d).unwrap().contains("\"off\""));
+        d.off = true;
+        let text = serde_json::to_string(&d).unwrap();
+        assert!(text.contains("\"off\":true"));
+        let back: SubgraphDef = serde_json::from_str(&text).unwrap();
+        assert!(back.off && !back.bypassed);
+    }
+
+    #[test]
     fn def_json_round_trip_and_defaults() {
         let json = r#"{"id":"sg-1","name":"X","inputs":2,"outputs":2}"#;
         let d: SubgraphDef = serde_json::from_str(json).unwrap();
-        assert!(!d.as_sink && !d.bypassed && d.members.is_empty());
+        assert!(!d.as_sink && !d.bypassed && !d.off && d.members.is_empty());
         let back: SubgraphDef = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert_eq!(back, d);
     }

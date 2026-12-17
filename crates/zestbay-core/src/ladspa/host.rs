@@ -156,6 +156,16 @@ impl LadspaPluginInstance {
         self.bypassed.store(bypassed, Ordering::Relaxed);
     }
 
+    pub fn reset_state(&self) {
+        let d = unsafe { &*self.desc };
+        if let Some(deactivate) = d.deactivate {
+            unsafe { deactivate(self.handle) };
+        }
+        if let Some(activate) = d.activate {
+            unsafe { activate(self.handle) };
+        }
+    }
+
     pub fn latency(&self) -> u32 {
         match self.latency_slot {
             Some(k) => samples_from_port(self.port_updates.control_outputs[k].value.load()),

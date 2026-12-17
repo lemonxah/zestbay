@@ -23,8 +23,8 @@ impl qobject::AppController {
         }
         self.as_mut().rust_mut().subgraphs.dissolve(&id);
         self.persist_subgraphs();
-        if def.bypassed {
-            self.sync_subgraph_bypass();
+        if def.bypassed || def.off {
+            self.sync_subgraph_switches();
         }
         self.as_mut().queue_links(&direct);
         self.as_mut().subgraphs_changed();

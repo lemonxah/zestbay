@@ -85,6 +85,11 @@ impl qobject::AppController {
     }
 
     fn resend_saved_plugin_values(&self, instance_id: u64) {
+        if !self.effective_enabled(instance_id)
+            && let Some(ref tx) = self.rust().cmd_tx
+        {
+            let _ = tx.send(PwCommand::SetPluginEnabled { instance_id, enabled: false });
+        }
         let bypassed = self.effective_bypass(instance_id);
         if let Some(ref mgr) = self.rust().plugin_manager
             && let Some(info) = mgr.get_instance(instance_id)

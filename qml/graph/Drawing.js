@@ -229,6 +229,8 @@ function drawNodeHeader(graph, ctx, node, cat, nx, ny, nw, hdr, baseAlpha, isPlu
         tagRight = graph.drawTag(ctx, node.missing > 0 ? present + "/" + node.memberCount : "" + (node.memberCount || 0), tagRight, ny + hdr / 2) - 6;
         if (node.asSink || node.asSource)
             tagRight = graph.drawTag(ctx, "DEV", tagRight, ny + hdr / 2) - 6;
+        if (node.off === true || node.subgraphOff === true)
+            tagRight = graph.drawTag(ctx, "OFF", tagRight, ny + hdr / 2) - 6;
     }
     if (isDefault)
         tagRight = graph.drawDefaultChip(ctx, tagRight, ny + hdr / 2) - 6;
@@ -422,13 +424,13 @@ function drawPluginFooter(graph, ctx, node, nx, ny, nw, nh) {
     for (var b = 0; b < btns.length; b++) {
         var bt = btns[b];
         var hoverB = graph.hoveredButton === node.id + ":" + bt.key;
-        var on = bt.key === "onoff" && enabled;
+        var on = bt.key === "onoff" && enabled && node.subgraphOff !== true;
         var byp = bt.key === "bypass" && bypassed;
         var bypSg = bt.key === "bypass" && !bypassed && node.subgraphBypassed === true;
         graph.roundRectPath(ctx, bt.x, bt.y, bt.w, bt.h, graph.theme.radiusSmall);
         ctx.fillStyle = "" + (on ? graph.theme.accentFaint : byp || bypSg ? graph.theme.bypassFaint : (hoverB ? graph.theme.subtleHover : graph.theme.bgSubtle));
         ctx.fill();
-        var txt = bt.key === "onoff" ? (enabled ? "On" : "Off") : bt.key === "bypass" ? "Bypass" : bt.key === "ui" ? "UI" : "Params";
+        var txt = bt.key === "onoff" ? (on ? "On" : "Off") : bt.key === "bypass" ? "Bypass" : bt.key === "ui" ? "UI" : "Params";
         var col = on ? graph.theme.accent : byp || bypSg ? graph.theme.bypass : bt.key === "ui" && !hasUi ? graph.theme.textDisabled : bt.key === "onoff" || bt.key === "bypass" ? graph.theme.textMuted : graph.theme.textIcon;
         ctx.font = graph.fontSpec(on || byp ? 600 : 500, 11, false);
         ctx.fillStyle = "" + col;

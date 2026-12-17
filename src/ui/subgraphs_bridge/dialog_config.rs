@@ -38,6 +38,7 @@ impl qobject::AppController {
             members: plugins.iter().map(|(_, s, _)| s.clone()).collect(),
             parent,
             bypassed: false,
+            off: false,
             view: serde_json::Value::Null,
         }
     }

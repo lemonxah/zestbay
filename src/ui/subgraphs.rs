@@ -189,18 +189,26 @@ impl Subgraphs {
     }
 
     pub fn bypasses(&self, stable_id: &str) -> bool {
-        self.owner_of(stable_id).is_some_and(|d| self.chain_bypassed(&d.id))
+        self.owner_of(stable_id).is_some_and(|d| self.chain_has(&d.id, |d| d.bypassed))
     }
 
     pub fn bypassed_above(&self, id: &str) -> bool {
-        self.find(id).and_then(|d| d.parent.as_deref()).is_some_and(|p| self.chain_bypassed(p))
+        self.find(id).and_then(|d| d.parent.as_deref()).is_some_and(|p| self.chain_has(p, |d| d.bypassed))
     }
 
-    fn chain_bypassed(&self, id: &str) -> bool {
+    pub fn stops(&self, stable_id: &str) -> bool {
+        self.owner_of(stable_id).is_some_and(|d| self.chain_has(&d.id, |d| d.off))
+    }
+
+    pub fn off_above(&self, id: &str) -> bool {
+        self.find(id).and_then(|d| d.parent.as_deref()).is_some_and(|p| self.chain_has(p, |d| d.off))
+    }
+
+    fn chain_has(&self, id: &str, flag: impl Fn(&SubgraphDef) -> bool) -> bool {
         let mut seen: Vec<&str> = Vec::new();
         let mut cur = self.find(id);
         while let Some(d) = cur {
-            if d.bypassed {
+            if flag(d) {
                 return true;
             }
             if seen.contains(&d.id.as_str()) {
@@ -475,6 +483,7 @@ mod tests {
             members: members.iter().map(|m| m.to_string()).collect(),
             parent: parent.map(String::from),
             bypassed: false,
+            off: false,
             view: serde_json::Value::Null,
         }
     }
@@ -707,6 +716,18 @@ mod tests {
         assert!(sgs.bypasses("gate") && sgs.bypasses("comp") && sgs.bypasses("eq"));
         sgs.dissolve("outer");
         assert!(!sgs.bypasses("gate") && !sgs.bypasses("comp"));
+    }
+
+    #[test]
+    fn off_reaches_plugins_in_nested_subgraphs_apart_from_bypass() {
+        let (_, mut sgs, _) = world();
+        sgs.find_mut("inner").unwrap().off = true;
+        assert!(sgs.off_above("deep") && !sgs.off_above("inner"));
+        assert!(!sgs.stops("gate") && sgs.stops("comp") && sgs.stops("eq") && !sgs.stops("free"));
+        assert!(!sgs.bypasses("comp") && !sgs.bypassed_above("deep"));
+        sgs.find_mut("inner").unwrap().off = false;
+        sgs.find_mut("outer").unwrap().bypassed = true;
+        assert!(!sgs.stops("gate") && !sgs.stops("eq"));
     }
 
     #[test]

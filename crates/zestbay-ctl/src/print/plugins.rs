@@ -1,5 +1,9 @@
 use super::*;
 
+fn off_text(data: &Value) -> &'static str {
+    if b(data, "enabled") && b(data, "subgraphOff") { ", off because its subgraph is" } else { "" }
+}
+
 fn bypass_text(data: &Value) -> &'static str {
     match (b(data, "bypassed"), b(data, "subgraphBypassed")) {
         (true, _) => ", bypassed",
@@ -11,7 +15,7 @@ fn bypass_text(data: &Value) -> &'static str {
 pub(super) fn list(data: &Value) {
     for p in data.as_array().into_iter().flatten() {
         let by_subgraph = !b(p, "bypassed") && b(p, "subgraphBypassed");
-        let state = if !b(p, "enabled") {
+        let state = if !b(p, "enabled") || b(p, "subgraphOff") {
             "off"
         } else if b(p, "bypassed") || by_subgraph {
             "bypassed"
@@ -50,8 +54,9 @@ pub(super) fn show(data: &Value) {
     println!("{} ({})", s(data, "name"), s(data, "key"));
     println!("  {} {}", s(data, "format"), s(data, "uri"));
     println!(
-        "  {}{}, node {}",
+        "  {}{}{}, node {}",
         if b(data, "enabled") { "on" } else { "off" },
+        off_text(data),
         bypass_text(data),
         if data["nodeId"].is_null() { "none".into() } else { s(data, "nodeId") }
     );
@@ -89,9 +94,10 @@ pub(super) fn removed(data: &Value) {
 
 pub(super) fn state(data: &Value) {
     println!(
-        "{}: {}{}{}",
+        "{}: {}{}{}{}",
         s(data, "name"),
         on_off(b(data, "enabled")),
+        off_text(data),
         bypass_text(data),
         match s(data, "state").as_str() {
             "" | "running" => String::new(),

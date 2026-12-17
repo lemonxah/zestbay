@@ -147,6 +147,9 @@ fn subgraph_request(action: SubgraphCommand) -> Request {
             state: state.map(Switch::from).unwrap_or(Switch::On),
         },
         SubgraphCommand::Unbypass { subgraph } => Request::SubgraphBypass { subgraph, state: Switch::Off },
+        SubgraphCommand::Disable { subgraph } => Request::SubgraphOff { subgraph, state: Switch::On },
+        SubgraphCommand::Enable { subgraph } => Request::SubgraphOff { subgraph, state: Switch::Off },
+        SubgraphCommand::Toggle { subgraph } => Request::SubgraphOff { subgraph, state: Switch::Toggle },
     }
 }
 

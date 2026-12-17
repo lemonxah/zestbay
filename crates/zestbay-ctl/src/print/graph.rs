@@ -103,7 +103,13 @@ pub(super) fn subgraphs(data: &Value) {
         let parent = s(g, "parent");
         println!(
             "{:<9} {:>2} plugin{}  {}{}",
-            if b(g, "bypassed") || b(g, "bypassedAbove") { "bypassed" } else { "on" },
+            if b(g, "off") || b(g, "offAbove") {
+                "off"
+            } else if b(g, "bypassed") || b(g, "bypassedAbove") {
+                "bypassed"
+            } else {
+                "on"
+            },
             plugins,
             if plugins == 1 { " " } else { "s" },
             s(g, "name"),
@@ -117,6 +123,15 @@ pub(super) fn subgraph_bypass(data: &Value) {
         (true, _) => "bypassed",
         (false, true) => "not bypassed itself, but a subgraph it is in is",
         (false, false) => "not bypassed",
+    };
+    println!("{}: {state}", s(data, "name"));
+}
+
+pub(super) fn subgraph_off(data: &Value) {
+    let state = match (b(data, "off"), b(data, "offAbove")) {
+        (true, _) => "off",
+        (false, true) => "on itself, but a subgraph it is in is off",
+        (false, false) => "on",
     };
     println!("{}: {state}", s(data, "name"));
 }

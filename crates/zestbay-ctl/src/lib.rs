@@ -230,6 +230,10 @@ pub enum Request {
         subgraph: String,
         state: Switch,
     },
+    SubgraphOff {
+        subgraph: String,
+        state: Switch,
+    },
     Vdevs,
     VdevAdd {
         name: String,

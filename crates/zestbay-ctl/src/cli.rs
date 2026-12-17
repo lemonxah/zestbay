@@ -215,7 +215,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: Option<SessionCommand>,
     },
-    #[command(visible_alias = "subgraphs", about = "List the subgraphs, or bypass one")]
+    #[command(visible_alias = "subgraphs", about = "List the subgraphs, or bypass or switch off one")]
     Subgraph {
         #[command(subcommand)]
         action: Option<SubgraphCommand>,
@@ -401,6 +401,15 @@ pub(crate) enum SubgraphCommand {
     },
     #[command(about = "Stop bypassing a subgraph")]
     Unbypass { subgraph: String },
+    #[command(
+        about = "Switch every plugin in a subgraph off, so the subgraph is silent",
+        long_about = "Switch every plugin in a subgraph off, nested subgraphs included. The plugins stop processing and their outputs are silent, so the subgraph sends no audio and uses no CPU. Each plugin keeps its own On/Off setting, and it applies again when the subgraph is switched back on. A plugin starts from a clean state when it comes back on, so no audio from before it went off is played.\n\nSUBGRAPH is the subgraph's name, a unique part of it, or its id."
+    )]
+    Disable { subgraph: String },
+    #[command(about = "Switch a subgraph back on")]
+    Enable { subgraph: String },
+    #[command(about = "Switch a subgraph off if it is on, on if it is off")]
+    Toggle { subgraph: String },
 }
 
 #[derive(Subcommand, Debug)]

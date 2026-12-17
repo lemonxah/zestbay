@@ -47,6 +47,8 @@ impl qobject::AppController {
                     "asSource": def.as_source,
                     "bypassed": def.bypassed,
                     "subgraphBypassed": sgs.bypassed_above(&def.id),
+                    "off": def.off,
+                    "subgraphOff": sgs.off_above(&def.id),
                 }))
             })
             .collect()
@@ -81,6 +83,7 @@ impl qobject::AppController {
                     "asSink": d.as_sink,
                     "asSource": d.as_source,
                     "bypassed": d.bypassed,
+                    "off": d.off,
                     "memberCount": d.members.len(),
                     "missing": d.members.iter().filter(|m| !members.contains_key(*m)).count(),
                     "totalPlugins": sgs.tree_members(&d.id).len(),

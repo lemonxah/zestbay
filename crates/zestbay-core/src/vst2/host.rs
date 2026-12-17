@@ -183,6 +183,19 @@ impl Vst2PluginInstance {
         self.parked.get()
     }
 
+    pub fn reset_state(&self) {
+        if self.parked.get() {
+            return;
+        }
+        let raw = self.loaded.raw;
+        unsafe {
+            command(raw, eff::STOP, 0);
+            command(raw, eff::MAINS, 0);
+            command(raw, eff::MAINS, 1);
+            command(raw, eff::START, 0);
+        }
+    }
+
     pub fn restart(&self) -> bool {
         if self.parked.get() {
             return false;

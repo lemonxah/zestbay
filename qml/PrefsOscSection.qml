@@ -48,6 +48,7 @@ PrefsSection {
             + "/zestbay/plugin/<name>/param/<param>/normalized <0..1>\n"
             + "/zestbay/plugin/<name>/preset <preset name>\n"
             + "/zestbay/plugin/<name>/params\n"
+            + "/zestbay/subgraph/<subgraph>/enable <1|0>\n"
             + "/zestbay/subgraph/<subgraph>/bypass <1|0>\n"
             + "/zestbay/ext/<extension>/<action>\n"
             + "/zestbay/nodes\n"

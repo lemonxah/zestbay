@@ -82,20 +82,30 @@ impl qobject::AppController {
         true
     }
 
-    pub(super) fn osc_bypass_subgraph(mut self: Pin<&mut Self>, subgraph: String, bypassed: bool) -> bool {
-        let want = crate::osc::slug(&subgraph);
-        let Some(id) = self
+    fn find_osc_subgraph(&self, subgraph: &str) -> Option<String> {
+        let want = crate::osc::slug(subgraph);
+        let found = self
             .rust()
             .subgraphs
             .defs
             .iter()
             .find(|d| d.id == subgraph || crate::osc::slug(&d.name) == want)
-            .map(|d| d.id.clone())
-        else {
+            .map(|d| d.id.clone());
+        if found.is_none() {
             log::debug!("OSC: no subgraph \"{subgraph}\"");
-            return false;
-        };
+        }
+        found
+    }
+
+    pub(super) fn osc_bypass_subgraph(mut self: Pin<&mut Self>, subgraph: String, bypassed: bool) -> bool {
+        let Some(id) = self.find_osc_subgraph(&subgraph) else { return false };
         self.as_mut().set_subgraph_bypass(QString::from(&id), bypassed);
+        true
+    }
+
+    pub(super) fn osc_enable_subgraph(mut self: Pin<&mut Self>, subgraph: String, enabled: bool) -> bool {
+        let Some(id) = self.find_osc_subgraph(&subgraph) else { return false };
+        self.as_mut().set_subgraph_off(QString::from(&id), !enabled);
         true
     }
 

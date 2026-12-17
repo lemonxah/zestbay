@@ -81,6 +81,7 @@ impl qobject::AppController {
             "enabled": info.enabled,
             "bypassed": info.bypassed,
             "subgraphBypassed": self.rust().subgraphs.bypasses(&info.stable_id),
+            "subgraphOff": self.rust().subgraphs.stops(&info.stable_id),
             "state": if info.active { info.run_state.as_str() } else { "not loaded" },
             "preset": preset,
             "overruns": crate::plugin::cpu_stats::global_cpu_tracker().overruns(id),

@@ -474,6 +474,7 @@ impl qobject::AppController {
         {
             inst.run_state = crate::plugin::PluginRunState::Restarting;
         }
+        let enabled = info.enabled && !self.rust().subgraphs.stops(&info.stable_id);
         self.as_mut().send_or_defer_plugin(PwCommand::AddPlugin {
             plugin_uri: info.plugin_uri.clone(),
             instance_id: info.id,
@@ -483,7 +484,7 @@ impl qobject::AppController {
             lv2_state: info.lv2_state.clone(),
             plugin_state: info.plugin_state.clone(),
             stable_id: info.stable_id.clone(),
-            enabled: info.enabled,
+            enabled,
             hold: false,
         });
         persist_active_plugins(self.rust().plugin_manager.as_ref());

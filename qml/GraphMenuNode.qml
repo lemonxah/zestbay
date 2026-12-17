@@ -68,6 +68,12 @@ ZbMenu {
         onTriggered: graph.controller.set_subgraph_bypass(graph.contextNode.subgraphId, graph.contextNode.bypassed !== true)
     }
     ZbMenuItem {
+        text: graph.contextNode && graph.contextNode.off === true ? "Switch subgraph on" : "Switch subgraph off"
+        visible: graph.contextIsSubgraph
+        height: visible ? implicitHeight : 0
+        onTriggered: graph.controller.set_subgraph_off(graph.contextNode.subgraphId, graph.contextNode.off !== true)
+    }
+    ZbMenuItem {
         text: "Duplicate"
         visible: graph.contextIsSubgraph
         height: visible ? implicitHeight : 0

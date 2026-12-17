@@ -131,9 +131,13 @@ impl qobject::AppController {
         if val.get("pluginBypassed").is_some()
             && let Some(id) = self.find_instance_id_for_node(n.id)
             && let Some(info) = self.rust().plugin_manager.as_ref().and_then(|m| m.get_instance(id))
-            && self.rust().subgraphs.bypasses(&info.stable_id)
         {
-            val["subgraphBypassed"] = serde_json::json!(true);
+            if self.rust().subgraphs.bypasses(&info.stable_id) {
+                val["subgraphBypassed"] = serde_json::json!(true);
+            }
+            if self.rust().subgraphs.stops(&info.stable_id) {
+                val["subgraphOff"] = serde_json::json!(true);
+            }
         }
         self.decorate_volume(n, &mut val);
         val

@@ -151,6 +151,14 @@ impl FilterMain {
         self.delays.borrow_mut().set(inputs, outputs);
     }
 
+    pub fn pause_cycles(&self, timeout: std::time::Duration) -> bool {
+        self.shared.gate.suspend(timeout)
+    }
+
+    pub fn resume_cycles(&self) {
+        self.shared.gate.resume();
+    }
+
     pub fn stop_cycles(&self, timeout: std::time::Duration) -> bool {
         self.shared.gate.close(timeout)
     }

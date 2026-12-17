@@ -24,4 +24,8 @@ impl FilterProcessor for Vst2PluginInstance {
             0
         }
     }
+
+    fn reset(&self) {
+        self.reset_state();
+    }
 }

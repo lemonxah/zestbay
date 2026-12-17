@@ -435,6 +435,8 @@ function headerNeed(graph, ctx, node) {
         need += tag(node.missing > 0 ? present + "/" + node.memberCount : "" + (node.memberCount || 0));
         if (node.asSink || node.asSource)
             need += tag("DEV");
+        if (node.off === true || node.subgraphOff === true)
+            need += tag("OFF");
     }
     if (graph.defaultNodeKey !== "" && node.layoutKey === graph.defaultNodeKey)
         need += textWidth(graph, ctx, tagFont, "default") + 17 + 6;

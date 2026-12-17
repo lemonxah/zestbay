@@ -274,6 +274,7 @@ impl qobject::AppController {
             if let PwCommand::AddPlugin {
                 instance_id,
                 scan_info,
+                enabled,
                 ..
             } = &mut command
             {
@@ -283,6 +284,7 @@ impl qobject::AppController {
                     .as_ref()
                     .and_then(|mgr| mgr.get_instance(*instance_id))
                     .and_then(|info| info.scan_info.clone());
+                *enabled = *enabled && self.effective_enabled(*instance_id);
             }
             self.as_mut().send_or_defer_plugin(command);
         }

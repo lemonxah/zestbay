@@ -32,6 +32,10 @@ pub enum OscAction {
         subgraph: String,
         bypassed: bool,
     },
+    SubgraphEnable {
+        subgraph: String,
+        enabled: bool,
+    },
     ExtensionAction {
         extension: String,
         action: String,
@@ -170,6 +174,10 @@ pub fn parse(addr: &str, args: &[OscType]) -> Result<OscAction, String> {
         [r, "subgraph", subgraph, "bypass"] if *r == ROOT && !subgraph.is_empty() => Ok(OscAction::SubgraphBypass {
             subgraph: subgraph.to_string(),
             bypassed: args.first().and_then(number).is_none_or(|v| v > 0.5),
+        }),
+        [r, "subgraph", subgraph, "enable"] if *r == ROOT && !subgraph.is_empty() => Ok(OscAction::SubgraphEnable {
+            subgraph: subgraph.to_string(),
+            enabled: args.first().and_then(number).is_none_or(|v| v > 0.5),
         }),
         [r, "ext", extension, action] if *r == ROOT && !extension.is_empty() && !action.is_empty() => {
             match args.first().and_then(number) {
@@ -391,6 +399,25 @@ mod tests {
             })
         );
         assert!(parse("/zestbay/subgraph//bypass", &[]).is_err());
+    }
+
+    #[test]
+    fn subgraph_enable() {
+        assert_eq!(
+            parse("/zestbay/subgraph/listen/enable", &[OscType::Int(0)]),
+            Ok(OscAction::SubgraphEnable {
+                subgraph: "listen".into(),
+                enabled: false
+            })
+        );
+        assert_eq!(
+            parse("/zestbay/subgraph/listen/enable", &[]),
+            Ok(OscAction::SubgraphEnable {
+                subgraph: "listen".into(),
+                enabled: true
+            })
+        );
+        assert!(parse("/zestbay/subgraph//enable", &[]).is_err());
     }
 
     #[test]

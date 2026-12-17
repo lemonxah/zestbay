@@ -95,6 +95,7 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::SessionDelete { .. } => app::session_deleted(data),
         Request::Subgraphs => graph::subgraphs(data),
         Request::SubgraphBypass { .. } => graph::subgraph_bypass(data),
+        Request::SubgraphOff { .. } => graph::subgraph_off(data),
         Request::Vdevs => graph::vdevs(data),
         Request::VdevAdd { .. } | Request::VdevSet { .. } => graph::vdev(data),
         Request::VdevRemove { .. } => graph::vdev_removed(data),

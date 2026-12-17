@@ -80,6 +80,16 @@ impl ClapPluginInstance {
         }
     }
 
+    pub fn reset_state(&self) {
+        if self.parked.get() || !self.activated.get() {
+            return;
+        }
+        let plugin = self.plugin;
+        if let Some(reset) = unsafe { (*plugin).reset } {
+            threading::with_audio_thread(|| unsafe { reset(plugin) });
+        }
+    }
+
     pub fn is_parked(&self) -> bool {
         self.parked.get()
     }

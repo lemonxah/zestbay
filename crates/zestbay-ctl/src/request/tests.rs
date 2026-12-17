@@ -121,6 +121,19 @@ fn subgraph_commands_map_to_requests() {
         Request::SubgraphBypass { subgraph: "Listen".into(), state: Switch::Off }
     );
     assert!(parse(&["subgraph", "bypass"]).is_err());
+    assert_eq!(
+        parse(&["subgraph", "disable", "Listen"]).unwrap(),
+        Request::SubgraphOff { subgraph: "Listen".into(), state: Switch::On }
+    );
+    assert_eq!(
+        parse(&["subgraph", "enable", "Listen"]).unwrap(),
+        Request::SubgraphOff { subgraph: "Listen".into(), state: Switch::Off }
+    );
+    assert_eq!(
+        parse(&["subgraph", "toggle", "Listen"]).unwrap(),
+        Request::SubgraphOff { subgraph: "Listen".into(), state: Switch::Toggle }
+    );
+    assert!(!Request::SubgraphOff { subgraph: "x".into(), state: Switch::On }.is_read_only());
     assert!(Request::Subgraphs.is_read_only());
     assert!(!Request::SubgraphBypass { subgraph: "x".into(), state: Switch::On }.is_read_only());
 }

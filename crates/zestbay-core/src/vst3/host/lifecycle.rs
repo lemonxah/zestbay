@@ -98,6 +98,16 @@ impl Vst3PluginInstance {
         ok
     }
 
+    pub fn reset_state(&self) {
+        if self.parked.get() || !self.processing.get() {
+            return;
+        }
+        unsafe {
+            self.processor.setProcessing(0);
+            self.processor.setProcessing(1);
+        }
+    }
+
     pub fn is_parked(&self) -> bool {
         self.parked.get()
     }

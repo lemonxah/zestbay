@@ -293,6 +293,8 @@ pub mod qobject {
         fn update_subgraph(self: Pin<&mut Self>, subgraph_id: QString, config_json: QString);
         #[qinvokable]
         fn set_subgraph_bypass(self: Pin<&mut Self>, subgraph_id: QString, bypassed: bool);
+        #[qinvokable]
+        fn set_subgraph_off(self: Pin<&mut Self>, subgraph_id: QString, off: bool);
 
         #[qinvokable]
         fn get_extensions_json(self: Pin<&mut Self>) -> QString;

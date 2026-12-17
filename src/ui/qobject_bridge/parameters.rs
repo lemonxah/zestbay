@@ -138,16 +138,16 @@ impl qobject::AppController {
     }
 
     pub(super) fn set_instance_enabled(mut self: Pin<&mut Self>, instance_id: u64, enabled: bool) {
-        if let Some(ref tx) = self.rust().cmd_tx {
-            let _ = tx.send(PwCommand::SetPluginEnabled {
-                instance_id,
-                enabled,
-            });
-        }
         if let Some(ref mut mgr) = self.as_mut().rust_mut().plugin_manager
             && let Some(info) = mgr.get_instance_mut(instance_id)
         {
             info.enabled = enabled;
+        }
+        if let Some(ref tx) = self.rust().cmd_tx {
+            let _ = tx.send(PwCommand::SetPluginEnabled {
+                instance_id,
+                enabled: enabled && self.effective_enabled(instance_id),
+            });
         }
         self.as_mut().rust_mut().params_dirty = true;
         if self.rust().params_dirty_since.is_none() {

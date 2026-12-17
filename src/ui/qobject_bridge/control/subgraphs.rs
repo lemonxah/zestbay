@@ -10,6 +10,8 @@ impl qobject::AppController {
             "parent": def.parent.as_deref().and_then(|p| sgs.find(p)).map(|p| p.name.clone()),
             "bypassed": def.bypassed,
             "bypassedAbove": sgs.bypassed_above(&def.id),
+            "off": def.off,
+            "offAbove": sgs.off_above(&def.id),
             "plugins": sgs.tree_members(&def.id).len(),
             "nested": sgs.subtree(&def.id).len() - 1,
         })
@@ -24,6 +26,13 @@ impl qobject::AppController {
         let def = self.resolve_subgraph(&subgraph)?;
         self.as_mut()
             .set_subgraph_bypass(QString::from(&def.id), state.apply(def.bypassed));
+        let after = self.resolve_subgraph(&def.id)?;
+        Ok((self.subgraph_json(&after), true))
+    }
+
+    pub(super) fn control_subgraph_off(mut self: Pin<&mut Self>, subgraph: String, state: Switch) -> Reply {
+        let def = self.resolve_subgraph(&subgraph)?;
+        self.as_mut().set_subgraph_off(QString::from(&def.id), state.apply(def.off));
         let after = self.resolve_subgraph(&def.id)?;
         Ok((self.subgraph_json(&after), true))
     }

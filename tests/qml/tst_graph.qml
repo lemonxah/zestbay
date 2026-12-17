@@ -70,6 +70,7 @@ TestCase {
         function connect_ports(outPort, inPort) { commands.push(["connect", outPort, inPort]); }
         function disconnect_link(id) { commands.push(["disconnect", id]); }
         function set_subgraph_bypass(id, on) { commands.push(["sgbypass", id, on]); }
+        function set_subgraph_off(id, on) { commands.push(["sgoff", id, on]); }
         function extension_node_menu_json() { return extensionItems; }
         function run_extension_node_item(ext, item, node) { commands.push(["extnode", ext, item, JSON.parse(node).kind, JSON.parse(node).id]); }
     }

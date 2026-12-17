@@ -47,6 +47,8 @@ pub trait FilterProcessor {
         midi_out: &mut crate::midi::processing::MidiSink,
         time: &crate::tempo::BlockTime,
     ) -> u64;
+
+    fn reset(&self);
 }
 
 pub struct FilterNode<P: FilterProcessor> {
@@ -112,6 +114,10 @@ impl<P: FilterProcessor> FilterNode<P> {
     }
 
     pub fn set_enabled(&self, enabled: bool) {
+        if enabled && !self.main.is_enabled() && self.main.pause_cycles(std::time::Duration::from_secs(1)) {
+            self._instance.reset();
+            self.main.resume_cycles();
+        }
         self.main.set_enabled(enabled);
     }
 

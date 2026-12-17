@@ -24,4 +24,8 @@ impl FilterProcessor for ClapPluginInstance {
             0
         }
     }
+
+    fn reset(&self) {
+        self.reset_state();
+    }
 }
