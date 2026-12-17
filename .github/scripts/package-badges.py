@@ -14,7 +14,7 @@ AGENT = f"zestbay-package-badges (+https://github.com/{REPO})"
 LAUNCHPAD = "https://api.launchpad.net/1.0/~lemonxah/+archive/ubuntu/tools"
 COPR = "https://copr.fedorainfracloud.org/api_3/package/"
 ARCH = "https://archlinux.org/packages/search/json/?name=zestbay"
-CACHYOS = "https://mirror.cachyos.org/repo/x86_64_v3/cachyos-extra-v3/cachyos-extra-v3.db"
+CACHYOS = "https://packages.cachyos.org/package/extra/x86_64/zestbay"
 MANJARO = "https://repo.manjaro.org/repo/{}/extra/x86_64/extra.db"
 ZSTD = b"\x28\xb5\x2f\xfd"
 
@@ -159,6 +159,13 @@ def pacman_db(url):
     return max(versions, key=lambda v: numbers(v) or (), default=None)
 
 
+def cachyos():
+    page = download(CACHYOS).decode()
+    found = re.findall(r'pkg_name:"zestbay"[^}]*?pkg_version:"([^"]+)"', page) or re.findall(r'pkg_version:"([^"]+)"', page)
+    versions = [v.split(":", 1)[-1] for v in found]
+    return max(versions, key=lambda v: numbers(v) or (), default=None)
+
+
 def audinux():
     query = urllib.parse.urlencode(
         {
@@ -205,7 +212,7 @@ def main():
         "ubuntu-24.04": lambda: ppa("noble"),
         "ubuntu-26.04": lambda: ppa("resolute"),
         "arch": arch,
-        "cachyos": lambda: pacman_db(CACHYOS),
+        "cachyos": cachyos,
         "endeavouros": arch,
         "manjaro-stable": lambda: pacman_db(MANJARO.format("stable")),
         "manjaro-unstable": lambda: pacman_db(MANJARO.format("unstable")),
