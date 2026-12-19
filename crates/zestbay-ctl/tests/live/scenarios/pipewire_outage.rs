@@ -1,4 +1,5 @@
 use super::*;
+use zestbay_ctl::VdevKind;
 
 #[test]
 #[ignore = "starts a private PipeWire and real plugin hosts: run with `just test-live`"]
@@ -103,4 +104,32 @@ fn a_plugin_removed_during_an_outage_stays_removed() {
         "wires of the removed plugin came back: {:?}",
         sandbox.audio_wires()
     );
+}
+
+#[test]
+#[ignore = "starts a private PipeWire and real plugin hosts: run with `just test-live`"]
+fn virtual_devices_survive_repeated_pipewire_restarts() {
+    let mut sandbox = Sandbox::start("vdevs", "silent");
+    let names = ["Game", "Music", "Voice", "Mic"];
+    for name in names {
+        sandbox.call(Request::VdevAdd {
+            name: name.to_string(),
+            kind: VdevKind::Sink,
+            channels: 2,
+        });
+    }
+    let all_there = |s: &Sandbox| {
+        s.try_call(Request::Nodes).is_ok_and(|v| {
+            let text = v.to_string();
+            names.iter().all(|name| text.contains(&format!("\"{name}\"")))
+        })
+    };
+    sandbox.wait("the virtual devices to appear", SETTLE, all_there);
+    for _ in 0..12 {
+        sandbox.kill_pipewire();
+        std::thread::sleep(Duration::from_millis(400));
+        sandbox.start_pipewire();
+        sandbox.wait("the virtual devices to come back", STARTUP, all_there);
+    }
+    sandbox.stop_app();
 }

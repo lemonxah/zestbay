@@ -10,9 +10,7 @@ license = "MIT"
 [dependencies]
 zestbay-core = { path = "crates/zestbay-core" }
 zestbay-ctl = { path = "crates/zestbay-ctl" }
-cxx = "1.0.206"
-cxx-qt = "0.10"
-cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+iced = { version = "0.14", features = ["canvas", "advanced", "svg", "image", "lazy", "tokio"] }
 
 pipewire = "0.10"
 libspa = "0.10"
@@ -48,6 +46,9 @@ alsa = "0.12"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
 
+[dev-dependencies]
+iced_runtime = "0.14"
+
 [workspace]
 members = [".", "crates/ui-bridge", "crates/ui-toolkit", "crates/zestbay-core", "crates/zestbay-ctl"]
 
@@ -69,6 +70,3 @@ unimplemented = "deny"
 
 [lints]
 workspace = true
-
-[build-dependencies]
-cxx-qt-build = { version = "0.10", features = ["link_qt_object_files"] }

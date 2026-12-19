@@ -1,6 +1,6 @@
 use super::*;
 
-impl qobject::AppController {
+impl AppController {
     fn device_names(&self) -> Vec<String> {
         let Some(graph) = self.rust().graph.as_ref() else { return Vec::new() };
         graph
@@ -17,21 +17,21 @@ impl qobject::AppController {
             .collect()
     }
 
-    pub fn get_virtual_devices_json(self: Pin<&mut Self>) -> QString {
-        QString::from(&serde_json::to_string(&self.rust().subgraphs.vdevs).unwrap_or_else(|_| "[]".into()))
+    pub fn get_virtual_devices_json(self: Pin<&mut Self>) -> String {
+        String::from(&serde_json::to_string(&self.rust().subgraphs.vdevs).unwrap_or_else(|_| "[]".into()))
     }
 
-    pub fn add_virtual_device(mut self: Pin<&mut Self>, name: QString, kind: QString, channels: u32) -> QString {
+    pub fn add_virtual_device(mut self: Pin<&mut Self>, name: String, kind: String, channels: u32) -> String {
         let name = name.to_string().trim().replace(['"', '\\', '\n', '\r'], "");
         if name.is_empty() {
-            return QString::default();
+            return String::default();
         }
         let mut taken: Vec<String> = self.rust().subgraphs.vdevs.iter().map(|v| v.name.clone()).collect();
         taken.extend(self.device_names());
         let vd = VirtualDevice {
             id: sg::new_id("vd"),
             name: sg::unique_name(&name, &taken),
-            kind: if kind.to_string() == "source" { VirtualDeviceKind::Source } else { VirtualDeviceKind::Sink },
+            kind: if kind == "source" { VirtualDeviceKind::Source } else { VirtualDeviceKind::Sink },
             channels: channels.clamp(1, sg::MAX_CHANNELS),
         };
         log::info!("Adding virtual device '{}' ({:?}, {} ch)", vd.name, vd.kind, vd.channels);
@@ -41,10 +41,10 @@ impl qobject::AppController {
         self.as_mut().rust_mut().subgraphs.vdevs.push(vd);
         self.persist_subgraphs();
         self.as_mut().subgraphs_changed();
-        QString::from(&id)
+        String::from(&id)
     }
 
-    pub fn update_virtual_device(mut self: Pin<&mut Self>, id: QString, name: QString, channels: u32) {
+    pub fn update_virtual_device(mut self: Pin<&mut Self>, id: String, name: String, channels: u32) {
         let id = id.to_string();
         let name = name.to_string().trim().replace(['"', '\\', '\n', '\r'], "");
         let Some(old) = self.rust().subgraphs.vdevs.iter().find(|v| v.id == id).cloned() else { return };
@@ -76,7 +76,7 @@ impl qobject::AppController {
         self.as_mut().subgraphs_changed();
     }
 
-    pub fn remove_virtual_device(mut self: Pin<&mut Self>, id: QString) {
+    pub fn remove_virtual_device(mut self: Pin<&mut Self>, id: String) {
         let id = id.to_string();
         let Some(vd) = self.rust().subgraphs.vdevs.iter().find(|v| v.id == id).cloned() else { return };
         log::info!("Removing virtual device '{}'", vd.name);

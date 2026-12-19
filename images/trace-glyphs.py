@@ -116,21 +116,14 @@ def main():
         paths[name] = trace_glyph(SOURCE / file, thicken)
         (SOURCE / f"{name}.svg").write_text(svg(paths[name]))
 
-    glyphs = ROOT / "qml/Glyphs.qml"
+    glyphs = ROOT / "src/gui/glyph_data.rs"
     text = glyphs.read_text()
-    rows = ",\n".join(f'        "{name}": {{ vb: {VB}, fill: true, d: "{d}" }}'
-                      for name, d in paths.items())
-    block = (
-        "    readonly property var traced: ({\n"
-        f"{rows}\n"
-        "    })\n"
-    )
-    new, n = re.subn(
-        r"    readonly property var traced: \(\{\n.*?\n    \}\)\n",
-        lambda _: block, text, flags=re.S)
-    if n != 1:
-        raise SystemExit("qml/Glyphs.qml: traced property not found")
-    glyphs.write_text(new)
+    for name, d in paths.items():
+        text, n = re.subn(rf'(name: "{name}",\n(?:        \w+: [^"\n]*\n)*        path: ")[^"]*(")',
+                          lambda m: m[1] + d + m[2], text)
+        if n != 1:
+            raise SystemExit(f"src/gui/glyph_data.rs: {name} not found")
+    glyphs.write_text(text)
     print("path chars", {k: len(v) for k, v in paths.items()})
 
 

@@ -5,6 +5,7 @@ pub mod manager;
 pub mod paths;
 pub mod sandbox;
 pub mod scan;
+pub mod signal;
 pub mod types;
 
 pub use manager::PluginManager;

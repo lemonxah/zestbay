@@ -1,7 +1,7 @@
 use super::*;
 
-impl qobject::AppController {
-    pub fn ungroup_subgraph(mut self: Pin<&mut Self>, subgraph_id: QString) {
+impl AppController {
+    pub fn ungroup_subgraph(mut self: Pin<&mut Self>, subgraph_id: String) {
         let id = subgraph_id.to_string();
         let Some(def) = self.rust().subgraphs.find(&id).cloned() else { return };
         let Some(graph) = self.rust().graph.clone() else { return };
@@ -31,7 +31,7 @@ impl qobject::AppController {
         self.as_mut().graph_changed();
     }
 
-    pub fn delete_subgraph(mut self: Pin<&mut Self>, subgraph_id: QString) {
+    pub fn delete_subgraph(mut self: Pin<&mut Self>, subgraph_id: String) {
         let id = subgraph_id.to_string();
         let removed = self.as_mut().rust_mut().subgraphs.remove_tree(&id);
         let Some(def) = removed.iter().find(|d| d.id == id) else { return };

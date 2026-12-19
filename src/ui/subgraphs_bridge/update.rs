@@ -1,7 +1,7 @@
 use super::*;
 
-impl qobject::AppController {
-    pub fn update_subgraph(mut self: Pin<&mut Self>, subgraph_id: QString, config_json: QString) {
+impl AppController {
+    pub fn update_subgraph(mut self: Pin<&mut Self>, subgraph_id: String, config_json: String) {
         let id = subgraph_id.to_string();
         let cfg: serde_json::Value = serde_json::from_str(&config_json.to_string()).unwrap_or_default();
         let Some(old) = self.rust().subgraphs.find(&id).cloned() else { return };

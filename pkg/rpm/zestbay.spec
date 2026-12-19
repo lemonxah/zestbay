@@ -14,8 +14,6 @@ BuildRequires:  cmake
 BuildRequires:  pkg-config
 BuildRequires:  pipewire-devel
 BuildRequires:  alsa-lib-devel
-BuildRequires:  qt6-qtbase-devel
-BuildRequires:  qt6-qtdeclarative-devel
 BuildRequires:  lilv-devel
 BuildRequires:  lv2-devel
 BuildRequires:  libX11-devel
@@ -23,8 +21,13 @@ BuildRequires:  dbus-devel
 
 Requires:       pipewire
 Requires:       alsa-lib
-Requires:       qt6-qtbase
-Requires:       qt6-qtdeclarative
+Requires:       libwayland-client
+Requires:       libxkbcommon
+Requires:       mesa-libEGL
+Requires:       vulkan-loader
+Requires:       libXcursor
+Requires:       libXi
+Requires:       libXrandr
 Requires:       lilv
 Requires:       libX11
 Requires:       dbus

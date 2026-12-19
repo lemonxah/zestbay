@@ -93,6 +93,8 @@ impl MixCtx {
             pipewire::sys::pw_node_state_PW_NODE_STATE_IDLE
                 | pipewire::sys::pw_node_state_PW_NODE_STATE_RUNNING
         );
+        let running = info.as_raw().state == pipewire::sys::pw_node_state_PW_NODE_STATE_RUNNING;
+        self.graph.set_node_running(id, running);
         let mut timings = self.timings.borrow_mut();
         if info.change_mask().contains(NodeChangeMask::PROPS)
             && let Some(props) = info.props()

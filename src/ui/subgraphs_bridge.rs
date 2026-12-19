@@ -2,8 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use cxx_qt::CxxQtType;
-use cxx_qt_lib::QString;
 
 use super::*;
 use crate::patchbay::EndpointMap;
@@ -21,8 +19,8 @@ mod dissolve;
 mod persistence;
 #[path = "subgraphs_bridge/port_mapping.rs"]
 mod port_mapping;
-#[path = "subgraphs_bridge/qml_json.rs"]
-mod qml_json;
+#[path = "subgraphs_bridge/view_json.rs"]
+mod view_json;
 #[path = "subgraphs_bridge/rewiring.rs"]
 mod rewiring;
 #[path = "subgraphs_bridge/template.rs"]

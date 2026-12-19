@@ -11,33 +11,33 @@ fn template_file_stem(name: &str) -> String {
     if stem.is_empty() { "subgraph".into() } else { stem }
 }
 
-impl qobject::AppController {
-    pub fn duplicate_subgraph(mut self: Pin<&mut Self>, subgraph_id: QString, x: f64, y: f64) -> QString {
+impl AppController {
+    pub fn duplicate_subgraph(mut self: Pin<&mut Self>, subgraph_id: String, x: f64, y: f64) -> String {
         let Some(def) = self.rust().subgraphs.find(&subgraph_id.to_string()).cloned() else {
-            return QString::default();
+            return String::default();
         };
         if self.plugins_persistable() {
             self.as_mut().collect_plugin_states_blocking(Duration::from_secs(2));
         }
         match self.build_template(&def, &def.name) {
             Some(tpl) => self.insert_template(tpl, def.parent.clone(), x, y),
-            None => QString::default(),
+            None => String::default(),
         }
     }
 
-    pub fn save_subgraph_template(mut self: Pin<&mut Self>, subgraph_id: QString, name: QString) -> QString {
+    pub fn save_subgraph_template(mut self: Pin<&mut Self>, subgraph_id: String, name: String) -> String {
         let Some(def) = self.rust().subgraphs.find(&subgraph_id.to_string()).cloned() else {
-            return QString::default();
+            return String::default();
         };
         let name = Some(name.to_string().trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(def.name.clone());
         if self.plugins_persistable() {
             self.as_mut().collect_plugin_states_blocking(Duration::from_secs(2));
         }
-        let Some(tpl) = self.build_template(&def, &name) else { return QString::default() };
+        let Some(tpl) = self.build_template(&def, &name) else { return String::default() };
         let dir = config_path(TEMPLATE_DIR);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log::error!("Cannot create {}: {}", dir.display(), e);
-            return QString::default();
+            return String::default();
         }
         let stem = template_file_stem(&name);
         let file = (1..)
@@ -49,16 +49,16 @@ impl qobject::AppController {
             Ok(()) => {
                 log::info!("Saved subgraph template {}", file);
                 self.as_mut().subgraphs_changed();
-                QString::from(&file)
+                String::from(&file)
             }
             Err(e) => {
                 log::error!("Saving template {}: {}", file, e);
-                QString::default()
+                String::default()
             }
         }
     }
 
-    pub fn list_subgraph_templates_json(self: Pin<&mut Self>) -> QString {
+    pub fn list_subgraph_templates_json(self: Pin<&mut Self>) -> String {
         let dir = config_path(TEMPLATE_DIR);
         let mut list: Vec<serde_json::Value> = std::fs::read_dir(&dir)
             .map(|rd| {
@@ -85,13 +85,13 @@ impl qobject::AppController {
             })
             .unwrap_or_default();
         list.sort_by_key(|v| v["name"].as_str().unwrap_or_default().to_lowercase());
-        QString::from(&serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
+        String::from(&serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
     }
 
-    pub fn insert_subgraph_template(self: Pin<&mut Self>, file: QString, x: f64, y: f64) -> QString {
+    pub fn insert_subgraph_template(self: Pin<&mut Self>, file: String, x: f64, y: f64) -> String {
         let file = file.to_string();
         if !is_plain_file_name(&file) {
-            return QString::default();
+            return String::default();
         }
         let path = config_path(TEMPLATE_DIR).join(&file);
         let tpl: Option<SubgraphTemplate> = std::fs::read_to_string(&path)
@@ -102,12 +102,12 @@ impl qobject::AppController {
             Some(tpl) => self.insert_template(tpl, parent, x, y),
             None => {
                 log::error!("Cannot read subgraph template {}", path.display());
-                QString::default()
+                String::default()
             }
         }
     }
 
-    pub fn delete_subgraph_template(mut self: Pin<&mut Self>, file: QString) {
+    pub fn delete_subgraph_template(mut self: Pin<&mut Self>, file: String) {
         let file = file.to_string();
         if !is_plain_file_name(&file) {
             return;

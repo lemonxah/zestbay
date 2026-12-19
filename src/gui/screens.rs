@@ -1,0 +1,9 @@
+pub mod plugin_browser;
+pub mod plugin_manager;
+pub mod plugin_params;
+pub mod midi_mappings;
+pub mod preferences;
+pub mod rule_editor;
+pub mod extensions;
+pub mod cpu_overlay;
+pub mod about;

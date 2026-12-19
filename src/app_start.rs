@@ -1,9 +1,4 @@
-use std::pin::Pin;
 use std::sync::atomic::Ordering;
-
-use cxx::UniquePtr;
-use cxx_qt::casting::Upcast;
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQmlEngine, QString, QUrl};
 
 use crate::cli::{self, Cli};
 use crate::nsm::{self, Nsm};
@@ -55,18 +50,14 @@ pub(super) fn export_log_filter(log_filter: Option<&str>) {
     }
 }
 
-pub(super) fn select_basic_quick_controls_style() {
-    unsafe { std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Basic") };
-}
-
 pub(super) fn init_logging(log_filter: Option<&str>) {
+    let mut builder = env_logger::Builder::new();
+    builder.filter_module("iced_winit", log::LevelFilter::Warn);
     match log_filter {
-        Some(filter) => env_logger::Builder::new().parse_filters(filter).init(),
-        None => {
-            env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
-                .init()
-        }
-    }
+        Some(filter) => builder.parse_filters(filter),
+        None => builder.parse_env(env_logger::Env::default().default_filter_or("info")),
+    };
+    builder.init();
 }
 
 pub(super) fn apply_storage_flags(cli: &Cli) {
@@ -157,67 +148,4 @@ pub(super) fn store_run_options(cli: &Cli, managed: Option<&'static Nsm>) {
         nsm.report_gui(visible);
     }
     cli::set_options(options);
-}
-
-pub(super) fn create_qt_application() -> UniquePtr<QGuiApplication> {
-    let app = QGuiApplication::new();
-
-    QGuiApplication::set_desktop_file_name(&QString::from("zestbay"));
-
-    app
-}
-
-pub(super) fn create_qml_engine() -> UniquePtr<QQmlApplicationEngine> {
-    let mut engine = QQmlApplicationEngine::new();
-
-    if let Some(engine) = engine.as_mut() {
-        engine
-            .on_object_created(|_, obj, url| {
-                if obj.is_null() {
-                    log::error!("QML object creation FAILED for: {:?}", url.to_string());
-                } else {
-                    log::info!("QML object created successfully for: {:?}", url.to_string());
-                }
-            })
-            .release();
-    }
-
-    if let Some(engine) = engine.as_mut() {
-        engine
-            .on_object_creation_failed(|_, url| {
-                log::error!("QML creation failed signal for: {:?}", url.to_string());
-            })
-            .release();
-    }
-
-    engine
-}
-
-pub(super) fn load_main_qml(engine: &mut UniquePtr<QQmlApplicationEngine>) {
-    let url = QUrl::from("qrc:/qt/qml/ZestBay/qml/main.qml");
-    log::info!("Loading QML from: {:?}", url.to_string());
-    if let Some(engine) = engine.as_mut() {
-        engine.load(&url);
-    }
-}
-
-pub(super) fn log_qml_quit(engine: &mut UniquePtr<QQmlApplicationEngine>) {
-    if let Some(engine) = engine.as_mut() {
-        let engine: Pin<&mut QQmlEngine> = engine.upcast_pin();
-        engine
-            .on_quit(|_| {
-                log::info!("QML engine quit signal received");
-            })
-            .release();
-    }
-}
-
-pub(super) fn run_qt_event_loop(app: &mut UniquePtr<QGuiApplication>) {
-    log::info!("Starting Qt event loop");
-
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
-
-    log::info!("Qt event loop exited");
 }

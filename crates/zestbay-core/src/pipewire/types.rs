@@ -411,6 +411,10 @@ pub enum PluginEvent {
         instance_id: u64,
         snapshot: crate::plugin::cpu_stats::PluginCpuSnapshot,
     },
+    SignalChanged {
+        instance_id: u64,
+        signal: crate::plugin::signal::PluginSignal,
+    },
     MidiLearnStarted {
         instance_id: u64,
         port_index: usize,

@@ -68,8 +68,8 @@ impl TemplateEnds<'_> {
     }
 }
 
-impl qobject::AppController {
-    pub(super) fn insert_template(mut self: Pin<&mut Self>, tpl: SubgraphTemplate, parent: Option<String>, x: f64, y: f64) -> QString {
+impl AppController {
+    pub(super) fn insert_template(mut self: Pin<&mut Self>, tpl: SubgraphTemplate, parent: Option<String>, x: f64, y: f64) -> String {
         let parent = parent.filter(|p| self.rust().subgraphs.find(p).is_some());
         let mut taken = self.subgraph_names(None);
         let mut built = Inserted::default();
@@ -88,7 +88,7 @@ impl qobject::AppController {
         }
         self.as_mut().queue_links(&built.links);
         self.as_mut().subgraphs_changed();
-        QString::from(&serde_json::json!({ "subgraphId": root.id, "layout": built.layout }).to_string())
+        String::from(&serde_json::json!({ "subgraphId": root.id, "layout": built.layout }).to_string())
     }
 
     fn instantiate_template(

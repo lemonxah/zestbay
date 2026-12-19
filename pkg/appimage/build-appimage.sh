@@ -73,14 +73,11 @@ HOST_LIBS=(
     "libcairo.so*" "libcairo-gobject.so*" "libatk-1.0.so*" "libatk-bridge-2.0.so*" "libatspi.so*"
     "libharfbuzz.so*" "libfontconfig.so*" "libfreetype.so*" "libepoxy.so*"
     "libdbus-1.so*" "libsystemd.so*" "libwayland-*.so*" "libdrm.so*" "libgbm.so*" "libvulkan.so*"
+    "libxkbcommon.so*" "libEGL.so*" "libGL.so*" "libGLX.so*" "libX11.so*" "libXcursor.so*" "libXi.so*" "libXrandr.so*"
 )
 EXCLUDES=()
 for lib in "${HOST_LIBS[@]}"; do EXCLUDES+=(--exclude-library "$lib"); done
 
-export QMAKE=/usr/bin/qmake6
-export QML_SOURCES_PATHS="$PROJECT_DIR/qml"
-export EXTRA_QT_MODULES="waylandclient"
-export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
 export NO_STRIP=1
 
 linuxdeploy --appdir "$APPDIR" \
@@ -90,16 +87,13 @@ linuxdeploy --appdir "$APPDIR" \
     --desktop-file zestbay.desktop \
     --icon-file "$WORK/icons/256x256/apps/zestbay.png" \
     --icon-file "$WORK/icons/scalable/apps/zestbay.svg" \
-    "${EXCLUDES[@]}" \
-    --plugin qt
+    "${EXCLUDES[@]}"
 
 shopt -s nullglob
 for lib in "${HOST_LIBS[@]}"; do
     rm -f "$APPDIR"/usr/lib/$lib
 done
 shopt -u nullglob
-
-rm -rf "$APPDIR"/usr/qml/QtQuick/Controls/{Fusion,Imagine,Material,Universal,designer}
 
 while :; do
     NEEDED=$({ find "$APPDIR" -type f \( -name '*.so*' -o -path "$APPDIR/usr/bin/*" \) -exec readelf -d {} + 2>/dev/null || true; } \

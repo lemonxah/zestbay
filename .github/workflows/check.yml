@@ -24,20 +24,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config cmake clang libclang-dev \
-            libpipewire-0.3-dev libasound2-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev \
-            qt6-declarative-private-dev qt6-declarative-dev-tools liblilv-dev lv2-dev ladspa-sdk \
-            libdbus-1-dev libx11-dev qml6-module-qtquick \
-            qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-window \
-            qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qttest
+            libpipewire-0.3-dev libasound2-dev liblilv-dev lv2-dev ladspa-sdk \
+            libdbus-1-dev libx11-dev
       - name: Rust tests
         run: cargo test --workspace --locked
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Graph interaction tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        run: /usr/lib/qt6/bin/qmltestrunner -input tests/qml
 
   midi-sanitizers:
     runs-on: ubuntu-24.04

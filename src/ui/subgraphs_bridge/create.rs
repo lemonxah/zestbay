@@ -1,6 +1,6 @@
 use super::*;
 
-impl qobject::AppController {
+impl AppController {
     pub(super) fn fresh_subgraph_id(&self, pending: &[SubgraphDef]) -> String {
         let base = sg::new_id("sg");
         let used = |id: &str| self.rust().subgraphs.find(id).is_some() || pending.iter().any(|d| d.id == id);
@@ -37,14 +37,14 @@ impl qobject::AppController {
             .collect()
     }
 
-    pub fn infer_subgraph_io(self: Pin<&mut Self>, node_ids_json: QString) -> QString {
+    pub fn infer_subgraph_io(self: Pin<&mut Self>, node_ids_json: String) -> String {
         let ids: Vec<u32> = serde_json::from_str(&node_ids_json.to_string()).unwrap_or_default();
         let plugins = self.groupable_plugins(&ids);
-        let Some(graph) = self.rust().graph.clone() else { return QString::from("{}") };
+        let Some(graph) = self.rust().graph.clone() else { return String::from("{}") };
         let set: HashSet<u32> = plugins.iter().map(|(n, ..)| *n).collect();
         let io = sg::infer_io(&sgui::plan_links(&graph, &set));
         let name = sg::unique_name("Chain", &self.subgraph_names(None));
-        QString::from(&serde_json::json!({
+        String::from(&serde_json::json!({
             "plugins": plugins.len(),
             "pluginNames": plugins.iter().map(|(.., n)| n).collect::<Vec<_>>(),
             "name": name,
@@ -55,14 +55,14 @@ impl qobject::AppController {
         }).to_string())
     }
 
-    pub fn create_subgraph(mut self: Pin<&mut Self>, node_ids_json: QString, config_json: QString) -> QString {
+    pub fn create_subgraph(mut self: Pin<&mut Self>, node_ids_json: String, config_json: String) -> String {
         let ids: Vec<u32> = serde_json::from_str(&node_ids_json.to_string()).unwrap_or_default();
         let cfg: serde_json::Value = serde_json::from_str(&config_json.to_string()).unwrap_or_default();
         let plugins = self.groupable_plugins(&ids);
-        let Some(graph) = self.rust().graph.clone() else { return QString::default() };
+        let Some(graph) = self.rust().graph.clone() else { return String::default() };
         if plugins.is_empty() && !ids.is_empty() {
             log::warn!("create_subgraph: no plugins to group among {:?}", ids);
-            return QString::default();
+            return String::default();
         }
 
         let def = self.subgraph_def_from_config(&cfg, &plugins);
@@ -101,6 +101,6 @@ impl qobject::AppController {
         }
         self.as_mut().subgraphs_changed();
         self.as_mut().graph_changed();
-        QString::from(&id)
+        String::from(&id)
     }
 }

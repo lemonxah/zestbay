@@ -60,7 +60,7 @@ SHLIBS_DEPENDS=$(cd "$SHLIBS_DIR" && dpkg-shlibdeps -O \
     "$PKG_DIR/usr/lib/zestbay/zestbay-plugin-host" \
     | sed -n 's/^shlibs:Depends=//p')
 
-QML_DEPENDS="qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-models, qml6-module-qtqml-workerscript"
+UI_DEPENDS="libwayland-client0, libxkbcommon0, libegl1, libvulkan1, mesa-vulkan-drivers | libegl-mesa0, libx11-6, libxcursor1, libxi6, libxrandr2"
 
 INSTALLED_SIZE=$(du -sk "$PKG_DIR" | cut -f1)
 
@@ -70,7 +70,7 @@ Version: ${DEB_VERSION}
 Section: sound
 Priority: optional
 Architecture: ${ARCH}
-Depends: ${SHLIBS_DEPENDS}, ${QML_DEPENDS}, pipewire (>= 0.3)
+Depends: ${SHLIBS_DEPENDS}, ${UI_DEPENDS}, pipewire (>= 0.3)
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: Ryno Kotze <lemon.xah@gmail.com>
 Homepage: https://github.com/lemonxah/zestbay

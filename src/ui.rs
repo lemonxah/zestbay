@@ -1,2 +1,2 @@
-pub mod qobject_bridge;
+pub mod controller;
 pub mod subgraphs;

@@ -1,6 +1,7 @@
 use super::*;
 use measure::*;
 use probe::*;
+use zestbay_ctl::VdevKind;
 
 mod actions;
 mod checkpoint;
@@ -59,6 +60,13 @@ struct Soak {
 impl Soak {
     fn begin(seed: u64) -> Self {
         let sandbox = Sandbox::start("soak", "silent");
+        for (name, kind) in [("Soak Sink", VdevKind::Sink), ("Soak Mic", VdevKind::Source)] {
+            sandbox.call(Request::VdevAdd {
+                name: name.to_string(),
+                kind,
+                channels: 2,
+            });
+        }
         let mut kinds: Vec<(String, Option<String>)> = vec![(UTILITY.to_string(), None)];
         kinds.extend(sandbox.installed_formats().into_iter().map(|(uri, format)| (uri, Some(format))));
         sandbox.probe_chain(&[]);

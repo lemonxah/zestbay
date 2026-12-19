@@ -115,6 +115,7 @@ impl FilterRt {
         if !self.shared.enabled.load(Ordering::Relaxed) {
             unsafe { self.silence_outputs(n_samples) };
             self.delays.forget();
+            self.cpu_slot.signal.set_inputs_unknown(true);
             self.cpu_slot.record(0, 0, n_samples as u32, rate);
             return;
         }
@@ -122,6 +123,7 @@ impl FilterRt {
         unsafe {
             self.forward_midi_input(midi_in_buf);
             self.acquire_audio_buffers(n_samples);
+            self.hear_inputs(n_samples, n_midi_events > 0);
         }
 
         let held = self.shared.hold.load(Ordering::Relaxed);
@@ -141,7 +143,10 @@ impl FilterRt {
         self.in_slices.clear();
         self.out_slices.clear();
 
-        unsafe { self.write_plugin_midi_outputs() };
+        unsafe {
+            self.write_plugin_midi_outputs();
+            self.hear_outputs(n_samples);
+        }
 
         let elapsed = t0.elapsed().as_nanos() as u64;
         self.cpu_slot
@@ -215,6 +220,29 @@ impl FilterRt {
             }
             for (i, port) in self.ports.outputs.iter().enumerate() {
                 self.out_bufs[i] = dsp_buffer(*port, n_samples, true);
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn hear_inputs(&self, n_samples: usize, midi: bool) {
+        let signal = &self.cpu_slot.signal;
+        signal.set_inputs_unknown(false);
+        signal.hear_midi(midi, false);
+        for (i, &(p, cap)) in self.in_bufs.iter().enumerate() {
+            if !p.is_null() {
+                signal.hear_input(i, unsafe { std::slice::from_raw_parts(p, n_samples.min(cap)) });
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn hear_outputs(&self, n_samples: usize) {
+        let signal = &self.cpu_slot.signal;
+        signal.hear_midi(false, (0..self.midi_sink.port_count()).any(|i| !self.midi_sink.output(i).is_empty()));
+        for (i, &(p, cap)) in self.out_bufs.iter().enumerate() {
+            if !p.is_null() {
+                signal.hear_output(i, unsafe { std::slice::from_raw_parts(p, n_samples.min(cap)) });
             }
         }
     }

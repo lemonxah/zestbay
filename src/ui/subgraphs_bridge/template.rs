@@ -74,7 +74,7 @@ fn template_layout(
     layout
 }
 
-impl qobject::AppController {
+impl AppController {
     fn saved_plugin_for(&self, stable_id: &str) -> Option<SavedPlugin> {
         let info = self.rust().plugin_manager.as_ref()?.find_by_stable_id(stable_id)?;
         Some(SavedPlugin::from(info))

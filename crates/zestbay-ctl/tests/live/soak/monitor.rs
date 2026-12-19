@@ -11,10 +11,15 @@ impl Soak {
             });
         let now = self.sandbox.report_of(pid).unwrap();
         let lost = now.lost - self.anchor.lost;
+        let silent = now.zeroed - self.anchor.zeroed;
         let largest = self.anchor.last_block.max(period);
-        if now.breaks - self.anchor.breaks > 1 || lost > largest || now.repeated != self.anchor.repeated {
+        if now.breaks - self.anchor.breaks > 2
+            || lost > largest
+            || silent > self.anchor.last_block + period
+            || now.repeated != self.anchor.repeated
+        {
             self.sandbox.fail(&format!(
-                "a period change cost more than one block of audio\nbefore {:?}\nnow    {now:?}",
+                "a period change cost more than one lost and one silent block of audio\nbefore {:?}\nnow    {now:?}",
                 self.anchor
             ));
         }

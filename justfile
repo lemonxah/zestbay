@@ -133,6 +133,10 @@ soak minutes="10" plugins="8": zestins
     cargo build --workspace
     ZESTBAY_SOAK_SECONDS=$(( {{minutes}} * 60 )) ZESTBAY_SOAK_PLUGINS={{plugins}} cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --nocapture --exact soak::soak
 
+[doc('Random clicks, keys and graph changes on the interface for the given minutes, sealed off from your session (needs bubblewrap)')]
+monkey minutes="10" seed="1":
+    cargo --config 'target."cfg(unix)".runner = ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/tmp/home", "--clearenv", "--setenv", "PATH", "/tmp/none", "--setenv", "HOME", "/tmp/home", "--setenv", "XDG_RUNTIME_DIR", "/tmp/home", "--setenv", "ZESTBAY_MONKEY_HOME", "/tmp/home", "--setenv", "ZESTBAY_MONKEY_SECONDS", "'$(( {{minutes}} * 60 ))'", "--setenv", "ZESTBAY_MONKEY_SEED", "{{seed}}", "--chdir", "/tmp/home"]' test --bin zestbay -- --ignored --exact gui::app::monkey::monkey --nocapture
+
 [doc('Measure gaps, late cycles, XRUNs, CPU and memory over sample rates, periods and plugin counts')]
 bench: zestins
     cargo build --workspace
@@ -147,13 +151,10 @@ test-plugins filter="": zestins
     cargo build --workspace
     ZESTBAY_SWEEP_FILTER="{{filter}}" cargo test -p zestbay-ctl --test live -- --ignored --test-threads=1 --nocapture --exact sweep::sweep
 
-test-qml:
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests/qml
-
 test-dsp:
     make -C zestins test BUILD=../target/zestins-sanitized CFLAGS='-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' LDFLAGS='-fsanitize=address,undefined'
 
-check: test test-qml test-dsp
+check: test test-dsp
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
 [doc('What a release must pass: every check, then the live tests')]

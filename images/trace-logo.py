@@ -146,22 +146,21 @@ def main():
     (logo / "zestbay-mark.svg").write_text(svg(mark_box, mark_parts))
     (logo / "zestbay-logo.svg").write_text(svg(full_box, mark_parts + word_parts))
 
-    glyphs = ROOT / "qml/Glyphs.qml"
+    glyphs = ROOT / "src/gui/glyph_data.rs"
     text = glyphs.read_text()
-    block = (
-        f"    readonly property var logoMarkBox: [{', '.join('%g' % v for v in mark_box)}]\n"
-        f"    readonly property var logoFullBox: [{', '.join('%g' % v for v in full_box)}]\n"
-        f'    readonly property string logoLimePath: "{paths["lime"]}"\n'
-        f'    readonly property string logoOrangePath: "{paths["orange"]}"\n'
-        f'    readonly property string logoWordLimePath: "{paths["wordLime"]}"\n'
-        f'    readonly property string logoWordOrangePath: "{paths["wordOrange"]}"\n'
-    )
-    new, n = re.subn(
-        r"    readonly property var logoMarkBox:.*?    readonly property string logoWordOrangePath: [^\n]*\n",
-        lambda _: block, text, flags=re.S)
-    if n != 1:
-        raise SystemExit("qml/Glyphs.qml: logo properties not found")
-    glyphs.write_text(new)
+    values = {
+        "LOGO_LIME_PATH: &str": f'"{paths["lime"]}"',
+        "LOGO_ORANGE_PATH: &str": f'"{paths["orange"]}"',
+        "LOGO_WORD_LIME_PATH: &str": f'"{paths["wordLime"]}"',
+        "LOGO_WORD_ORANGE_PATH: &str": f'"{paths["wordOrange"]}"',
+        "LOGO_MARK_BOX: [f32; 4]": f"[{', '.join(str(float('%g' % v)) for v in mark_box)}]",
+        "LOGO_FULL_BOX: [f32; 4]": f"[{', '.join(str(float('%g' % v)) for v in full_box)}]",
+    }
+    for name, value in values.items():
+        text, n = re.subn(rf"(pub const {re.escape(name)} = )[^\n]*;", lambda m: m[1] + value + ";", text)
+        if n != 1:
+            raise SystemExit(f"src/gui/glyph_data.rs: {name} not found")
+    glyphs.write_text(text)
     sizes = {k: len(v) for k, v in paths.items()}
     print("mark box", mark_box, "full box", full_box, "path chars", sizes)
 

@@ -17,7 +17,7 @@ fn cfg_name(cfg: &serde_json::Value) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-impl qobject::AppController {
+impl AppController {
     pub(super) fn subgraph_def_from_config(
         &self,
         cfg: &serde_json::Value,

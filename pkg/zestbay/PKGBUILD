@@ -9,12 +9,17 @@ options=('!lto' '!debug')
 depends=(
   'pipewire'
   'alsa-lib'
-  'qt6-base'
-  'qt6-declarative'
   'lilv'
   'lv2'
   'libx11'
   'dbus'
+  'wayland'
+  'libxkbcommon'
+  'libglvnd'
+  'vulkan-icd-loader'
+  'libxcursor'
+  'libxi'
+  'libxrandr'
 )
 optdepends=(
   'gtk3: GTK3 LV2 plugin UIs'
@@ -25,8 +30,6 @@ makedepends=(
   'clang'
   'cmake'
   'pkg-config'
-  'qt6-base'
-  'qt6-declarative'
   'pipewire'
   'alsa-lib'
   'lilv'

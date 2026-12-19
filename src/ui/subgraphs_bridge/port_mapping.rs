@@ -55,7 +55,7 @@ pub(super) fn ungrouping_endpoint_maps(def: &SubgraphDef, links: &[NamedLink]) -
     (targets, sources)
 }
 
-impl qobject::AppController {
+impl AppController {
     pub(super) fn remap_rules_with(mut self: Pin<&mut Self>, targets: &EndpointMap, sources: &EndpointMap, skip: &HashSet<String>) {
         let changed = match self.as_mut().rust_mut().patchbay.as_mut() {
             Some(pb) => {

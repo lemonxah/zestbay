@@ -6,13 +6,18 @@
   clang,
   pipewire,
   alsa-lib,
-  qt6,
   lilv,
   serd,
   lv2,
   gtk3,
   libx11,
   dbus,
+  wayland,
+  libxkbcommon,
+  libGL,
+  vulkan-loader,
+  xorg,
+  makeWrapper,
   ladspa-header,
   copyDesktopItems,
   makeDesktopItem,
@@ -20,7 +25,6 @@
 
 let
   root = ../..;
-  qtEnv = qt6.env "zestbay-qt-${qt6.qtbase.version}" [ qt6.qtdeclarative ];
 in
 rustPlatform.buildRustPackage {
   pname = "zestbay";
@@ -31,10 +35,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       (root + "/Cargo.toml")
       (root + "/Cargo.lock")
-      (root + "/build.rs")
       (root + "/src")
       (root + "/crates")
-      (root + "/qml")
       (root + "/fonts")
       (root + "/images")
       (root + "/LICENSE")
@@ -50,15 +52,13 @@ rustPlatform.buildRustPackage {
     pkg-config
     cmake
     clang
-    qt6.wrapQtAppsHook
+    makeWrapper
     copyDesktopItems
   ];
 
   buildInputs = [
     pipewire
     alsa-lib
-    qt6.qtbase
-    qt6.qtdeclarative
     lilv
     serd
     lv2
@@ -71,14 +71,6 @@ rustPlatform.buildRustPackage {
   env = {
     LIBCLANG_PATH = "${clang.cc.lib}/lib";
   };
-
-  qtWrapperArgs = [
-    "--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ gtk3 ]}"
-  ];
-
-  preBuild = ''
-    export QMAKE=${qtEnv}/bin/qmake
-  '';
 
   postInstall = ''
     install -Dm755 $out/bin/zestbay-ui-bridge $out/lib/zestbay/zestbay-ui-bridge
@@ -96,6 +88,9 @@ rustPlatform.buildRustPackage {
     install -Dm644 images/logo/zestbay-launcher.svg $out/share/icons/hicolor/scalable/apps/zestbay.svg
     install -Dm644 images/zesticon.png $out/share/icons/hicolor/256x256/apps/zestbay.png
     install -Dm644 images/zesttray.png $out/share/icons/hicolor/256x256/apps/zestbay-tray.png
+
+    wrapProgram $out/bin/zestbay \
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ gtk3 wayland libxkbcommon libGL vulkan-loader xorg.libX11 xorg.libXcursor xorg.libXi xorg.libXrandr ]}
   '';
 
   desktopItems = [

@@ -3,6 +3,7 @@ mod cli;
 mod color_scheme;
 mod control;
 mod extensions;
+mod gui;
 mod hw_memory;
 mod key_bindings;
 mod restart;
@@ -44,7 +45,6 @@ fn main() {
 
     let log_filter = cli.log_filter();
     app_start::export_log_filter(log_filter.as_deref());
-    app_start::select_basic_quick_controls_style();
     app_start::init_logging(log_filter.as_deref());
 
     app_start::apply_storage_flags(&cli);
@@ -64,11 +64,7 @@ fn main() {
 
     log::info!("Starting ZestBay");
 
-    let mut app = app_start::create_qt_application();
-    let mut engine = app_start::create_qml_engine();
-    app_start::load_main_qml(&mut engine);
-    app_start::log_qml_quit(&mut engine);
-    app_start::run_qt_event_loop(&mut app);
+    gui::run();
 
     lv2::ui::shutdown_ui_thread();
     exit_now(0);

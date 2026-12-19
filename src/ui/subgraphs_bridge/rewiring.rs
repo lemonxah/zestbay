@@ -2,8 +2,8 @@ use super::*;
 
 const JOB_TIMEOUT: Duration = Duration::from_secs(5);
 
-impl qobject::AppController {
-    pub(in crate::ui::qobject_bridge) fn process_subgraph_jobs(mut self: Pin<&mut Self>) {
+impl AppController {
+    pub(in crate::ui::controller) fn process_subgraph_jobs(mut self: Pin<&mut Self>) {
         let Some(graph) = self.rust().graph.clone() else { return };
         let nodes = graph.get_all_nodes();
         let jobs = std::mem::take(&mut self.as_mut().rust_mut().subgraphs.jobs);
@@ -35,7 +35,7 @@ impl qobject::AppController {
         }
     }
 
-    pub(in crate::ui::qobject_bridge) fn send_owned(&self, key: String, spec: Option<OwnedNodeSpec>) {
+    pub(in crate::ui::controller) fn send_owned(&self, key: String, spec: Option<OwnedNodeSpec>) {
         if let Some(ref tx) = self.rust().cmd_tx {
             let _ = tx.send(PwCommand::SetOwnedNode { key, spec });
         }

@@ -45,8 +45,8 @@ fn name_conflict_notes(dropped: &[VirtualDevice], skipped: &[String]) -> Vec<Str
     notes
 }
 
-impl qobject::AppController {
-    pub(in crate::ui::qobject_bridge) fn load_subgraphs(mut self: Pin<&mut Self>) {
+impl AppController {
+    pub(in crate::ui::controller) fn load_subgraphs(mut self: Pin<&mut Self>) {
         let mut defs: Vec<SubgraphDef> = load_config("subgraphs.json").ok().flatten().unwrap_or_default();
         let mut vdevs: Vec<VirtualDevice> =
             load_config("virtual_devices.json").ok().flatten().unwrap_or_default();
@@ -80,7 +80,7 @@ impl qobject::AppController {
         }
     }
 
-    pub(in crate::ui::qobject_bridge) fn start_virtual_devices(mut self: Pin<&mut Self>) {
+    pub(in crate::ui::controller) fn start_virtual_devices(mut self: Pin<&mut Self>) {
         let Some(graph) = self.rust().graph.clone() else { return };
         let nodes = graph.get_all_nodes();
         if nodes.is_empty() {
@@ -114,11 +114,11 @@ impl qobject::AppController {
         }
         for n in name_conflict_notes(&dropped, &skipped) {
             log::warn!("{}", n);
-            self.as_mut().error_occurred(QString::from(&n));
+            self.as_mut().error_occurred(String::from(&n));
         }
     }
 
-    pub(in crate::ui::qobject_bridge) fn persist_subgraphs(&self) {
+    pub(in crate::ui::controller) fn persist_subgraphs(&self) {
         let sgs = &self.rust().subgraphs;
         let defs = serde_json::to_string_pretty(&sgs.defs).unwrap_or_default();
         write_config("subgraphs.json", defs.as_bytes(), sgs.defs.is_empty());

@@ -87,7 +87,6 @@ impl Sandbox {
             .env("XDG_DATA_HOME", self.root.join("data"))
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("XDG_STATE_HOME", self.root.join("state"))
-            .env("QT_QPA_PLATFORM", "offscreen")
             .env("LV2_PATH", lv2_path())
             .env("ZESTBAY_PROBE_DIR", self.root.join("probe"))
             .stdin(Stdio::null());

@@ -219,8 +219,22 @@ unsafe extern "C" fn on_pass_process(
     }
 }
 
-pub struct LoopbackModule {
+struct ModuleWatch {
     module: *mut pipewire::sys::pw_impl_module,
+    hook: libspa::sys::spa_hook,
+    events: pipewire::sys::pw_impl_module_events,
+}
+
+unsafe extern "C" fn on_module_destroy(data: *mut std::ffi::c_void) {
+    let watch = data as *mut ModuleWatch;
+    unsafe {
+        libspa::utils::hook::remove((*watch).hook);
+        (*watch).module = std::ptr::null_mut();
+    }
+}
+
+pub struct LoopbackModule {
+    watch: *mut ModuleWatch,
 }
 
 impl LoopbackModule {
@@ -241,16 +255,38 @@ impl LoopbackModule {
                 std::io::Error::last_os_error()
             ));
         }
+        let watch = Box::into_raw(Box::new(ModuleWatch {
+            module,
+            hook: unsafe { std::mem::zeroed() },
+            events: pipewire::sys::pw_impl_module_events {
+                version: pipewire::sys::PW_VERSION_IMPL_MODULE_EVENTS,
+                destroy: Some(on_module_destroy),
+                free: None,
+                initialized: None,
+                registered: None,
+            },
+        }));
+        unsafe {
+            pipewire::sys::pw_impl_module_add_listener(
+                module,
+                &raw mut (*watch).hook,
+                &raw const (*watch).events,
+                watch as *mut std::ffi::c_void,
+            );
+        }
         log::info!("Loopback created: {} ({} channels)", spec.description, spec.channels.len());
-        Ok(Self { module })
+        Ok(Self { watch })
     }
 }
 
 impl Drop for LoopbackModule {
     fn drop(&mut self) {
-        if !self.module.is_null() {
-            unsafe { pipewire::sys::pw_impl_module_destroy(self.module) };
-            self.module = std::ptr::null_mut();
+        unsafe {
+            let module = (*self.watch).module;
+            if !module.is_null() {
+                pipewire::sys::pw_impl_module_destroy(module);
+            }
+            drop(Box::from_raw(self.watch));
         }
     }
 }

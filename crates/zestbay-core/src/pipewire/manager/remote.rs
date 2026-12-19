@@ -264,6 +264,10 @@ impl Host {
                     self.latencies.borrow_mut().insert(instance_id, samples);
                     None
                 }
+                PluginEvent::SignalChanged { signal, .. } => {
+                    crate::plugin::cpu_stats::global_cpu_tracker().set_remote_signal(instance_id, signal);
+                    None
+                }
                 PluginEvent::CpuSnapshot { snapshot, .. } => {
                     record_cpu_snapshot(r, instance_id, snapshot);
                     None

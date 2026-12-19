@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use super::signal::{PluginSignal, SignalSlot};
 use super::types::PluginInstanceId;
 
 pub struct PluginTimingSlot {
@@ -14,6 +15,7 @@ pub struct PluginTimingSlot {
     pub peak_ns: AtomicU64,
     pub over_budget: AtomicU64,
     pub over_budget_total: AtomicU64,
+    pub signal: SignalSlot,
 }
 
 pub fn cycle_budget_ns(quantum: u32, rate: u32) -> u64 {
@@ -35,6 +37,7 @@ impl PluginTimingSlot {
             peak_ns: AtomicU64::new(0),
             over_budget: AtomicU64::new(0),
             over_budget_total: AtomicU64::new(0),
+            signal: SignalSlot::default(),
         }
     }
 
@@ -130,6 +133,7 @@ pub struct PluginCpuSnapshot {
 pub struct PluginCpuTracker {
     slots: Mutex<HashMap<PluginInstanceId, (String, Arc<PluginTimingSlot>)>>,
     remote: Mutex<HashMap<PluginInstanceId, (String, PluginCpuSnapshot)>>,
+    remote_signals: Mutex<HashMap<PluginInstanceId, PluginSignal>>,
 }
 
 impl PluginCpuTracker {
@@ -137,6 +141,7 @@ impl PluginCpuTracker {
         Self {
             slots: Mutex::new(HashMap::new()),
             remote: Mutex::new(HashMap::new()),
+            remote_signals: Mutex::new(HashMap::new()),
         }
     }
 
@@ -155,6 +160,19 @@ impl PluginCpuTracker {
     pub fn unregister(&self, id: PluginInstanceId) {
         self.slots.lock().unwrap().remove(&id);
         self.remote.lock().unwrap().remove(&id);
+        self.remote_signals.lock().unwrap().remove(&id);
+    }
+
+    pub fn set_remote_signal(&self, id: PluginInstanceId, signal: PluginSignal) {
+        self.remote_signals.lock().unwrap().insert(id, signal);
+    }
+
+    pub fn signals(&self, now: std::time::Instant) -> Vec<(PluginInstanceId, PluginSignal)> {
+        let slots = self.slots.lock().unwrap();
+        let mut signals: Vec<_> = slots.iter().map(|(id, (_, slot))| (*id, slot.signal.read(now))).collect();
+        let remote = self.remote_signals.lock().unwrap();
+        signals.extend(remote.iter().filter(|(id, _)| !slots.contains_key(id)).map(|(id, s)| (*id, *s)));
+        signals
     }
 
     pub fn set_remote(&self, id: PluginInstanceId, name: String, snapshot: PluginCpuSnapshot) {

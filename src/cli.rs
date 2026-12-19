@@ -6,8 +6,6 @@ use zestbay_core::plugin::paths::{self, Format};
 use zestbay_core::session;
 
 const AFTER_HELP: &str = "\
-Arguments after -- are passed to Qt (for example: zestbay -- -platform xcb).
-
 Plugin folder flags add to the folders set in Preferences, the matching
 environment variable (LV2_PATH, CLAP_PATH, VST3_PATH, VST_PATH, LADSPA_PATH)
 and the standard locations. They can be repeated or given as a:b:c list.";
@@ -144,9 +142,6 @@ pub struct Cli {
 
     #[arg(long, value_name = "SHELL", hide = true)]
     pub completions: Option<clap_complete::Shell>,
-
-    #[arg(last = true, value_name = "QT_ARGS")]
-    pub qt_args: Vec<String>,
 }
 
 impl Cli {
@@ -387,12 +382,5 @@ mod tests {
         assert_eq!(clap, &vec![PathBuf::from("/a"), PathBuf::from("/b"), PathBuf::from("/c")]);
         let vst2 = &overrides.iter().find(|(f, _)| *f == Format::Vst2).unwrap().1;
         assert_eq!(vst2, &vec![PathBuf::from("/v")]);
-    }
-
-    #[test]
-    fn qt_arguments_after_double_dash() {
-        let cli = parse(&["--no-rules", "--", "-platform", "xcb"]).unwrap();
-        assert!(cli.no_rules);
-        assert_eq!(cli.qt_args, vec!["-platform".to_string(), "xcb".to_string()]);
     }
 }

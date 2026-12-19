@@ -399,6 +399,8 @@ pub fn run_host_main(args: &[String]) -> ! {
         .unwrap_or_else(|_| crate::exit_now(1));
 
     let mut last_cpu = std::time::Instant::now();
+    let mut last_signal = std::time::Instant::now();
+    let mut reported = std::collections::HashMap::new();
     loop {
         let event = match event_rx.recv_timeout(Duration::from_millis(250)) {
             Ok(event) => Some(event),
@@ -411,8 +413,17 @@ pub fn run_host_main(args: &[String]) -> ! {
         if let Some(PwEvent::Plugin(event)) = event {
             outgoing.push(event);
         }
+        if last_signal.elapsed() >= crate::plugin::signal::REPORT_INTERVAL {
+            last_signal = std::time::Instant::now();
+            for (instance_id, signal) in crate::plugin::cpu_stats::global_cpu_tracker().signals(last_signal) {
+                if reported.insert(instance_id, signal) != Some(signal) {
+                    outgoing.push(PluginEvent::SignalChanged { instance_id, signal });
+                }
+            }
+        }
         if last_cpu.elapsed() >= CPU_REPORT_INTERVAL {
             last_cpu = std::time::Instant::now();
+            reported.clear();
             for (instance_id, _name, snapshot) in
                 crate::plugin::cpu_stats::global_cpu_tracker().take_all_snapshots()
             {

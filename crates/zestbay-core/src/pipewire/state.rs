@@ -63,6 +63,7 @@ pub struct GraphState {
     devices: RwLock<BTreeMap<ObjectId, AudioDevice>>,
     change_counter: RwLock<u64>,
     alignment: RwLock<Alignment>,
+    stopped: RwLock<std::collections::HashSet<ObjectId>>,
 }
 
 impl GraphState {
@@ -163,11 +164,24 @@ impl GraphState {
     }
 
     pub fn remove_node(&self, id: ObjectId) -> Option<Node> {
+        self.stopped.write().remove(&id);
         let node = self.nodes.write().remove(&id);
         if node.is_some() {
             self.mark_changed();
         }
         node
+    }
+
+    pub fn set_node_running(&self, id: ObjectId, running: bool) {
+        if running {
+            self.stopped.write().remove(&id);
+        } else {
+            self.stopped.write().insert(id);
+        }
+    }
+
+    pub fn node_stopped(&self, id: ObjectId) -> bool {
+        self.stopped.read().contains(&id)
     }
 
     pub fn get_node(&self, id: ObjectId) -> Option<Node> {

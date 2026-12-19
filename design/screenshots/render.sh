@@ -3,76 +3,78 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${1:-$ROOT/docs/screenshots}
-TMP=$(mktemp -d)
+TMP=$(mktemp -d /tmp/zestbay-screenshots.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/ZestBay" "$OUT"
-ln -s "$ROOT/qml" "$TMP/ZestBay/qml"
-ln -s "$ROOT/fonts" "$TMP/ZestBay/fonts"
-cp "$ROOT/design/screenshots/MockController.qml" "$TMP/ZestBay/AppController.qml"
-printf 'module ZestBay\nAppController 1.0 AppController.qml\n' > "$TMP/ZestBay/qmldir"
+mkdir -p "$OUT" "$TMP/out" "$TMP/home"
+OUT=$(cd "$OUT" && pwd)
+cd "$ROOT"
 
-look() {
-    sed -i -e "s/string palette: \".*\"/string palette: \"$1\"/" \
-        -e "s/string wireStyle: \".*\"/string wireStyle: \"$2\"/" "$TMP/ZestBay/AppController.qml"
-}
+echo "Building the renderer"
+BIN=$(cargo test --release --locked --bin zestbay --no-run --message-format=json |
+    sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -1)
+cp "$BIN" "$TMP/render"
 
-shot() {
-    local mode=$1 target=$2 name=$3 bg=$4 border=${5:-0}
-    rm -f "$TMP/$name".*.png
-    QT_FORCE_STDERR_LOGGING=1 QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 \
-        timeout 30 qml6 -I "$TMP" "$ROOT/design/screenshots/Grab.qml" -- \
-        "$mode" "$target" "$TMP/$name" "file://$TMP/ZestBay/qml/" 2>"$TMP/$name.log" || true
-    if ! ls "$TMP/$name".*.png >/dev/null 2>&1; then
-        echo "  $name: FAILED"; sed 's/^/    /' "$TMP/$name.log" | head -5; return
-    fi
-    magick $(ls "$TMP/$name".*.png | sort -V) -append +repage -background "$bg" -flatten \
-        -bordercolor "$bg" -border "$border" -alpha off -strip "$OUT/$name.png"
-    echo "  $OUT/$name.png"
-}
+echo "Drawing the windows"
+run=("$TMP/render" --ignored --exact gui::app::screenshots::render_screenshots)
+clean=(env -i "PATH=$PATH" "ZESTBAY_SCREENSHOTS=$TMP/out")
+if unshare -Urm true 2>/dev/null; then
+    unshare -Urm sh -c 'mount -t tmpfs tmpfs /home && mkdir /home/user && cd / && exec "$@"' sh \
+        "${clean[@]}" HOME=/home/user "${run[@]}" >"$TMP/log" 2>&1 || { cat "$TMP/log"; exit 1; }
+else
+    echo "No private /home here: the Preferences picture will show a temporary folder"
+    (cd "$TMP" && "${clean[@]}" "HOME=$TMP/home" "${run[@]}") >"$TMP/log" 2>&1 || { cat "$TMP/log"; exit 1; }
+fi
 
 DARK='#1a1d23'
 LIGHT='#f6f7f8'
-echo "Rendering screenshots:"
-shot dark  main          main-dark        "$DARK"
-shot light main          main-light       "$LIGHT"
-shot dark  main-presets  presets          "$DARK"
-[ -f "$OUT/presets.png" ] && magick "$OUT/presets.png" -crop 640x1180+1620+270 +repage "$OUT/presets.png"
-shot dark  main-profile  profile-menu     "$DARK"
-[ -f "$OUT/profile-menu.png" ] && magick \( \( "$OUT/profile-menu.png" -crop 440x420+2200+330 +repage \) \
-    \( "$OUT/profile-menu.png" -crop 440x380+1660+1240 +repage \) -append \) \
-    \( "$OUT/profile-menu.png" -crop 540x800+2200+810 +repage \) +append +repage "$OUT/volume-crop.png"
-shot dark  main-sessions sessions         "$DARK"
-shot dark  main-portmenu port-menu        "$DARK"
-[ -f "$OUT/sessions.png" ] && magick "$OUT/sessions.png" -crop 1180x430+0+0 +repage "$OUT/sessions-crop.png"
-[ -f "$OUT/port-menu.png" ] && magick "$OUT/port-menu.png" -crop 700x640+1700+300 +repage "$OUT/port-menu-crop.png"
-shot dark  main-mixer     mixer            "$DARK" 48
-shot dark  main-metermenu  meter-menu     "$DARK"
-shot dark  main-nodemeters node-meters    "$DARK"
-[ -f "$OUT/main-dark.png" ] && magick "$OUT/main-dark.png" -crop 1500x1150+110+195 +repage "$OUT/meters-crop.png"
-[ -f "$OUT/meter-menu.png" ] && magick "$OUT/meter-menu.png" -crop 890x1075+1385+315 +repage "$OUT/meter-menu-crop.png"
-[ -f "$OUT/node-meters.png" ] && magick "$OUT/node-meters.png" -crop 860x540+1165+200 +repage "$OUT/node-meters-crop.png"
-shot dark  RuleEditor    rules            "$DARK" 48
-shot dark  PluginBrowser add-plugin       "$DARK" 48
-shot dark  PluginParams  parameters       "$DARK" 48
-shot dark  CpuOverlay    cpu-usage        "$DARK" 48
-shot light Preferences   preferences      "$LIGHT" 48
-for palette in catppuccin gruvbox nord; do
-    look "$palette" circuit
-    shot dark main "theme-$palette" "$DARK"
+
+picture() {
+    local name=$1 background=$2 border=${3:-0}
+    magick "$TMP/out/$name.pam" -background "$background" -flatten \
+        -bordercolor "$background" -border "$border" -alpha off -strip "$OUT/$name.png"
+}
+
+crop() {
+    magick "$TMP/out/$1.pam" -alpha off -crop "$3" +repage -strip "$OUT/$2.png"
+}
+
+volume() {
+    local raw=$TMP/out/profile-menu.pam
+    magick \( \( "$raw" -crop 440x420+2216+410 +repage \) \( "$raw" -crop 440x380+1790+1170 +repage \) -append \) \
+        \( "$raw" -crop 500x800+2216+842 +repage \) +append +repage -alpha off -strip "$OUT/volume-crop.png"
+}
+
+themes() {
+    local tile=(-crop 1240x900+640+270 +repage -resize 800x)
+    magick \( "$TMP/out/theme-catppuccin.pam" "$TMP/out/theme-gruvbox.pam" "${tile[@]}" +append \) \
+        \( "$TMP/out/theme-nord.pam" "$TMP/out/theme-solarized.pam" "${tile[@]}" +append \) \
+        -append +repage -alpha off -strip "$OUT/themes.png"
+}
+
+echo "Writing $OUT"
+jobs=()
+start() {
+    "$@" &
+    jobs+=($!)
+}
+
+for name in main-dark profile-menu sessions port-menu meter-menu node-meters \
+    rules add-plugin parameters cpu-usage; do
+    start picture "$name" "$DARK"
 done
-look solarized circuit
-shot light main          theme-solarized  "$LIGHT"
-look zest circuit
-shot dark  main          wires-circuit    "$DARK"
-look zest bezier
-if [ -f "$OUT/theme-catppuccin.png" ] && [ -f "$OUT/theme-gruvbox.png" ] && [ -f "$OUT/theme-nord.png" ] && [ -f "$OUT/theme-solarized.png" ]; then
-    tile=(-crop 1240x900+640+200 +repage -resize 800x)
-    magick \( "$OUT/theme-catppuccin.png" "$OUT/theme-gruvbox.png" "${tile[@]}" +append \) \
-        \( "$OUT/theme-nord.png" "$OUT/theme-solarized.png" "${tile[@]}" +append \) -append +repage -strip "$OUT/themes.png"
-    rm "$OUT"/theme-{catppuccin,gruvbox,nord,solarized}.png
-fi
-if [ -f "$OUT/wires-circuit.png" ]; then
-    magick "$OUT/wires-circuit.png" -crop 2050x1200+620+190 +repage "$OUT/wires-crop.png"
-    rm "$OUT/wires-circuit.png"
-fi
+start picture main-light "$LIGHT"
+start picture preferences "$LIGHT" 48
+start crop presets presets 640x1180+1662+340
+start crop sessions sessions-crop 1180x430+0+0
+start crop port-menu port-menu-crop 700x640+1650+370
+start crop main-dark meters-crop 1500x1150+110+275
+start crop meter-menu meter-menu-crop 920x1230+1355+215
+start crop node-meters node-meters-crop 860x820+1150+280
+start crop mixer mixer 1580x636+2818+930
+start crop wires-circuit wires-crop 2050x1200+620+270
+start volume
+start themes
+for job in "${jobs[@]}"; do
+    wait "$job"
+done

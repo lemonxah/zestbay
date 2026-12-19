@@ -1,7 +1,7 @@
 use super::*;
 
-impl qobject::AppController {
-    pub(in crate::ui::qobject_bridge) fn effective_bypass(&self, instance_id: u64) -> bool {
+impl AppController {
+    pub(in crate::ui::controller) fn effective_bypass(&self, instance_id: u64) -> bool {
         self.rust()
             .plugin_manager
             .as_ref()
@@ -9,7 +9,7 @@ impl qobject::AppController {
             .is_some_and(|info| info.bypassed || self.rust().subgraphs.bypasses(&info.stable_id))
     }
 
-    pub(in crate::ui::qobject_bridge) fn effective_enabled(&self, instance_id: u64) -> bool {
+    pub(in crate::ui::controller) fn effective_enabled(&self, instance_id: u64) -> bool {
         self.rust()
             .plugin_manager
             .as_ref()
@@ -17,7 +17,7 @@ impl qobject::AppController {
             .is_some_and(|info| info.enabled && !self.rust().subgraphs.stops(&info.stable_id))
     }
 
-    pub(in crate::ui::qobject_bridge) fn sync_subgraph_switches(&self) {
+    pub(in crate::ui::controller) fn sync_subgraph_switches(&self) {
         let (Some(tx), Some(mgr)) = (self.rust().cmd_tx.as_ref(), self.rust().plugin_manager.as_ref()) else {
             return;
         };
@@ -34,7 +34,7 @@ impl qobject::AppController {
         }
     }
 
-    pub fn set_subgraph_bypass(mut self: Pin<&mut Self>, subgraph_id: QString, bypassed: bool) {
+    pub fn set_subgraph_bypass(mut self: Pin<&mut Self>, subgraph_id: String, bypassed: bool) {
         let id = subgraph_id.to_string();
         {
             let mut rust = self.as_mut().rust_mut();
@@ -51,7 +51,7 @@ impl qobject::AppController {
         self.as_mut().graph_changed();
     }
 
-    pub fn set_subgraph_off(mut self: Pin<&mut Self>, subgraph_id: QString, off: bool) {
+    pub fn set_subgraph_off(mut self: Pin<&mut Self>, subgraph_id: String, off: bool) {
         let id = subgraph_id.to_string();
         {
             let mut rust = self.as_mut().rust_mut();

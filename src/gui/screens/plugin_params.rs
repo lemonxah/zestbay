@@ -1,0 +1,710 @@
+pub(super) mod hooks;
+mod key_trigger;
+mod logic;
+mod view;
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use iced::keyboard::{key::Named, Key, Location, Modifiers};
+use iced::widget::{operation, Id};
+use iced::{window, Element, Point, Size, Subscription, Task};
+
+use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
+use crate::gui::widgets::{MenuKey, MenuState};
+use crate::ui::controller::UiSignal;
+use logic::{KeyInfo, MidiInfo, Param, VolumeInfo, MUTE_MODES};
+
+const FILTER_ID: &str = "plugin-params-filter";
+const TOP_ID: &str = "plugin-params-volume-top";
+
+fn value_id(port: u32) -> Id {
+    Id::from(format!("plugin-params-value-{port}"))
+}
+
+fn copy_id(binding: &str) -> Id {
+    Id::from(format!("plugin-params-copy-{binding}"))
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Tick,
+    Blink(Instant),
+    Pointer(Point),
+    Anchor(Point),
+    FilterInput(String),
+    FilterFocus(bool),
+    FilterEscape,
+    ResetAll,
+    SetEnabled(bool),
+    SetBypass(bool),
+    OpenUri,
+    TrayVolume(bool),
+    MasterVolume(bool),
+    TopInput(String),
+    TopSubmit,
+    TopFocus(bool),
+    TopEscape,
+    TopReset,
+    MuteMode(usize),
+    MuteSwitchMenu,
+    SetMuteSwitch(String),
+    ValueInput(u32, String),
+    ValueSubmit(u32),
+    ValueFocus(u32, bool),
+    ValueEscape(u32),
+    ToggleVolume(u32),
+    KeyButton(u32),
+    MidiButton(u32),
+    ResetParam(u32),
+    Toggle(u32, bool),
+    Slide(u32, f64),
+    ChipHover(Option<String>),
+    RemoveMidi(u32),
+    MidiMomentary(u32, bool),
+    RemoveKey(String),
+    KeyMomentary(String, bool),
+    StartCapture(u32, &'static str),
+    Captured(Key, Location, Modifiers),
+    CaptureLost,
+    CopyFocus(bool),
+    CopyEscape,
+    ConflictCancel,
+    ConflictReassign,
+    MenuPath(Vec<usize>),
+    MenuDismiss,
+    MenuPick(Box<Msg>),
+    Noop,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum OpenMenu {
+    Key { port: u32, value: Option<f64> },
+    MuteSwitch,
+}
+
+struct Conflict {
+    source_json: String,
+    existing_label: String,
+}
+
+pub struct State {
+    node_id: Option<u32>,
+    plugin_name: String,
+    plugin_uri: String,
+    bypassed: bool,
+    enabled: bool,
+    instance_id: Option<u64>,
+    params: Vec<Param>,
+    ports: Vec<u32>,
+    midi: HashMap<u32, MidiInfo>,
+    midi_learn: Option<(u64, u32)>,
+    keys: KeyInfo,
+    capture: Option<(u32, String)>,
+    key_rejected: bool,
+    conflict: Option<Conflict>,
+    filter: String,
+    volume: VolumeInfo,
+    tray_available: bool,
+    top_text: String,
+    top_basis: Option<(Option<f64>, String)>,
+    edits: HashMap<u32, String>,
+    menu: Option<(OpenMenu, MenuState)>,
+    pointer: Point,
+    anchor: Point,
+    chip_hover: Option<String>,
+    blink_start: Instant,
+    blink_now: Instant,
+    open: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self {
+            node_id: None,
+            plugin_name: String::new(),
+            plugin_uri: String::new(),
+            bypassed: false,
+            enabled: true,
+            instance_id: None,
+            params: Vec::new(),
+            ports: Vec::new(),
+            midi: HashMap::new(),
+            midi_learn: None,
+            keys: KeyInfo::default(),
+            capture: None,
+            key_rejected: false,
+            conflict: None,
+            filter: String::new(),
+            volume: VolumeInfo::default(),
+            tray_available: false,
+            top_text: String::new(),
+            top_basis: None,
+            edits: HashMap::new(),
+            menu: None,
+            pointer: Point::ORIGIN,
+            anchor: Point::ORIGIN,
+            chip_hover: None,
+            blink_start: now,
+            blink_now: now,
+            open: false,
+        }
+    }
+}
+
+impl State {
+    pub fn settings() -> window::Settings {
+        window_settings(Size::new(600.0, 720.0), Size::new(460.0, 420.0))
+    }
+
+    pub fn title(&self) -> String {
+        if self.plugin_name.is_empty() {
+            String::from("Plugin Parameters")
+        } else {
+            format!("{} - Parameters", self.plugin_name)
+        }
+    }
+
+    pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {
+        self.open = true;
+        self.load_params(cx);
+        Task::none()
+    }
+
+    pub fn on_close(&mut self, cx: &mut Cx) {
+        self.finish_top_edit(cx);
+        self.open = false;
+        self.menu = None;
+        self.edits.clear();
+        self.end_capture();
+    }
+
+    pub fn open_for_node(&mut self, node_id: u32, cx: &mut Cx) {
+        if self.node_id != Some(node_id) {
+            self.params.clear();
+            self.ports.clear();
+            self.filter.clear();
+            self.instance_id = None;
+            self.edits.clear();
+            self.menu = None;
+            self.end_capture();
+        }
+        self.node_id = Some(node_id);
+        self.tray_available = cx.ctl().tray_available();
+        self.load_params(cx);
+    }
+
+    pub fn midi_learn_state(&mut self, instance_id: u64, port_index: u32) {
+        self.midi_learn = Some((instance_id, port_index));
+        self.restart_blink();
+    }
+
+    pub fn clear_midi_learn_state(&mut self) {
+        self.midi_learn = None;
+    }
+
+    pub fn show_conflict(&mut self, source_json: String, existing_label: String) {
+        self.conflict = Some(Conflict {
+            source_json,
+            existing_label,
+        });
+    }
+
+    fn restart_blink(&mut self) {
+        let now = Instant::now();
+        self.blink_start = now;
+        self.blink_now = now;
+    }
+
+    fn row_for_port(&self, port: u32) -> Option<usize> {
+        self.params.iter().position(|p| p.port_index == port)
+    }
+
+    fn param(&self, port: u32) -> Option<&Param> {
+        self.row_for_port(port).map(|i| &self.params[i])
+    }
+
+    fn match_count(&self) -> usize {
+        self.params
+            .iter()
+            .filter(|p| logic::matches_filter(&p.name, &p.symbol, &self.filter))
+            .count()
+    }
+
+    fn is_learning(&self, port: u32) -> bool {
+        self.instance_id.is_some() && self.midi_learn == self.instance_id.map(|i| (i, port))
+    }
+
+    fn is_capturing(&self, port: u32) -> bool {
+        self.capture.as_ref().is_some_and(|(p, _)| *p == port)
+    }
+
+    fn load_params(&mut self, cx: &mut Cx) {
+        let Some(mut node) = self.node_id else {
+            return;
+        };
+        let mut data: serde_json::Value = Cx::json(&cx.ctl().get_plugin_params_json(node));
+        let has_params = |d: &serde_json::Value| d.get("parameters").is_some_and(logic::truthy_value);
+        if let Some(instance) = self.instance_id {
+            let same = data.get("instanceId").and_then(|v| v.as_u64()) == Some(instance);
+            if !has_params(&data) || !same {
+                let moved = cx.ctl().plugin_node_for_instance(instance);
+                if moved >= 0 && moved as u32 != node {
+                    node = moved as u32;
+                    self.node_id = Some(node);
+                    data = Cx::json(&cx.ctl().get_plugin_params_json(node));
+                }
+            }
+        }
+        if !has_params(&data) {
+            return;
+        }
+        self.load_volume(cx);
+        self.plugin_name = logic::str_or_empty(data.get("displayName"));
+        self.plugin_uri = logic::str_or_empty(data.get("pluginUri"));
+        self.bypassed = logic::truthy(data.get("bypassed"));
+        self.enabled = data.get("enabled") != Some(&serde_json::Value::Bool(false));
+        self.instance_id = data
+            .get("instanceId")
+            .and_then(|v| v.as_u64())
+            .filter(|id| *id != 0);
+        self.load_keys(cx);
+        let params: Vec<Param> = data
+            .get("parameters")
+            .and_then(|v| v.as_array())
+            .map(|list| list.iter().filter_map(Param::from_json).collect())
+            .unwrap_or_default();
+        let ports: Vec<u32> = params.iter().map(|p| p.port_index).collect();
+        if ports != self.ports {
+            self.params = params;
+            self.ports = ports;
+        } else {
+            for (row, fresh) in self.params.iter_mut().zip(params) {
+                if row.value != fresh.value {
+                    row.value = fresh.value;
+                }
+            }
+        }
+        self.load_midi(cx);
+    }
+
+    fn load_midi(&mut self, cx: &mut Cx) {
+        self.midi.clear();
+        let Some(instance) = self.instance_id else {
+            return;
+        };
+        for port in self.ports.clone() {
+            let json = cx.ctl().get_midi_mapping_for_param_json(instance, port);
+            self.midi.insert(port, MidiInfo::parse(&json));
+        }
+    }
+
+    fn load_volume(&mut self, cx: &mut Cx) {
+        let Some(node) = self.node_id else {
+            return;
+        };
+        self.volume = VolumeInfo::parse(&cx.ctl().get_volume_info_json(node));
+        let basis = (self.volume.top, self.volume.scale.clone());
+        if self.top_basis.as_ref() != Some(&basis) {
+            self.top_text = self.volume.value_text(self.volume.top);
+            self.top_basis = Some(basis);
+        }
+    }
+
+    fn load_keys(&mut self, cx: &mut Cx) {
+        let info = match self.instance_id {
+            Some(instance) => KeyInfo::parse(&cx.ctl().get_key_bindings_json(instance)),
+            None => KeyInfo::default(),
+        };
+        if info != self.keys {
+            self.keys = info;
+        }
+    }
+
+    fn set_volume_top(&mut self, text: String, cx: &mut Cx) {
+        let Some(node) = self.node_id else {
+            return;
+        };
+        if self.volume.port.is_none() {
+            return;
+        }
+        cx.ctl().set_volume_ceiling(node, text);
+        self.load_volume(cx);
+    }
+
+    fn finish_top_edit(&mut self, cx: &mut Cx) {
+        if self.volume.port.is_some() && self.top_text != self.volume.value_text(self.volume.top) {
+            self.set_volume_top(self.top_text.clone(), cx);
+        }
+    }
+
+    fn set_mute(&mut self, mode: String, switch_symbol: String, cx: &mut Cx) {
+        let Some(node) = self.node_id else {
+            return;
+        };
+        if self.volume.port.is_none() {
+            return;
+        }
+        cx.ctl().set_volume_mute(node, mode, switch_symbol);
+        self.load_volume(cx);
+    }
+
+    fn toggle_volume_param(&mut self, port: u32, cx: &mut Cx) {
+        let Some(node) = self.node_id else {
+            return;
+        };
+        let target = if Some(port) == self.volume.port { -1 } else { port as i32 };
+        cx.ctl().set_volume_param(node, target, String::new());
+        self.load_volume(cx);
+    }
+
+    fn set_param(&mut self, port: u32, value: Option<f64>, cx: &mut Cx) {
+        let (Some(node), Some(value)) = (self.node_id, value) else {
+            return;
+        };
+        cx.ctl().set_plugin_parameter(node, port, value as f32);
+        if let Some(row) = self.row_for_port(port) {
+            self.params[row].value = Some(value);
+        }
+    }
+
+    fn reset_all(&mut self, cx: &mut Cx) {
+        let targets: Vec<(u32, f64)> = self
+            .params
+            .iter()
+            .filter_map(|p| p.default.filter(|d| p.value != Some(*d)).map(|d| (p.port_index, d)))
+            .collect();
+        for (port, value) in targets {
+            self.set_param(port, Some(value), cx);
+        }
+    }
+
+    fn commit_edit(&mut self, port: u32, cx: &mut Cx) {
+        let Some(text) = self.edits.remove(&port) else {
+            return;
+        };
+        let Some(p) = self.param(port).cloned() else {
+            return;
+        };
+        if let Some(num) = logic::parse_float(&text) {
+            let num = p.min_value().max(p.max_value().min(num));
+            if (num - p.current()).abs() > 1e-9 {
+                self.set_param(port, Some(num), cx);
+            }
+        }
+    }
+
+    fn my_inputs(&self) -> Vec<Id> {
+        let mut ids = vec![Id::new(FILTER_ID), Id::new(TOP_ID)];
+        ids.extend(self.params.iter().map(|p| value_id(p.port_index)));
+        ids.extend(self.keys.bindings.iter().map(|b| copy_id(&b.id)));
+        ids
+    }
+
+    fn start_capture(&mut self, port: u32, action: String, cx: &mut Cx) -> Task<Msg> {
+        cx.ctl().cancel_midi_learn();
+        self.clear_midi_learn_state();
+        self.capture = Some((port, action));
+        self.key_rejected = false;
+        self.restart_blink();
+        hooks::unfocus(self.my_inputs())
+    }
+
+    fn end_capture(&mut self) {
+        self.capture = None;
+        self.key_rejected = false;
+    }
+
+    fn focus_taken(&mut self) {
+        if self.menu.is_none() {
+            self.end_capture();
+        }
+    }
+
+    fn capture_key(&mut self, key: Key, location: Location, modifiers: Modifiers, cx: &mut Cx) {
+        if key_trigger::is_modifier(&key) {
+            return;
+        }
+        if key == Key::Named(Named::Escape) {
+            self.end_capture();
+            return;
+        }
+        let trigger = key_trigger::from_key(&key, location, modifiers);
+        if trigger.is_empty() {
+            self.key_rejected = true;
+            return;
+        }
+        let (Some(instance), Some((port, action))) = (self.instance_id, self.capture.clone()) else {
+            self.end_capture();
+            return;
+        };
+        cx.ctl().set_key_binding(instance, port, action, trigger);
+        self.end_capture();
+        self.load_keys(cx);
+    }
+
+    fn reject_conflict(&mut self, cx: &mut Cx) {
+        if self.conflict.take().is_some() {
+            cx.ctl().dismiss_midi_conflict();
+            self.clear_midi_learn_state();
+        }
+    }
+
+    fn escape(&mut self, cx: &mut Cx) {
+        if self.conflict.is_some() {
+            self.reject_conflict(cx);
+            return;
+        }
+        self.finish_top_edit(cx);
+        cx.act(Action::Close(Window::PluginParams));
+    }
+
+    fn menu_origin(&self, height: f32) -> Point {
+        Point::new(
+            self.pointer.x - self.anchor.x,
+            self.pointer.y - self.anchor.y + height + 6.0,
+        )
+    }
+
+    pub fn update(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
+        match msg {
+            Msg::Tick => self.load_params(cx),
+            Msg::Blink(now) => self.blink_now = now,
+            Msg::Pointer(p) => self.pointer = p,
+            Msg::Anchor(p) => self.anchor = p,
+            Msg::FilterInput(text) => self.filter = text,
+            Msg::FilterFocus(true) | Msg::TopFocus(true) | Msg::CopyFocus(true) => self.focus_taken(),
+            Msg::FilterFocus(false) | Msg::CopyFocus(false) | Msg::Noop => {}
+            Msg::FilterEscape => {
+                if self.conflict.is_some() {
+                    self.reject_conflict(cx);
+                    return operation::focus(FILTER_ID);
+                }
+                if !self.filter.is_empty() {
+                    self.filter.clear();
+                    return operation::focus(FILTER_ID);
+                }
+                self.escape(cx);
+            }
+            Msg::ResetAll => self.reset_all(cx),
+            Msg::SetEnabled(on) => {
+                if let Some(node) = self.node_id {
+                    cx.ctl().set_plugin_enabled(node, on);
+                    self.enabled = on;
+                }
+            }
+            Msg::SetBypass(on) => {
+                if let Some(node) = self.node_id {
+                    cx.ctl().set_plugin_bypass(node, on);
+                    self.bypassed = on;
+                }
+            }
+            Msg::OpenUri => {
+                if self.plugin_uri.starts_with("http://") || self.plugin_uri.starts_with("https://") {
+                    let _ = std::process::Command::new("xdg-open")
+                        .arg(&self.plugin_uri)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn();
+                }
+            }
+            Msg::TrayVolume(on) => {
+                if let Some(node) = self.node_id {
+                    cx.ctl().set_tray_volume(node, on);
+                }
+                self.load_volume(cx);
+            }
+            Msg::MasterVolume(on) => {
+                if let Some(node) = self.node_id {
+                    cx.ctl().set_master_volume(node, on);
+                }
+                self.load_volume(cx);
+            }
+            Msg::TopInput(text) => self.top_text = text,
+            Msg::TopSubmit | Msg::TopFocus(false) => self.finish_top_edit(cx),
+            Msg::TopEscape => {
+                if self.conflict.is_some() {
+                    self.reject_conflict(cx);
+                    return operation::focus(TOP_ID);
+                }
+                self.escape(cx);
+            }
+            Msg::CopyEscape => self.escape(cx),
+            Msg::TopReset => self.set_volume_top(String::new(), cx),
+            Msg::MuteMode(index) => {
+                let mode = MUTE_MODES[index.min(MUTE_MODES.len() - 1)].to_string();
+                let switch = self.volume.mute_switch.clone();
+                self.set_mute(mode, switch, cx);
+            }
+            Msg::MuteSwitchMenu => {
+                let origin = self.menu_origin(crate::gui::theme::dim::CONTROL_HEIGHT);
+                self.menu = Some((OpenMenu::MuteSwitch, MenuState::at(origin)));
+            }
+            Msg::SetMuteSwitch(symbol) => {
+                let mode = self.volume.mute_mode.clone();
+                self.set_mute(mode, symbol, cx);
+            }
+            Msg::ValueInput(port, text) => {
+                self.edits.insert(port, text);
+            }
+            Msg::ValueSubmit(port) => {
+                self.commit_edit(port, cx);
+                return hooks::unfocus(vec![value_id(port)]);
+            }
+            Msg::ValueFocus(port, true) => {
+                self.focus_taken();
+                let text = logic::format_number(Some(self.param(port).map(Param::current).unwrap_or(0.0)));
+                self.edits.entry(port).or_insert(text);
+                return operation::select_all(value_id(port));
+            }
+            Msg::ValueFocus(port, false) => self.commit_edit(port, cx),
+            Msg::ValueEscape(port) => {
+                if self.conflict.is_some() {
+                    self.reject_conflict(cx);
+                    return operation::focus(value_id(port));
+                }
+                self.edits.remove(&port);
+            }
+            Msg::ToggleVolume(port) => self.toggle_volume_param(port, cx),
+            Msg::KeyButton(port) => {
+                if self.is_capturing(port) {
+                    self.end_capture();
+                } else if self.instance_id.is_some() {
+                    let Some(p) = self.param(port).cloned() else {
+                        return Task::none();
+                    };
+                    if p.is_toggle {
+                        let action = self.keys.switch_action(port);
+                        return self.start_capture(port, action, cx);
+                    }
+                    let origin = self.menu_origin(crate::gui::theme::dim::COMPACT_BUTTON_HEIGHT);
+                    self.menu = Some((OpenMenu::Key { port, value: p.value }, MenuState::at(origin)));
+                }
+            }
+            Msg::StartCapture(port, action) => return self.start_capture(port, action.to_string(), cx),
+            Msg::MidiButton(port) => {
+                if self.is_learning(port) {
+                    cx.ctl().cancel_midi_learn();
+                } else if let (Some(instance), Some(p)) = (self.instance_id, self.param(port).cloned()) {
+                    let mode = self.midi.get(&port).cloned().unwrap_or_default().learn_mode(p.is_toggle);
+                    let label = format!("{} > {}", self.plugin_name, p.name);
+                    cx.ctl().start_midi_learn(instance, port, label, mode.to_string());
+                }
+            }
+            Msg::ResetParam(port) => {
+                let default = self.param(port).and_then(|p| p.default);
+                self.set_param(port, default, cx);
+            }
+            Msg::Toggle(port, on) => self.set_param(port, Some(if on { 1.0 } else { 0.0 }), cx),
+            Msg::Slide(port, value) => {
+                self.focus_taken();
+                self.set_param(port, Some(value), cx);
+            }
+            Msg::ChipHover(key) => self.chip_hover = key,
+            Msg::RemoveMidi(port) => {
+                if let Some(instance) = self.instance_id {
+                    cx.ctl().remove_midi_mapping_for_param(instance, port);
+                }
+            }
+            Msg::MidiMomentary(port, on) => {
+                if let Some(instance) = self.instance_id {
+                    let mode = if on { "momentary" } else { "toggle" };
+                    cx.ctl().set_midi_mapping_mode(instance, port, mode.to_string());
+                }
+            }
+            Msg::RemoveKey(id) => {
+                cx.ctl().remove_key_binding(id);
+                self.load_keys(cx);
+            }
+            Msg::KeyMomentary(id, on) => {
+                let mode = if on { "momentary" } else { "toggle" };
+                cx.ctl().set_key_binding_mode(id, mode.to_string());
+                self.load_keys(cx);
+            }
+            Msg::Captured(key, location, modifiers) => {
+                if self.capture.is_some() {
+                    self.capture_key(key, location, modifiers, cx);
+                }
+            }
+            Msg::CaptureLost => self.end_capture(),
+            Msg::ConflictCancel => self.reject_conflict(cx),
+            Msg::ConflictReassign => {
+                if self.conflict.take().is_some() {
+                    cx.ctl().reassign_midi_mapping();
+                    self.clear_midi_learn_state();
+                }
+            }
+            Msg::MenuPath(path) => {
+                if let Some((_, state)) = &mut self.menu {
+                    state.path = path;
+                }
+            }
+            Msg::MenuDismiss => self.menu = None,
+            Msg::MenuPick(inner) => {
+                self.menu = None;
+                return self.update(*inner, cx);
+            }
+        }
+        Task::none()
+    }
+
+    pub fn signal(&mut self, signal: &UiSignal, cx: &mut Cx) {
+        match signal {
+            UiSignal::PluginParameterChanged {
+                instance_id,
+                port_index,
+                value,
+            } => {
+                if !self.open || self.instance_id != Some(*instance_id) {
+                    return;
+                }
+                if let Some(row) = self.row_for_port(*port_index) {
+                    self.params[row].value = Some(f64::from(*value));
+                }
+            }
+            UiSignal::MidiMappingAdded(_) | UiSignal::MidiMappingRemoved { .. } => self.load_midi(cx),
+            UiSignal::GraphChanged if self.open => self.load_params(cx),
+            _ => {}
+        }
+    }
+
+    pub fn key(&mut self, key: &Key, _modifiers: Modifiers, cx: &mut Cx) -> Task<Msg> {
+        if self.capture.is_some() {
+            return Task::none();
+        }
+        if let Some((which, mut state)) = self.menu.take() {
+            let (entries, _) = view::menu_entries(self, &which);
+            return match state.key(key, &entries) {
+                MenuKey::Dismiss => Task::none(),
+                MenuKey::Consumed => {
+                    self.menu = Some((which, state));
+                    Task::none()
+                }
+                MenuKey::Pick(msg) => self.update(msg, cx),
+            };
+        }
+        if *key != Key::Named(Named::Escape) {
+            return Task::none();
+        }
+        self.escape(cx);
+        Task::none()
+    }
+
+    pub fn subscription(&self) -> Subscription<Msg> {
+        let mut subs = vec![iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick)];
+        let blinking = self.capture.is_some()
+            || self
+                .midi_learn
+                .is_some_and(|(i, p)| Some(i) == self.instance_id && self.ports.contains(&p));
+        if blinking {
+            subs.push(iced::time::every(Duration::from_millis(50)).map(Msg::Blink));
+        }
+        Subscription::batch(subs)
+    }
+
+    pub fn view<'a>(&'a self, vcx: &Vcx<'a>) -> Element<'a, Msg> {
+        view::view(self, vcx)
+    }
+}
