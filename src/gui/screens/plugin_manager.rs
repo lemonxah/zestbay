@@ -486,8 +486,8 @@ impl State {
             let offset = list::clamp_offset(self.param_offset, n, PARAM_ROW, seen);
             let window = list::visible(n, PARAM_ROW, offset, seen);
             let mut rows = column![space().height(window.above)].width(Length::Fill);
-            for i in window.first..window.last {
-                rows = rows.push(self.param_row(c, i, n, &plugin.params[i], list_w));
+            for (i, param) in plugin.params.iter().enumerate().take(window.last).skip(window.first) {
+                rows = rows.push(self.param_row(c, i, n, param, list_w));
             }
             rows = rows.push(space().height(window.below));
             container(
