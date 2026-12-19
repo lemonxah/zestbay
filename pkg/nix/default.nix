@@ -4,6 +4,7 @@
   pkg-config,
   cmake,
   clang,
+  aws-lc,
   pipewire,
   alsa-lib,
   lilv,
@@ -16,7 +17,10 @@
   libxkbcommon,
   libGL,
   vulkan-loader,
-  xorg,
+  libX11,
+  libXcursor,
+  libXi,
+  libXrandr,
   makeWrapper,
   ladspa-header,
   copyDesktopItems,
@@ -57,6 +61,7 @@ rustPlatform.buildRustPackage {
   ];
 
   buildInputs = [
+    aws-lc
     pipewire
     alsa-lib
     lilv
@@ -90,7 +95,19 @@ rustPlatform.buildRustPackage {
     install -Dm644 images/zesttray.png $out/share/icons/hicolor/256x256/apps/zestbay-tray.png
 
     wrapProgram $out/bin/zestbay \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ gtk3 wayland libxkbcommon libGL vulkan-loader xorg.libX11 xorg.libXcursor xorg.libXi xorg.libXrandr ]}
+      --prefix LD_LIBRARY_PATH : ${
+        lib.makeLibraryPath [
+          gtk3
+          wayland
+          libxkbcommon
+          libGL
+          vulkan-loader
+          libX11
+          libXcursor
+          libXi
+          libXrandr
+        ]
+      }
   '';
 
   desktopItems = [
@@ -100,7 +117,11 @@ rustPlatform.buildRustPackage {
       comment = "PipeWire patchbay and audio routing manager";
       exec = "zestbay";
       icon = "zestbay";
-      categories = [ "AudioVideo" "Audio" "Mixer" ];
+      categories = [
+        "AudioVideo"
+        "Audio"
+        "Mixer"
+      ];
     })
   ];
 
