@@ -30,7 +30,7 @@ See every node on your system, wire them by dragging, drop plugins into any conn
 ## Install
 
 <table>
-  <tr><th>Where</th><th>Version</th></tr>
+  <tr><th>Distro and Repo</th><th>Version</th></tr>
   <tr><td><a href="https://github.com/lemonxah/zestbay/releases/latest">Latest release</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td><a href="https://github.com/lemonxah/zestbay/releases/latest"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Frelease.json" alt="Latest release version"></a></td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 24.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-24.04.json" alt="Ubuntu 24.04 version"></a></td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 26.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-26.04.json" alt="Ubuntu 26.04 version"></a></td></tr>
@@ -50,6 +50,20 @@ sudo add-apt-repository ppa:lemonxah/tools && sudo apt install zestbay  # Ubuntu
 ```
 
 Debian, Fedora, AppImage and building from source: [Installation](https://github.com/lemonxah/zestbay/wiki/Installation).
+
+### Nix Flake
+
+Requires [Nix](https://nixos.org/download/) with flakes [enabled](https://wiki.nixos.org/wiki/Flakes#Setup). This will pull from and compile the main branch:
+
+```bash
+# run directly
+nix run 'github:lemonxah/zestbay?dir=pkg/nix'
+
+# install default package
+nix profile add 'github:lemonxah/zestbay?dir=pkg/nix'
+```
+
+Examples using the zestbay flake as an input for NixOS and Home Manager with flakes are in the [installation wiki](https://github.com/lemonxah/zestbay/wiki/Installation).
 
 ## Documentation
 
