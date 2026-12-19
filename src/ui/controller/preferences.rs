@@ -163,6 +163,8 @@ pub(super) struct Preferences {
 
     #[serde(default)]
     pub gradient_wires: bool,
+    #[serde(default = "Preferences::default_smooth_edges")]
+    pub smooth_edges: bool,
 
     #[serde(default)]
     pub column_wrap: u32,
@@ -313,6 +315,10 @@ impl Preferences {
     pub(super) fn default_volume_step_db() -> u32 {
         2
     }
+    pub(super) fn default_smooth_edges() -> bool {
+        true
+    }
+
     pub(super) fn default_volume_osd() -> bool {
         true
     }
@@ -345,6 +351,7 @@ impl Default for Preferences {
             flow: Self::default_flow(),
             flow_style: Self::default_flow_style(),
             gradient_wires: false,
+            smooth_edges: Self::default_smooth_edges(),
             column_wrap: 0,
             palette: Self::default_palette(),
             align_latency: Self::default_align_latency(),
@@ -366,6 +373,10 @@ impl Default for Preferences {
             remember_hw_volume: false,
         }
     }
+}
+
+pub fn smooth_edges() -> bool {
+    load_preferences().smooth_edges
 }
 
 pub(super) fn load_preferences() -> Preferences {

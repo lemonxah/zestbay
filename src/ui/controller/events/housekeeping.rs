@@ -1,5 +1,7 @@
 use super::*;
 
+const SAMPLE_SLACK: Duration = Duration::from_millis(50);
+
 impl AppController {
     pub(super) fn poll_other_sources(mut self: Pin<&mut Self>) {
         let scheme = crate::color_scheme::current();
@@ -42,6 +44,9 @@ impl AppController {
     pub(super) fn sample_cpu_usage(mut self: Pin<&mut Self>) {
         let mut prev_ticks = self.rust().prev_cpu_ticks;
         let mut prev_time = self.rust().prev_cpu_time;
+        if prev_time.is_some_and(|t| t.elapsed() < CPU_SAMPLE - SAMPLE_SLACK) {
+            return;
+        }
         let mut avg = self.rust().cpu_avg;
         let cpu_str = measure_cpu_usage(&mut prev_ticks, &mut prev_time, &mut avg);
         self.as_mut().rust_mut().prev_cpu_ticks = prev_ticks;

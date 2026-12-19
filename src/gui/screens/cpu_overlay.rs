@@ -13,11 +13,12 @@ use iced::{window, Element, Length, Padding, Point, Size, Subscription, Task};
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size, Colors};
 use crate::gui::widgets::{self, MONO, SANS, SEMIBOLD};
-use crate::ui::controller::UiSignal;
+use crate::ui::controller::{CPU_SAMPLE, UiSignal};
 
 use chart::{Chart, ChartEvent};
 use model::{CpuRow, History, Hover, Plot};
 
+const CHART_FRAME: Duration = Duration::from_millis(66);
 const CHART_CARD_HEIGHT: f32 = 220.0 + 12.0 + 8.0 + 2.0;
 const LEGEND_SPACING: f32 = 14.0;
 const LEGEND_ROW: f32 = 18.0;
@@ -134,7 +135,7 @@ impl State {
     pub fn subscription(&self) -> Subscription<Msg> {
         let mut subs = vec![iced::time::every(Duration::from_millis(model::REFRESH_MS as u64)).map(|_| Msg::Refresh)];
         if self.history.last_poll_t > 0.0 {
-            subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Msg::Frame));
+            subs.push(iced::time::every(CHART_FRAME).map(|_| Msg::Frame));
         }
         Subscription::batch(subs)
     }
@@ -153,8 +154,7 @@ impl State {
             .iter()
             .map(CpuRow::from_json)
             .collect();
-        let poll_ms = cx.ctl().get_poll_interval_ms();
-        let out = self.history.refresh(now, &hist, all, poll_ms);
+        let out = self.history.refresh(now, &hist, all, CPU_SAMPLE.as_millis() as i32);
         self.last_rows = out.rows;
         self.last_meters = out.meters;
         self.build_rows();

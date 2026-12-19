@@ -355,9 +355,7 @@ impl Monkey {
             _ => {
                 let now = Instant::now();
                 self.send(Message::Poll);
-                self.send(Message::Main(crate::gui::main_window::Msg::Frame(now)));
-                self.send(Message::Main(crate::gui::main_window::Msg::MeterPoll));
-                self.send(Message::Main(crate::gui::main_window::Msg::FlowPoll));
+                self.send(Message::Main(crate::gui::main_window::Msg::Beat(now)));
             }
         }
         if self.dice.roll(15) == 0 {

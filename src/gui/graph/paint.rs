@@ -81,6 +81,13 @@ pub fn js_elide(content: &str, font: Font, size: f32, max_w: f32) -> String {
     chars[..lo].iter().collect::<String>() + "\u{2026}"
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bar {
+    pub bounds: Rectangle,
+    pub radius: f32,
+    pub color: Color,
+}
+
 fn stack_levels(cards: &[Rectangle]) -> Vec<usize> {
     let mut levels: Vec<usize> = Vec::with_capacity(cards.len());
     for (i, card) in cards.iter().enumerate() {
@@ -665,8 +672,6 @@ impl GraphView {
             || self.select_dragging
             || !self.drag_wires.is_empty()
             || !self.active_snap_lines.is_empty()
-            || !self.meter_node_ids.is_empty()
-            || !self.dock_bar_ids.is_empty()
     }
 
     pub fn node_pulsing(&self, node_id: u32, now: Instant) -> bool {
@@ -1235,58 +1240,53 @@ impl GraphView {
         });
     }
 
-    fn paint_meter_segments(&self, f: &mut Frame, r: Rectangle, frac: f32, alpha: f32) {
-        let (x, y, w, h) = (r.x, r.y, r.width, r.height);
+    fn meter_segments(&self, r: Rectangle, frac: f32, alpha: f32, zoom: f32, out: &mut Vec<Bar>) {
         let c = &self.colors;
-        let hot = meter_hot_frac();
-        let clip = meter_clip_frac();
-        let low_w = w * frac.min(hot);
-        if low_w > 0.0 {
-            f.fill(&round_rect(x, y, low_w, h, h / 2.0), fade(c.meter_low, alpha));
-        }
-        let hot_w = w * (frac.min(clip) - hot).max(0.0);
-        if hot_w > 0.0 {
-            f.fill_rectangle(Point::new(x + w * hot, y), Size::new(hot_w, h), fade(c.meter_hot, alpha));
-        }
-        let clip_w = w * (frac - clip).max(0.0);
-        if clip_w > 0.0 {
-            f.fill_rectangle(Point::new(x + w * clip, y), Size::new(clip_w, h), fade(c.meter_clip, alpha));
+        let (hot, clip) = (meter_hot_frac(), meter_clip_frac());
+        let parts = [
+            (0.0, frac.min(hot), c.meter_low, r.height / 2.0 * zoom),
+            (hot, frac.min(clip) - hot, c.meter_hot, 0.0),
+            (clip, frac - clip, c.meter_clip, 0.0),
+        ];
+        for (from, length, color, radius) in parts {
+            if length > 0.0 {
+                let bounds = Rectangle { x: r.x + r.width * from * zoom, width: r.width * length * zoom, y: r.y, height: r.height * zoom };
+                out.push(Bar { bounds, radius, color: fade(color, alpha) });
+            }
         }
     }
 
-    pub fn draw_meters(&self, frame: &mut Frame) {
+    pub fn meter_bars(&self) -> Vec<Bar> {
+        let mut out = Vec::new();
         for id in &self.meter_node_ids {
             let Some(mf) = self.meter_frames.get(id) else {
                 continue;
             };
             let levels = self.meter_levels.get(id);
-            frame.with_save(|f| {
-                f.translate(Vector::new(mf.sx, mf.sy));
-                f.scale(mf.zoom);
-                for index in 0..mf.channels as usize {
-                    let row = mf.rows.get(index).copied().unwrap_or(index);
-                    let r = self.meter_bar_rect(mf.w, row);
-                    let level = levels.and_then(|l| l.get(index)).copied().unwrap_or(0.0);
-                    let frac = level_fraction(level);
-                    self.paint_meter_segments(f, r, frac, mf.alpha);
-                }
-            });
+            for index in 0..mf.channels as usize {
+                let row = mf.rows.get(index).copied().unwrap_or(index);
+                let r = self.meter_bar_rect(mf.w, row);
+                let at = Point::new(mf.sx + r.x * mf.zoom, mf.sy + r.y * mf.zoom);
+                let level = levels.and_then(|l| l.get(index)).copied().unwrap_or(0.0);
+                self.meter_segments(Rectangle::new(at, r.size()), level_fraction(level), mf.alpha, mf.zoom, &mut out);
+            }
         }
-        let c = &self.colors;
         for key in &self.dock_bar_ids {
             let Some(df) = self.dock_bar_frames.get(key) else {
                 continue;
             };
             let level = self.meter_levels.get(&df.meter_id).and_then(|l| l.get(df.channel)).copied().unwrap_or(0.0);
-            let frac = level_fraction(level);
             let r = self.dock_bar_rect(df.cx, df.cy, df.output);
-            frame.with_save(|f| {
-                f.translate(Vector::new(self.pan_x + r.x * self.zoom, self.pan_y + r.y * self.zoom));
-                f.scale(self.zoom);
-                f.fill(&round_rect(0.0, 0.0, DOCK_BAR_W, DOCK_BAR_H, DOCK_BAR_H / 2.0), c.meter_track);
-                self.paint_meter_segments(f, Rectangle::new(Point::ORIGIN, Size::new(DOCK_BAR_W, DOCK_BAR_H)), frac, 1.0);
+            let size = Size::new(DOCK_BAR_W, DOCK_BAR_H);
+            let at = self.to_screen(r.x, r.y);
+            out.push(Bar {
+                bounds: Rectangle::new(at, size * self.zoom),
+                radius: DOCK_BAR_H / 2.0 * self.zoom,
+                color: self.colors.meter_track,
             });
+            self.meter_segments(Rectangle::new(at, size), level_fraction(level), 1.0, self.zoom, &mut out);
         }
+        out
     }
 }
 

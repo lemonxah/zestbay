@@ -264,7 +264,10 @@ pub fn start() -> Result<Option<&'static Nsm>, String> {
                 };
                 for msg in decode(&buf[..n]) {
                     match parse(&msg) {
-                        Some(ev) => queue.lock().unwrap_or_else(|p| p.into_inner()).push(ev),
+                        Some(ev) => {
+                            queue.lock().unwrap_or_else(|p| p.into_inner()).push(ev);
+                            crate::wake::request();
+                        }
                         None => log::debug!("NSM: ignoring {}", msg.addr),
                     }
                 }

@@ -261,7 +261,7 @@ impl GraphView {
         Tone::new(glow, self.colors.dark)
     }
 
-    fn on_screen(&self, p: Pt, size: Size) -> Option<Point> {
+    pub(super) fn on_screen(&self, p: Pt, size: Size) -> Option<Point> {
         let at = self.to_screen(p[0], p[1]);
         let seen = at.x > -OFFSCREEN && at.y > -OFFSCREEN && at.x < size.width + OFFSCREEN && at.y < size.height + OFFSCREEN;
         seen.then_some(at)

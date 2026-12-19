@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use iced::{Point, Rectangle};
@@ -9,6 +11,7 @@ use crate::gui::screen::Cx;
 
 pub const METER_FLOOR_DB: f32 = -60.0;
 pub const DOCK_BAR_W: f32 = 64.0;
+const LEVEL_STEPS: f32 = 400.0;
 pub const DOCK_BAR_H: f32 = 3.0;
 pub const SNAP_GRACE: Duration = Duration::from_millis(10_000);
 pub const SNAP_FIRST_GRACE: Duration = Duration::from_millis(30_000);
@@ -28,6 +31,24 @@ pub fn level_fraction(level: f32) -> f32 {
     }
     let db = 20.0 * level.log10();
     ((db - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0)
+}
+
+fn level_mark(levels: &[(u64, Vec<f32>)]) -> u64 {
+    levels
+        .iter()
+        .flat_map(|(id, values)| values.iter().enumerate().map(move |(channel, level)| (id, channel, level)))
+        .map(|(id, channel, level)| {
+            let mut hasher = DefaultHasher::new();
+            (id, channel, (level_fraction(*level) * LEVEL_STEPS).round() as u32).hash(&mut hasher);
+            hasher.finish()
+        })
+        .fold(0, u64::wrapping_add)
+}
+
+pub fn levels_moved() -> bool {
+    static SHOWN: AtomicU64 = AtomicU64::new(0);
+    let mark = level_mark(&crate::ladspa::builtin::levels());
+    SHOWN.swap(mark, Ordering::Relaxed) != mark
 }
 
 pub fn is_audio_row(port: &PortData) -> bool {
@@ -789,6 +810,15 @@ mod tests {
         assert_eq!(meter_chunks(8), vec![8]);
         assert_eq!(meter_chunks(10), vec![8, 2]);
         assert_eq!(meter_chunks(7), vec![6, 1]);
+    }
+
+    #[test]
+    fn only_a_visible_change_of_level_counts() {
+        let mark = |a: f32, b: f32| level_mark(&[(1, vec![a, b]), (2, vec![0.0])]);
+        assert_eq!(mark(0.5, 0.1), mark(0.500_01, 0.1));
+        assert_ne!(mark(0.5, 0.1), mark(0.6, 0.1));
+        assert_ne!(mark(0.5, 0.1), mark(0.1, 0.5));
+        assert_eq!(level_mark(&[(1, vec![0.5]), (2, vec![0.1])]), level_mark(&[(2, vec![0.1]), (1, vec![0.5])]));
     }
 
     #[test]

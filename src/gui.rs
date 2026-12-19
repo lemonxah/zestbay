@@ -27,7 +27,7 @@ pub fn run() {
         .font(widgets::FONTS[3])
         .font(widgets::FONTS[4])
         .default_font(widgets::SANS)
-        .antialiasing(true)
+        .antialiasing(crate::ui::controller::smooth_edges())
         .run();
     if let Err(error) = result {
         log::error!("The window system failed: {error}");

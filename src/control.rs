@@ -255,6 +255,7 @@ fn serve_client(stream: UnixStream, shared: Arc<Shared>) {
     }
     lock(&shared.conns).remove(&id);
     lock(&shared.closed).push(id);
+    crate::wake::request();
 }
 
 fn parse_line(line: &str) -> (Option<serde_json::Value>, Result<Request, String>) {
@@ -270,6 +271,7 @@ fn parse_line(line: &str) -> (Option<serde_json::Value>, Result<Request, String>
 fn dispatch(shared: &Shared, conn: ConnId, request: Request) -> Response {
     let (tx, rx): (Sender<Response>, Receiver<Response>) = mpsc::channel();
     lock(&shared.queue).push(Pending { request, conn, reply: tx });
+    crate::wake::request();
     rx.recv_timeout(REPLY_TIMEOUT)
         .unwrap_or_else(|_| Response::err("ZestBay did not answer in time"))
 }

@@ -85,6 +85,7 @@ impl ksni::Tray for ZestBayTray {
             self.state.window_visible.store(true, Ordering::Release);
             self.state.show_requested.store(true, Ordering::Release);
         }
+        crate::wake::request();
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {

@@ -882,22 +882,33 @@ impl GraphView {
         toast_fading || self.cue_pulsing(now)
     }
 
-    pub fn flow_moving(&self) -> bool {
-        !self.flow_paths.is_empty()
+    pub fn flow_in_view(&self) -> bool {
+        let size = self.bounds.size();
+        self.flow_paths.iter().flat_map(|path| &path.pts).any(|p| self.on_screen(*p, size).is_some())
     }
 
-    pub fn timers_pending(&self) -> bool {
-        self.viewport_save_at.is_some()
-            || self.volume_flush_at.is_some()
-            || self.nudge_at.is_some()
-            || self.orphan_at.is_some()
-            || self.cue_quiet_at.is_some()
-            || (self.cue_running && self.node_cues.keys().any(|id| !self.is_added(*id)))
-            || self.name_tip_at.is_some()
-            || self.profile_check_at.is_some()
-            || self.device_reset_at.is_some()
-            || self.toast.is_some()
-            || self.pin_tip.as_ref().is_some_and(|t| t.since > Instant::now())
+    pub fn next_deadline(&self, now: Instant) -> Option<Instant> {
+        let toast = self.toast.as_ref().map(|t| {
+            let fade = t.at + TOAST_SHOW;
+            if now < fade { fade } else { fade + TOAST_FADE }
+        });
+        let cues = self.cue_running && self.node_cues.keys().any(|id| !self.is_added(*id));
+        [
+            self.viewport_save_at,
+            self.volume_flush_at,
+            self.nudge_at,
+            self.orphan_at,
+            self.cue_quiet_at,
+            self.name_tip_at,
+            self.profile_check_at,
+            self.device_reset_at,
+            toast,
+            cues.then(|| self.cue_tick_at.unwrap_or(now)),
+            self.pin_tip.as_ref().map(|t| t.since).filter(|since| *since > now),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     pub fn flow_wanted(&self) -> bool {

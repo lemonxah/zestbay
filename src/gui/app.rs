@@ -9,7 +9,7 @@ use iced::keyboard::{self, Key, Modifiers};
 use iced::widget::space;
 use iced::{Element, Point, Size, Subscription, Task, Theme, window};
 
-use super::main_window;
+use super::main_window::{self, Shown};
 use super::screen::{Action, Cx, Vcx, Window, window_icon};
 use super::screens::{
     about, cpu_overlay, extensions, midi_mappings, plugin_browser, plugin_manager, plugin_params, preferences,
@@ -18,6 +18,7 @@ use super::screens::{
 use super::theme::{Colors, CustomTheme};
 use super::widgets;
 use crate::ui::controller::{AppController, UiSignal};
+use crate::wake;
 
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 
@@ -156,6 +157,7 @@ pub struct App {
     custom_themes: Vec<CustomTheme>,
     themes_rev: i32,
     poll_every: Duration,
+    focused: Option<window::Id>,
     geometry: Geometry,
 }
 
@@ -174,6 +176,7 @@ impl App {
             custom_themes: Vec::new(),
             themes_rev: 0,
             poll_every: Duration::from_millis(100),
+            focused: None,
             geometry: Geometry::default(),
         }
     }
@@ -261,6 +264,21 @@ impl App {
             .iter()
             .find(|(_, t)| **t == Target::Main)
             .map(|(id, _)| *id)
+    }
+
+    fn main_shown(&self) -> Shown {
+        match self.main_window() {
+            None => Shown::Hidden,
+            Some(id) if self.focused == Some(id) => Shown::Focused,
+            Some(_) => Shown::Background,
+        }
+    }
+
+    fn needs_steady_polls(&self) -> bool {
+        self.main.graph.cue_running
+            || *self.controller.plugins_scanning()
+            || *self.controller.plugins_rescanning()
+            || self.is_open(Window::PluginParams)
     }
 
     fn window_of(&self, which: Window) -> Option<window::Id> {
@@ -446,10 +464,19 @@ impl App {
         match message {
             Message::Poll => {
                 self.ctl().poll_events();
+                if self.controller.has_signals() || self.needs_steady_polls() {
+                    wake::linger();
+                }
                 let task = self.handle_signals();
-                let ((), actions) = self.with_main(|main, cx| main.tick(cx));
+                let shown = self.main_shown();
+                let ((), actions) = self.with_main(|main, cx| main.tick(shown, cx));
                 self.flush_geometry();
-                Task::batch([task, self.run_actions(actions)])
+                let browser = if self.is_open(Window::PluginBrowser) {
+                    self.screen_update(Message::PluginBrowser(plugin_browser::Msg::Tick))
+                } else {
+                    Task::none()
+                };
+                Task::batch([task, self.run_actions(actions), browser])
             }
             Message::WindowEvent(id, event) => self.window_event(id, event),
             Message::Key(id, key, modifiers) => match self.windows.get(&id).copied() {
@@ -475,8 +502,13 @@ impl App {
         let Some(target) = self.windows.get(&id).copied() else {
             return Task::none();
         };
-        if let window::Event::Resized(s) = event {
-            self.sizes.insert(id, s);
+        match event {
+            window::Event::Resized(s) => {
+                self.sizes.insert(id, s);
+            }
+            window::Event::Focused => self.focused = Some(id),
+            window::Event::Unfocused | window::Event::Closed if self.focused == Some(id) => self.focused = None,
+            _ => {}
         }
         match (target, event) {
             (Target::Main, window::Event::CloseRequested) => {
@@ -509,7 +541,7 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
-            iced::time::every(self.poll_every).map(|_| Message::Poll),
+            iced::time::every(self.poll_every).filter_map(|_| wake::due().then_some(Message::Poll)),
             Subscription::run(wakes),
             window::events().map(|(id, e)| Message::WindowEvent(id, e)),
             iced::event::listen_with(|event, status, id| match (event, status) {
@@ -520,7 +552,7 @@ impl App {
                 _ => None,
             }),
             self.main
-                .subscription(self.main_window().is_some())
+                .subscription(self.main_shown())
                 .map(Message::Main),
         ];
         subs.extend(self.screen_subscriptions());

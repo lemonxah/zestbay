@@ -359,6 +359,9 @@ impl State {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
+        if self.pending_focus == 0 {
+            return Subscription::none();
+        }
         iced::time::every(Duration::from_millis(200)).map(|_| Msg::Tick)
     }
 

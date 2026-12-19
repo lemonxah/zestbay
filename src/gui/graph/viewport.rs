@@ -12,7 +12,7 @@ pub const MIN_VISIBLE_CONTENT: f32 = 80.0;
 pub const CUE_PULSE: Duration = Duration::from_millis(1600);
 pub const CUE_MARKER: Duration = Duration::from_millis(12_000);
 pub const CUE_QUIET: Duration = Duration::from_millis(2500);
-pub const CUE_TICK: Duration = Duration::from_millis(40);
+pub const CUE_TICK: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bounds {

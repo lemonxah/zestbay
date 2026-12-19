@@ -80,6 +80,10 @@ impl AppController {
         std::mem::take(&mut self.signals)
     }
 
+    pub fn has_signals(&self) -> bool {
+        !self.signals.is_empty()
+    }
+
     pub fn take_properties_changed(&mut self) -> bool {
         std::mem::take(&mut self.properties_changed)
     }
@@ -550,6 +554,8 @@ use presets::*;
 use routing::*;
 use saved_state::*;
 use stats::*;
+pub use preferences::smooth_edges;
+pub use stats::CPU_SAMPLE;
 
 #[cfg(test)]
 pub mod demo;

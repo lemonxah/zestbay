@@ -225,6 +225,11 @@ impl AppController {
                     self.as_mut().rust_mut().prefs.gradient_wires = v;
                 }
             }
+            "smooth_edges" => {
+                if let Ok(v) = val_str.parse::<bool>() {
+                    self.as_mut().rust_mut().prefs.smooth_edges = v;
+                }
+            }
             "media_names" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.media_names = v;

@@ -122,6 +122,7 @@ impl VolumeIcon {
             activate: Box::new(|icon: &mut Self| {
                 icon.state.window_visible.store(true, Ordering::Release);
                 icon.state.show_requested.store(true, Ordering::Release);
+                crate::wake::request();
             }),
             ..Default::default()
         }

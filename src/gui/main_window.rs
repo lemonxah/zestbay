@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, mouse_area, operation, row, space, text};
-use iced::{Border, Element, Length, Padding, Point, Shadow, Size, Subscription, Task, Vector, time, window};
+use iced::{Border, Element, Length, Padding, Point, Shadow, Size, Subscription, Task, Vector, time};
 
 use super::graph::flow::FlowStyle;
 use super::graph::{self, GraphEvent, GraphView};
@@ -24,10 +24,19 @@ use crate::ui::controller::UiSignal;
 use dialogs::{Dialog, SessionInfo, StoppedPlugin};
 use tempo::{Tempo, TempoMsg};
 
-const TIMER_TICK: Duration = Duration::from_millis(25);
-const METER_POLL: Duration = Duration::from_millis(50);
+const SHORTEST_WAIT: Duration = Duration::from_millis(5);
+const PULSE_FRAME: Duration = Duration::from_millis(16);
+const METER_FRAME: Duration = Duration::from_millis(50);
 const FLOW_FRAME: Duration = Duration::from_millis(33);
+const BACKGROUND_FRAME: Duration = Duration::from_millis(66);
 const FLOW_POLL: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Hidden,
+    Background,
+    Focused,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuKind {
@@ -42,10 +51,7 @@ pub enum MenuKind {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Graph(GraphEvent),
-    Frame(Instant),
-    Timer(Instant),
-    MeterPoll,
-    FlowPoll,
+    Beat(Instant),
     AutoLayoutAll,
     AutoLayoutCancel,
     Ui(graph_ui::Msg),
@@ -115,6 +121,7 @@ pub struct State {
     search_focused: bool,
     tempo: Tempo,
     cpu_history: Vec<f64>,
+    flow_polled: Option<Instant>,
 }
 
 fn pref_f32(prefs: &serde_json::Value, key: &str) -> Option<f32> {
@@ -158,6 +165,7 @@ impl State {
             search_focused: false,
             tempo: Tempo::default(),
             cpu_history: Vec::new(),
+            flow_polled: None,
         }
     }
 
@@ -330,10 +338,59 @@ impl State {
         self.settle(cx);
     }
 
-    pub fn tick(&mut self, cx: &mut Cx) {
+    pub fn tick(&mut self, shown: Shown, cx: &mut Cx) {
+        let now = Instant::now();
         self.cpu_history = Cx::json(&cx.ctl().get_cpu_history());
-        self.graph.tick(Instant::now(), cx);
+        if shown != Shown::Hidden && self.graph.flow_wanted() {
+            self.poll_flow(now, cx);
+        }
+        if shown != Shown::Hidden && self.graph.meters_active() {
+            self.graph.poll_meter_levels(cx);
+        }
+        self.graph.tick(now, cx);
         self.settle(cx);
+    }
+
+    fn poll_flow(&mut self, now: Instant, cx: &Cx) {
+        self.flow_polled = Some(now);
+        self.graph.poll_flow(cx);
+    }
+
+    fn beat(&mut self, now: Instant, cx: &mut Cx) {
+        if self.graph.meters_active() {
+            self.graph.poll_meter_levels(cx);
+        }
+        let flow_due = self.flow_polled.is_none_or(|t| now.saturating_duration_since(t) >= FLOW_POLL);
+        if flow_due && self.graph.flow_wanted() {
+            self.poll_flow(now, cx);
+        }
+        self.graph.step_flow(now);
+        self.graph.tick(now, cx);
+    }
+
+    fn frame_every(&self, shown: Shown) -> Option<Duration> {
+        match shown {
+            Shown::Hidden => None,
+            _ if self.graph.animating() => Some(PULSE_FRAME),
+            _ if !self.graph.flow_in_view() => None,
+            Shown::Background => Some(BACKGROUND_FRAME),
+            Shown::Focused => Some(FLOW_FRAME),
+        }
+    }
+
+    fn beats(&self, shown: Shown) -> Subscription<Msg> {
+        if let Some(every) = self.frame_every(shown) {
+            return time::every(every).map(Msg::Beat);
+        }
+        let now = Instant::now();
+        let deadline = self.graph.next_deadline(now).map(|at| {
+            time::every(at.saturating_duration_since(now).max(SHORTEST_WAIT)).map(Msg::Beat)
+        });
+        let meter_frame = if shown == Shown::Focused { METER_FRAME } else { BACKGROUND_FRAME };
+        let meters = (shown != Shown::Hidden && self.graph.meters_active()).then(|| {
+            time::every(meter_frame).filter_map(|now| graph::meters::levels_moved().then_some(Msg::Beat(now)))
+        });
+        Subscription::batch(deadline.into_iter().chain(meters))
     }
 
     fn settle(&mut self, cx: &mut Cx) {
@@ -397,13 +454,7 @@ impl State {
     fn apply(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         match msg {
             Msg::Graph(event) => self.graph.handle_event(event, cx),
-            Msg::Frame(now) => {
-                self.graph.step_flow(now);
-                self.graph.tick(now, cx);
-            }
-            Msg::Timer(now) => self.graph.tick(now, cx),
-            Msg::MeterPoll => self.graph.poll_meter_levels(cx),
-            Msg::FlowPoll => self.graph.poll_flow(cx),
+            Msg::Beat(now) => self.beat(now, cx),
             Msg::AutoLayoutAll => {
                 self.graph.auto_layout_all_dialog = false;
                 self.graph.run_auto_layout(true, cx);
@@ -609,24 +660,9 @@ impl State {
         self.tempo.close();
     }
 
-    pub fn subscription(&self, visible: bool) -> Subscription<Msg> {
-        let mut subs = Vec::new();
-        if visible && self.graph.animating() {
-            subs.push(window::frames().map(Msg::Frame));
-        } else if visible && self.graph.flow_moving() {
-            subs.push(time::every(FLOW_FRAME).map(Msg::Frame));
-        }
-        if self.graph.timers_pending() {
-            subs.push(time::every(TIMER_TICK).map(Msg::Timer));
-        }
-        if visible && self.graph.meters_active() {
-            subs.push(time::every(METER_POLL).map(|_| Msg::MeterPoll));
-        }
-        if visible && self.graph.flow_wanted() {
-            subs.push(time::every(FLOW_POLL).map(|_| Msg::FlowPoll));
-        }
-        subs.push(self.ui.subscription(&self.graph).map(Msg::Ui));
-        Subscription::batch(subs)
+    pub fn subscription(&self, shown: Shown) -> Subscription<Msg> {
+        let ui = self.ui.subscription(&self.graph).map(Msg::Ui);
+        Subscription::batch([self.beats(shown), ui])
     }
 
     pub fn view<'a>(&'a self, vcx: &Vcx<'a>) -> Element<'a, Msg> {
@@ -787,6 +823,22 @@ mod tests {
                 let _ = state.update(Msg::Graph(event), cx);
             }
         })
+    }
+
+    #[test]
+    fn moving_the_mouse_over_nothing_new_is_not_worth_a_frame() {
+        let (here, there) = (Point::new(40.0, 40.0), Point::new(90.0, 70.0));
+        let state = with_canvas(|state, cx| {
+            assert!(state.graph.move_matters(here));
+            let _ = state.update(Msg::Graph(GraphEvent::Moved(here)), cx);
+        });
+        assert!(!state.graph.move_matters(there));
+        let state = with_canvas(|state, cx| {
+            for event in [GraphEvent::Moved(here), GraphEvent::Pressed(Button::Left, here)] {
+                let _ = state.update(Msg::Graph(event), cx);
+            }
+        });
+        assert!(state.graph.move_matters(there));
     }
 
     fn scroll(deltas: &[ScrollDelta], mouse: Point) -> State {

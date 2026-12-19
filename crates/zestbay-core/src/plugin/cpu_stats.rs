@@ -164,7 +164,9 @@ impl PluginCpuTracker {
     }
 
     pub fn set_remote_signal(&self, id: PluginInstanceId, signal: PluginSignal) {
-        self.remote_signals.lock().unwrap().insert(id, signal);
+        if self.remote_signals.lock().unwrap().insert(id, signal) != Some(signal) {
+            crate::wake::request();
+        }
     }
 
     pub fn signals(&self, now: std::time::Instant) -> Vec<(PluginInstanceId, PluginSignal)> {

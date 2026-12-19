@@ -65,6 +65,7 @@ impl ZestBayTray {
                         if let Ok(mut req) = tray.state.open_plugin_ui.lock() {
                             *req = Some(node_id);
                         }
+                        crate::wake::request();
                     }),
                     ..Default::default()
                 }
@@ -152,6 +153,7 @@ impl ZestBayTray {
                 activate: Box::new(|tray: &mut Self| {
                     log::info!("Tray: Quit menu item clicked");
                     tray.state.quit_requested.store(true, Ordering::Release);
+                    crate::wake::request();
                 }),
                 ..Default::default()
             }

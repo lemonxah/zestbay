@@ -10,7 +10,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::{App, Message, Target};
 use crate::gui::graph_ui;
-use crate::gui::main_window::{MenuKind, Msg};
+use crate::gui::main_window::{MenuKind, Msg, Shown};
 use crate::gui::screen::Window;
 use crate::gui::screens::cpu_overlay;
 use crate::gui::widgets;
@@ -114,9 +114,8 @@ impl Scene<'_> {
         for _ in 0..4 {
             self.event(redraw());
             if self.app.windows[&self.id] == Target::Main {
-                self.send(Message::Main(Msg::MeterPoll));
-                self.send(Message::Main(Msg::FlowPoll));
-                let _ = self.app.with_main(|main, cx| main.tick(cx));
+                self.send(Message::Main(Msg::Beat(Instant::now())));
+                let _ = self.app.with_main(|main, cx| main.tick(Shown::Focused, cx));
             }
         }
         let now = std::time::Instant::now();

@@ -1,8 +1,10 @@
 use iced::alignment::Vertical;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::widget::{Tree, Widget};
 use iced::mouse;
-use iced::widget::canvas::{self, Frame, Geometry, LineJoin, Path, Stroke};
 use iced::widget::{button, column, container, row, space, stack, text};
-use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Theme};
+use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 use super::{style, Msg};
 use crate::gui::screen::{Vcx, Window};
@@ -11,6 +13,7 @@ use crate::gui::widgets::{self, MONO};
 
 const SPARK_W: f32 = 64.0;
 const SPARK_H: f32 = 14.0;
+const SPARK_LINE: f32 = 1.5;
 
 pub fn scan_text(progress: f64) -> String {
     if progress < 0.0 {
@@ -44,40 +47,60 @@ pub fn spark_points(data: &[f64], width: f32, height: f32) -> Vec<Point> {
         .collect()
 }
 
+fn spark_columns(points: &[Point], width: f32) -> Vec<Rectangle> {
+    let height_at = |x: f32| {
+        let i = points.partition_point(|p| p.x < x);
+        match (i.checked_sub(1).and_then(|i| points.get(i)), points.get(i)) {
+            (Some(a), Some(b)) => a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x).max(1e-4),
+            (Some(p), None) | (None, Some(p)) => p.y,
+            (None, None) => 0.0,
+        }
+    };
+    if points.is_empty() {
+        return Vec::new();
+    }
+    (0..width as usize)
+        .map(|column| {
+            let (from, to) = (column as f32, column as f32 + 1.0);
+            let inside = points.iter().filter(|p| p.x > from && p.x < to).map(|p| p.y);
+            let (top, bottom) = inside
+                .chain([height_at(from), height_at(to)])
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(top, bottom), y| (top.min(y), bottom.max(y)));
+            Rectangle { x: from, y: top - SPARK_LINE / 2.0, width: 1.0, height: bottom - top + SPARK_LINE }
+        })
+        .collect()
+}
+
 struct Sparkline<'a> {
     data: &'a [f64],
     color: Color,
 }
 
-impl canvas::Program<Msg> for Sparkline<'_> {
-    type State = ();
+impl<Message> Widget<Message, Theme, Renderer> for Sparkline<'_> {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(SPARK_W), Length::Fixed(SPARK_H))
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, SPARK_W, SPARK_H)
+    }
 
     fn draw(
         &self,
-        _state: &(),
-        renderer: &Renderer,
+        _tree: &Tree,
+        renderer: &mut Renderer,
         _theme: &Theme,
-        bounds: Rectangle,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let points = spark_points(self.data, bounds.width, bounds.height);
-        if let Some(first) = points.first() {
-            let path = Path::new(|b| {
-                b.move_to(*first);
-                for p in &points[1..] {
-                    b.line_to(*p);
-                }
-            });
-            frame.stroke(
-                &path,
-                Stroke::default()
-                    .with_color(self.color)
-                    .with_width(1.5)
-                    .with_line_join(LineJoin::Round),
-            );
+        _viewport: &Rectangle,
+    ) {
+        let area = layout.bounds();
+        let points = spark_points(self.data, area.width, area.height);
+        for column in spark_columns(&points, area.width) {
+            let bounds = column + Vector::new(area.x, area.y);
+            renderer.fill_quad(renderer::Quad { bounds, snap: false, ..renderer::Quad::default() }, self.color);
         }
-        vec![frame.into_geometry()]
     }
 }
 
@@ -145,12 +168,7 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
         }
         items = items.push(scan);
     }
-    let spark = canvas::Canvas::new(Sparkline {
-        data: cpu_history,
-        color: c.cat_hardware,
-    })
-    .width(SPARK_W)
-    .height(SPARK_H);
+    let spark: Element<'a, Msg> = Element::new(Sparkline { data: cpu_history, color: c.cat_hardware });
     let cpu = button(
         container(
             row![spark, status_text(c, format!("CPU {}", ctl.cpu_usage()))]
@@ -228,5 +246,19 @@ mod tests {
         let p = spark_points(&[2.0, 4.0], 64.0, 14.0);
         assert_eq!(p[0].y, 12.5 - 5.5);
         assert_eq!(p[1].y, 1.5);
+    }
+    #[test]
+    fn sparkline_columns_join_up_and_keep_every_peak() {
+        let mut data = vec![0.0; 120];
+        data[61] = 4.0;
+        let points = spark_points(&data, 64.0, 14.0);
+        let columns = spark_columns(&points, 64.0);
+        assert_eq!(columns.len(), 64);
+        let top = columns.iter().map(|c| c.y).fold(f32::INFINITY, f32::min);
+        assert!((top - (points[61].y - SPARK_LINE / 2.0)).abs() < 1e-3, "{top}");
+        for pair in columns.windows(2) {
+            assert!(pair[0].y <= pair[1].y + pair[1].height && pair[1].y <= pair[0].y + pair[0].height);
+        }
+        assert!(spark_columns(&[], 64.0).is_empty());
     }
 }

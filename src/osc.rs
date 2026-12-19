@@ -325,6 +325,7 @@ fn serve(socket: UdpSocket, queue: Arc<RequestQueue>, stop: Arc<AtomicBool>) {
             match parse(&m.addr, &m.args) {
                 Ok(action) => {
                     queue.push(OscRequest { action, from });
+                    crate::wake::request();
                 }
                 Err(why) => log::debug!("OSC: ignored {} from {from}: {why}", m.addr),
             }

@@ -4,7 +4,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::mouse::{self, ScrollDelta};
 use iced::{Point, Rectangle};
 
-use super::types::{Button, VolKind};
+use super::types::{BlockGeom, Button, VolKind};
 use super::{GraphView, Tip};
 use crate::gui::screen::Cx;
 
@@ -89,6 +89,22 @@ impl Wheel {
 
     fn is_empty(&self) -> bool {
         self.angle_x == 0.0 && self.angle_y == 0.0
+    }
+}
+
+#[derive(Default)]
+struct Hover {
+    port: Option<u32>,
+    link: Option<u32>,
+    button: Option<(u32, Button)>,
+    node: Option<u32>,
+    block: Option<BlockGeom>,
+    empty: bool,
+}
+
+impl Hover {
+    fn block_key(&self) -> String {
+        self.block.as_ref().map(|b| b.pair.key()).unwrap_or_default()
     }
 }
 
@@ -181,39 +197,62 @@ impl GraphView {
         self.pin_tip = Some(Tip { text, at, since: Instant::now() + PIN_TIP_DELAY });
     }
 
-    pub fn update_hover(&mut self, sx: f32, sy: f32) {
-        let mut port = None;
-        let mut link = None;
-        let mut btn = None;
-        let mut empty = false;
-        let mut block_under = None;
-        let mut node_under = None;
-        if sx >= 0.0 && self.connect_from_port_id.is_none() && self.drag_node_id.is_none() && !self.group_dragging {
-            port = self.find_port_at(sx, sy);
-            node_under = self.find_node_at(sx, sy);
-            if node_under.is_none()
-                && let Some(pp) = port.and_then(|p| self.port_positions.get(&p))
-            {
-                node_under = Some(pp.node_id);
-            }
-            if port.is_none() {
-                if let Some(hit) = self.find_button_at(sx, sy) {
-                    btn = Some((hit.node_id, hit.button));
-                } else if node_under.is_none() {
-                    let wire = self.wire_at(sx, sy);
-                    link = wire.link;
-                    block_under = wire.block;
-                    empty = link.is_none() && block_under.is_none();
-                }
+    fn hover_at(&self, sx: f32, sy: f32) -> Hover {
+        let mut hover = Hover::default();
+        if sx < 0.0 || self.connect_from_port_id.is_some() || self.drag_node_id.is_some() || self.group_dragging {
+            return hover;
+        }
+        hover.port = self.find_port_at(sx, sy);
+        hover.node = self.find_node_at(sx, sy);
+        if hover.node.is_none()
+            && let Some(pp) = hover.port.and_then(|p| self.port_positions.get(&p))
+        {
+            hover.node = Some(pp.node_id);
+        }
+        if hover.port.is_none() {
+            if let Some(hit) = self.find_button_at(sx, sy) {
+                hover.button = Some((hit.node_id, hit.button));
+            } else if hover.node.is_none() {
+                let wire = self.wire_at(sx, sy);
+                hover.link = wire.link;
+                hover.block = wire.block;
+                hover.empty = hover.link.is_none() && hover.block.is_none();
             }
         }
-        let block_key = block_under.as_ref().map(|b| b.pair.key()).unwrap_or_default();
+        hover
+    }
+
+    fn hover_differs(&self, hover: &Hover) -> bool {
+        hover.node != self.hovered_node_id
+            || hover.block_key() != self.hovered_block_key
+            || hover.port != self.hovered_port_id
+            || hover.link != self.hovered_link_id
+            || hover.button != self.hovered_button
+    }
+
+    pub fn move_matters(&self, pos: Point) -> bool {
+        if !self.buttons.none()
+            || self.space_held
+            || self.select_dragging
+            || self.group_dragging
+            || self.volume_drag_node_id.is_some()
+            || self.connect_from_port_id.is_some()
+            || self.drag_node_id.is_some()
+            || self.modifiers.shift() != self.shift_held
+            || self.wanted_cursor() != self.cursor
+        {
+            return true;
+        }
+        let hover = self.hover_at(pos.x, pos.y);
+        hover.empty != self.hover_empty || self.hover_differs(&hover)
+    }
+
+    pub fn update_hover(&mut self, sx: f32, sy: f32) {
+        let hover = self.hover_at(sx, sy);
+        let changed = self.hover_differs(&hover);
+        let block_key = hover.block_key();
+        let Hover { port, link, button: btn, node: node_under, block: block_under, empty } = hover;
         let node_changed = node_under != self.hovered_node_id;
-        let changed = node_changed
-            || block_key != self.hovered_block_key
-            || port != self.hovered_port_id
-            || link != self.hovered_link_id
-            || btn != self.hovered_button;
         self.hovered_block_key = block_key;
         self.hovered_port_id = port;
         self.hovered_link_id = link;
@@ -269,10 +308,10 @@ impl GraphView {
         }
     }
 
-    pub fn update_cursor(&mut self) {
+    fn wanted_cursor(&self) -> mouse::Interaction {
         use mouse::Interaction;
         let state = self.override_state();
-        let shape = if self.grab_panning || self.space_panning || self.middle_panning {
+        if self.grab_panning || self.space_panning || self.middle_panning {
             Interaction::Grabbing
         } else if self.space_held {
             Interaction::Grab
@@ -284,8 +323,11 @@ impl GraphView {
             Interaction::Grab
         } else {
             Interaction::Idle
-        };
-        self.cursor = shape;
+        }
+    }
+
+    pub fn update_cursor(&mut self) {
+        self.cursor = self.wanted_cursor();
     }
 
     pub fn port_name(&self, port_id: u32) -> String {

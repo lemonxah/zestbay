@@ -1,5 +1,7 @@
 use super::*;
 
+pub const CPU_SAMPLE: Duration = Duration::from_secs(1);
+
 impl AppController {
     pub fn get_cpu_history(self: Pin<&mut Self>) -> String {
         let json = serde_json::to_string(&self.rust().cpu_history).unwrap_or_default();
@@ -112,7 +114,7 @@ pub(super) fn measure_cpu_usage(
     prev_time: &mut Option<Instant>,
     avg: &mut f64,
 ) -> String {
-    const ALPHA: f64 = 0.15;
+    const SMOOTHING: f64 = 0.6;
 
     let current_ticks = read_process_cpu_ticks();
     let now = Instant::now();
@@ -124,7 +126,8 @@ pub(super) fn measure_cpu_usage(
                 + plugin_process_ticks_delta()) as f64;
             let cpu_secs = delta_ticks / clock_ticks_per_sec();
             let sample = (cpu_secs / elapsed / num_cpus()) * 100.0;
-            *avg = *avg * (1.0 - ALPHA) + sample * ALPHA;
+            let kept = (-elapsed / SMOOTHING).exp();
+            *avg = *avg * kept + sample * (1.0 - kept);
         }
     }
 

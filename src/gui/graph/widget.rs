@@ -39,6 +39,7 @@ impl State {
 pub struct Canvas<'a> {
     graph: &'a GraphView,
     now: Instant,
+    outdated: bool,
 }
 
 fn relative(cursor: mouse::Cursor, bounds: Rectangle) -> Option<Point> {
@@ -82,6 +83,12 @@ where
             state.bounds = Some(bounds);
             shell.publish(Message::from(GraphEvent::Bounds(bounds)));
         }
+        self.outdated |= matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_) | mouse::Event::WheelScrolled { .. })
+                | Event::Keyboard(_)
+                | Event::Window(iced::window::Event::Unfocused)
+        );
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
                 let Some(now_at) = cursor.position_in(bounds) else {
@@ -120,8 +127,12 @@ where
                 state.last_pos = Some(*position);
                 let over = cursor.is_over(bounds);
                 if over || state.pressed > 0 {
-                    shell.publish(Message::from(GraphEvent::Moved(pos)));
+                    if self.outdated || state.pressed > 0 || !state.inside || self.graph.move_matters(pos) {
+                        self.outdated = true;
+                        shell.publish(Message::from(GraphEvent::Moved(pos)));
+                    }
                 } else if state.inside {
+                    self.outdated = true;
                     shell.publish(Message::from(GraphEvent::Exited));
                 }
                 state.inside = over;
@@ -222,17 +233,31 @@ where
         for nodes in raised {
             renderer.with_layer(bounds, |r| r.with_translation(origin, |r| draw_nodes(r, nodes)));
         }
-        if !g.has_overlay() {
-            return;
-        }
-        renderer.with_layer(bounds, |r| {
-            r.with_translation(origin, |r| {
-                let mut f = Frame::new(r, size);
-                g.draw_overlay(&mut f);
-                g.draw_meters(&mut f);
-                r.draw_geometry(f.into_geometry());
+        if g.has_overlay() {
+            renderer.with_layer(bounds, |r| {
+                r.with_translation(origin, |r| {
+                    let mut f = Frame::new(r, size);
+                    g.draw_overlay(&mut f);
+                    r.draw_geometry(f.into_geometry());
+                });
             });
-        });
+        }
+        let bars = g.meter_bars();
+        if !bars.is_empty() {
+            renderer.with_layer(bounds, |r| {
+                for bar in bars {
+                    r.fill_quad(
+                        renderer::Quad {
+                            bounds: bar.bounds + origin,
+                            border: Border { radius: bar.radius.into(), ..Border::default() },
+                            snap: false,
+                            ..renderer::Quad::default()
+                        },
+                        bar.color,
+                    );
+                }
+            });
+        }
     }
 }
 
@@ -276,7 +301,7 @@ pub fn view<'a, Message>(graph: &'a GraphView, now: Instant) -> Element<'a, Mess
 where
     Message: Clone + From<GraphEvent> + 'static,
 {
-    let mut layers: Vec<Element<'a, Message>> = vec![Canvas { graph, now }.into()];
+    let mut layers: Vec<Element<'a, Message>> = vec![Canvas { graph, now, outdated: false }.into()];
     let toast_alpha = graph.toast_alpha(now);
     if let Some(toast) = &graph.toast
         && toast_alpha > 0.0
@@ -341,6 +366,28 @@ mod tests {
             Poll::Ready(Some(renderer)) => renderer,
             _ => panic!("the software renderer could not start"),
         }
+    }
+
+    #[test]
+    fn mouse_moves_are_reported_only_while_the_canvas_may_have_changed() {
+        let mut graph = GraphView::new(Colors::resolve("zest", true));
+        graph.update_hover(100.0, 50.0);
+        let mut renderer = software();
+        let moved = |x, y| Event::Mouse(mouse::Event::CursorMoved { position: Point::new(x, y) });
+        let mut cache = Cache::new();
+        let mut reported = |events: &[Event]| {
+            let mut messages: Vec<GraphEvent> = Vec::new();
+            let mut ui =
+                UserInterface::build(view(&graph, Instant::now()), Size::new(800.0, 600.0), std::mem::take(&mut cache), &mut renderer);
+            let cursor = mouse::Cursor::Available(Point::new(300.0, 300.0));
+            let _ = ui.update(events, cursor, &mut renderer, &mut clipboard::Null, &mut messages);
+            cache = ui.into_cache();
+            messages.iter().filter(|m| matches!(m, GraphEvent::Moved(_))).count()
+        };
+        assert_eq!(reported(&[moved(100.0, 50.0), moved(110.0, 50.0)]), 2);
+        assert_eq!(reported(&[moved(120.0, 50.0), moved(130.0, 60.0)]), 0);
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        assert_eq!(reported(&[press, moved(140.0, 60.0)]), 1);
     }
 
     #[test]

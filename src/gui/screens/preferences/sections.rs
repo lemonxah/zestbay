@@ -816,6 +816,14 @@ impl State {
                 divider(c),
                 self.toggle_row(
                     c,
+                    "Smooth edges",
+                    "Antialias wires and nodes. Turn off on a slow or integrated graphics card to lower GPU use. Requires restart.",
+                    "smooth_edges",
+                    true,
+                ),
+                divider(c),
+                self.toggle_row(
+                    c,
                     "Show media names",
                     "Show what a playing stream is, such as the Firefox tab title, next to the app name on stream nodes.",
                     "media_names",

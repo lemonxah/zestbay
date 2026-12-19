@@ -198,6 +198,7 @@ impl TrayState {
     fn push_action(&self, action: TrayAction) {
         log::info!("Tray: {:?}", action);
         self.actions.lock().unwrap_or_else(|e| e.into_inner()).push(action);
+        crate::wake::request();
     }
 }
 

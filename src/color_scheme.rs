@@ -40,6 +40,7 @@ fn store(value: &Value) {
     if let Some(scheme) = scheme_of(value) {
         log::info!("Desktop colour scheme: {scheme}");
         SCHEME.store(scheme, Ordering::Relaxed);
+        crate::wake::request();
     }
 }
 

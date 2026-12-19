@@ -11,6 +11,7 @@ pub mod tempo;
 pub mod ui_bridge;
 pub mod vst2;
 pub mod vst3;
+pub mod wake;
 
 pub fn exit_now(code: i32) -> ! {
     use std::io::Write;

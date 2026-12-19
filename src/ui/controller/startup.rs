@@ -2,6 +2,37 @@ use super::*;
 
 mod saved_plugin;
 
+fn needs_a_poll(event: &PwEvent) -> bool {
+    !matches!(
+        event,
+        PwEvent::Plugin(
+            PluginEvent::OutputChanged { .. }
+                | PluginEvent::CpuSnapshot { .. }
+                | PluginEvent::SignalChanged { .. }
+                | PluginEvent::LatencyChanged { .. }
+        )
+    )
+}
+
+fn announce_events(events: Receiver<PwEvent>) -> Receiver<PwEvent> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("pw-events".into())
+        .spawn(move || {
+            for event in events {
+                let wanted = needs_a_poll(&event);
+                if sender.send(event).is_err() {
+                    break;
+                }
+                if wanted {
+                    crate::wake::request();
+                }
+            }
+        })
+        .expect("the PipeWire event thread could not start");
+    receiver
+}
+
 impl AppController {
     pub fn init(mut self: Pin<&mut Self>) {
         log::info!("AppController::init — starting PipeWire");
@@ -24,7 +55,7 @@ impl AppController {
         let patchbay = self.as_mut().startup_new_patchbay(&graph);
 
         self.as_mut().rust_mut().graph = Some(graph);
-        self.as_mut().rust_mut().event_rx = Some(event_rx);
+        self.as_mut().rust_mut().event_rx = Some(announce_events(event_rx));
         self.as_mut().rust_mut().cmd_tx = Some(cmd_tx);
         self.as_mut().rust_mut().patchbay = Some(patchbay);
         self.as_mut().rust_mut().plugin_manager = Some(plugin_manager);
