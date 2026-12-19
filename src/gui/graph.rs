@@ -879,7 +879,11 @@ impl GraphView {
             let e = now.duration_since(t.at);
             e < TOAST_FADE || (e >= TOAST_SHOW && e < TOAST_SHOW + TOAST_FADE)
         });
-        !self.flow_paths.is_empty() || toast_fading || self.cue_pulsing(now)
+        toast_fading || self.cue_pulsing(now)
+    }
+
+    pub fn flow_moving(&self) -> bool {
+        !self.flow_paths.is_empty()
     }
 
     pub fn timers_pending(&self) -> bool {

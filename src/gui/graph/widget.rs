@@ -13,6 +13,7 @@ use iced::{Border, Element, Event, Length, Padding, Point, Rectangle, Size, Vect
 
 use super::flow::FlowStyle;
 use super::paint::{fade, tip_size, TIP_SIZE};
+use super::types::NodeData;
 use super::{GraphEvent, GraphView, Tip};
 use crate::gui::theme::{radius, size};
 use crate::gui::widgets;
@@ -188,15 +189,25 @@ where
         let origin = Vector::new(bounds.x, bounds.y);
         let size = bounds.size();
         let now = self.now;
+        let draw_nodes = |r: &mut iced::Renderer, nodes: &[&NodeData]| {
+            for node in nodes {
+                let geometry = if g.node_pulsing(node.id, now) {
+                    let mut f = Frame::new(r, size);
+                    g.draw_node(&mut f, node, now);
+                    f.into_geometry()
+                } else {
+                    g.with_node_cache(node.id, |cache| cache.draw(r, size, |f| g.draw_node(f, node, now)))
+                };
+                r.draw_geometry(geometry);
+            }
+        };
+        let layers = g.node_layers();
+        let (bottom, raised) = layers.split_first().map_or((&[][..], &[][..]), |(b, r)| (b.as_slice(), r));
         renderer.with_layer(bounds, |r| {
             r.with_translation(origin, |r| {
                 let geometry = g.base_cache().draw(r, size, |f| g.draw_base(f));
                 r.draw_geometry(geometry);
-            });
-        });
-        if !g.flow_paths.is_empty() {
-            renderer.with_layer(bounds, |r| {
-                r.with_translation(origin, |r| {
+                if !g.flow_paths.is_empty() {
                     if g.flow_style == FlowStyle::Dots || matches!(r, iced::Renderer::Secondary(_)) {
                         let mut f = Frame::new(r, size);
                         g.draw_flow_dots(&mut f, now);
@@ -204,25 +215,15 @@ where
                     } else if let Some(mesh) = g.flow_mesh(size, now) {
                         r.draw_mesh(mesh);
                     }
-                });
+                }
+                draw_nodes(r, bottom);
             });
+        });
+        for nodes in raised {
+            renderer.with_layer(bounds, |r| r.with_translation(origin, |r| draw_nodes(r, nodes)));
         }
-        for node in &g.nodes {
-            if !g.node_is_drawn(node) {
-                continue;
-            }
-            renderer.with_layer(bounds, |r| {
-                r.with_translation(origin, |r| {
-                    let geometry = if g.node_pulsing(node.id, now) {
-                        let mut f = Frame::new(r, size);
-                        g.draw_node(&mut f, node, now);
-                        f.into_geometry()
-                    } else {
-                        g.with_node_cache(node.id, |cache| cache.draw(r, size, |f| g.draw_node(f, node, now)))
-                    };
-                    r.draw_geometry(geometry);
-                });
-            });
+        if !g.has_overlay() {
+            return;
         }
         renderer.with_layer(bounds, |r| {
             r.with_translation(origin, |r| {

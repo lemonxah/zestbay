@@ -81,6 +81,16 @@ pub fn js_elide(content: &str, font: Font, size: f32, max_w: f32) -> String {
     chars[..lo].iter().collect::<String>() + "\u{2026}"
 }
 
+fn stack_levels(cards: &[Rectangle]) -> Vec<usize> {
+    let mut levels: Vec<usize> = Vec::with_capacity(cards.len());
+    for (i, card) in cards.iter().enumerate() {
+        let below = cards[..i].iter().zip(&levels).filter(|(other, _)| card.intersects(other));
+        let level = below.map(|(_, level)| level + 1).max().unwrap_or(0);
+        levels.push(level);
+    }
+    levels
+}
+
 pub fn tip_size(text: &str) -> (f32, f32) {
     let m = widgets::measure(text, widgets::SANS, TIP_SIZE);
     (m.width + 22.0, m.height + 16.0)
@@ -626,6 +636,37 @@ impl GraphView {
             return false;
         };
         r.x < self.width() && r.y < self.height() && r.x + r.width > 0.0 && r.y + r.height > 0.0
+    }
+
+    pub fn node_layers(&self) -> Vec<Vec<&NodeData>> {
+        let (nodes, cards): (Vec<&NodeData>, Vec<Rectangle>) = self
+            .nodes
+            .iter()
+            .filter(|n| self.node_is_drawn(n))
+            .filter_map(|n| {
+                let p = self.node_positions.get(&n.id)?;
+                let size = Size::new(self.get_node_width(n.id), self.calculate_node_height(n));
+                Some((n, Rectangle::new(Point::new(p.x, p.y), size)))
+            })
+            .unzip();
+        let mut layers: Vec<Vec<&NodeData>> = Vec::new();
+        for (node, level) in nodes.into_iter().zip(stack_levels(&cards)) {
+            if layers.len() <= level {
+                layers.resize_with(level + 1, Vec::new);
+            }
+            layers[level].push(node);
+        }
+        layers
+    }
+
+    pub fn has_overlay(&self) -> bool {
+        self.snap_preview.is_some()
+            || self.insert_preview.is_some()
+            || self.select_dragging
+            || !self.drag_wires.is_empty()
+            || !self.active_snap_lines.is_empty()
+            || !self.meter_node_ids.is_empty()
+            || !self.dock_bar_ids.is_empty()
     }
 
     pub fn node_pulsing(&self, node_id: u32, now: Instant) -> bool {
@@ -1257,6 +1298,22 @@ mod tests {
     fn elide_keeps_short_text() {
         assert_eq!(js_elide("", widgets::SANS, 12.0, 10.0), "");
         assert_eq!(js_elide("ab", widgets::SANS, 12.0, 1000.0), "ab");
+    }
+
+    fn card(x: f32, y: f32) -> Rectangle {
+        Rectangle::new(Point::new(x, y), Size::new(100.0, 50.0))
+    }
+
+    #[test]
+    fn cards_that_do_not_overlap_share_one_layer() {
+        let cards = [card(0.0, 0.0), card(108.0, 0.0), card(0.0, 58.0), card(108.0, 58.0)];
+        assert_eq!(stack_levels(&cards), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_card_goes_above_every_earlier_card_it_covers() {
+        let cards = [card(0.0, 0.0), card(60.0, 20.0), card(120.0, 40.0), card(400.0, 0.0), card(20.0, 10.0)];
+        assert_eq!(stack_levels(&cards), [0, 1, 2, 0, 2]);
     }
 
     #[test]

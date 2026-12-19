@@ -26,6 +26,7 @@ use tempo::{Tempo, TempoMsg};
 
 const TIMER_TICK: Duration = Duration::from_millis(25);
 const METER_POLL: Duration = Duration::from_millis(50);
+const FLOW_FRAME: Duration = Duration::from_millis(33);
 const FLOW_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -612,6 +613,8 @@ impl State {
         let mut subs = Vec::new();
         if visible && self.graph.animating() {
             subs.push(window::frames().map(Msg::Frame));
+        } else if visible && self.graph.flow_moving() {
+            subs.push(time::every(FLOW_FRAME).map(Msg::Frame));
         }
         if self.graph.timers_pending() {
             subs.push(time::every(TIMER_TICK).map(Msg::Timer));

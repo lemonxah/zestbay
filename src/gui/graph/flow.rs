@@ -29,6 +29,9 @@ const END_TAPER: f32 = 18.0;
 const FADE_IN: f32 = 0.35;
 const FADE_OUT: f32 = 0.9;
 const LONGEST_STEP: f32 = 0.1;
+const ROW_BUDGET: usize = 4000;
+const DOT_BUDGET: f32 = 400.0;
+const STRAIGHT: f32 = 0.97;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowStyle {
@@ -73,6 +76,15 @@ pub struct FlowPath {
 }
 
 impl FlowPath {
+    fn bends_at(&self, i: usize) -> bool {
+        if i == 0 || i + 1 >= self.pts.len() {
+            return false;
+        }
+        let (p, q, r) = (self.pts[i - 1], self.pts[i], self.pts[i + 1]);
+        let (a, b) = ([q[0] - p[0], q[1] - p[1]], [r[0] - q[0], r[1] - q[1]]);
+        a[0] * b[0] + a[1] * b[1] < STRAIGHT * a[0].hypot(a[1]) * b[0].hypot(b[1])
+    }
+
     fn tone_at(&self, p: Pt) -> Tone {
         let [from, to] = self.tones;
         let (Some(a), Some(b)) = (self.pts.first(), self.pts.last()) else {
@@ -191,7 +203,7 @@ impl GraphView {
         let before = self.flow_stepped.replace(now).unwrap_or(now);
         let passed = now.duration_since(before).as_secs_f32().min(LONGEST_STEP);
         let mut gone = false;
-        let ids: Vec<u32> = self.flow_paths.iter().map(|p| p.id).collect();
+        let ids: HashSet<u32> = self.flow_paths.iter().map(|p| p.id).collect();
         self.flow_levels.retain(|id, _| ids.contains(id));
         for id in ids {
             let on = self.flows(id);
@@ -249,13 +261,30 @@ impl GraphView {
         Tone::new(glow, self.colors.dark)
     }
 
+    fn on_screen(&self, p: Pt, size: Size) -> Option<Point> {
+        let at = self.to_screen(p[0], p[1]);
+        let seen = at.x > -OFFSCREEN && at.y > -OFFSCREEN && at.x < size.width + OFFSCREEN && at.y < size.height + OFFSCREEN;
+        seen.then_some(at)
+    }
+
+    fn visible_samples(&self, size: Size) -> usize {
+        self.flow_paths.iter().flat_map(|path| &path.pts).filter(|p| self.on_screen(**p, size).is_some()).count()
+    }
+
+    fn dot_spacing(&self, size: Size) -> f64 {
+        let dots = self.visible_samples(size) as f32 * SAMPLE / DOT_SPACING as f32;
+        DOT_SPACING * f64::from((dots / DOT_BUDGET).ceil().max(1.0))
+    }
+
     pub fn draw_flow_dots(&self, frame: &mut Frame, now: Instant) {
         let secs = now.duration_since(self.flow_started).as_secs_f64();
+        let size = frame.size();
+        let spacing = self.dot_spacing(size);
         frame.with_save(|f| {
             self.apply_view(f);
             for path in &self.flow_paths {
                 let total = path.cum.last().copied().unwrap_or(0.0);
-                let mut d = (secs * DOT_SPEED + f64::from(path.id) * 37.0).rem_euclid(DOT_SPACING) as f32;
+                let mut d = (secs * DOT_SPEED + f64::from(path.id) * 37.0).rem_euclid(spacing) as f32;
                 let mut seg = 1;
                 let level = self.flow_strength(path.id);
                 while d < total {
@@ -266,11 +295,14 @@ impl GraphView {
                     let span = (path.cum[seg] - path.cum[seg - 1]).max(1e-4);
                     let t = ((d - path.cum[seg - 1]) / span).clamp(0.0, 1.0);
                     let p = Point::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                    d += spacing as f32;
+                    if self.on_screen([p.x, p.y], size).is_none() {
+                        continue;
+                    }
                     let tone = path.tone_at([p.x, p.y]);
                     f.fill(&circle(p, 6.5), tint(tone.glow, 0.10 * level));
                     f.fill(&circle(p, 4.5), tint(tone.glow, 0.22 * level));
                     f.fill(&circle(p, 2.2), tone.at(0.55, level));
-                    d += DOT_SPACING as f32;
                 }
             }
         });
@@ -278,7 +310,8 @@ impl GraphView {
 
     pub fn flow_mesh(&self, size: Size, now: Instant) -> Option<Mesh> {
         let secs = now.duration_since(self.flow_started).as_secs_f64();
-        let stride = (MIN_SCREEN_STEP / (SAMPLE * self.zoom)).ceil().max(1.0) as usize;
+        let finest = (MIN_SCREEN_STEP / (SAMPLE * self.zoom)).ceil().max(1.0) as usize;
+        let stride = finest.max(self.visible_samples(size).div_ceil(ROW_BUDGET));
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         for path in &self.flow_paths {
@@ -309,14 +342,12 @@ impl GraphView {
         }
         let seed = f64::from(path.id) * 1.618;
         let mut joined = false;
-        for i in (0..last).step_by(stride).chain([last]) {
+        for i in (0..=last).filter(|i| i % stride == 0 || *i == last || path.bends_at(*i)) {
             let p = path.pts[i];
-            let at = self.to_screen(p[0], p[1]);
-            let seen = at.x > -OFFSCREEN && at.y > -OFFSCREEN && at.x < size.width + OFFSCREEN && at.y < size.height + OFFSCREEN;
-            if !seen {
+            let Some(at) = self.on_screen(p, size) else {
                 joined = false;
                 continue;
-            }
+            };
             let (q, r) = (path.pts[i.saturating_sub(1)], path.pts[(i + 1).min(last)]);
             let (dx, dy) = (r[0] - q[0], r[1] - q[1]);
             let len = dx.hypot(dy).max(1e-4);
@@ -387,6 +418,50 @@ mod tests {
         let mut g = graph(FlowStyle::Plasma);
         g.pan_y = -5000.0;
         assert!(g.flow_mesh(Size::new(800.0, 600.0), g.flow_started).is_none());
+    }
+
+    fn crowd(style: FlowStyle, flows: u32) -> GraphView {
+        let mut g = graph(style);
+        let pts: Vec<Pt> = (0..=100).map(|i| [i as f32 * 6.0, 100.0]).collect();
+        let cum: Vec<f32> = pts.iter().map(|p| p[0]).collect();
+        let path = FlowPath { id: 0, pts, cum, tones: [g.flow_tone("Audio"); 2] };
+        g.flow_paths = (0..flows).map(|id| FlowPath { id, ..path.clone() }).collect();
+        g.flow_levels = (0..flows).map(|id| (id, 1.0)).collect();
+        g
+    }
+
+    #[test]
+    fn many_flows_share_a_fixed_amount_of_work() {
+        let size = Size::new(800.0, 600.0);
+        let rows = |flows| {
+            let g = crowd(FlowStyle::Plasma, flows);
+            let Some(Mesh::Solid { buffers, .. }) = g.flow_mesh(size, g.flow_started) else {
+                panic!("nothing drawn for {flows} flows");
+            };
+            buffers.vertices.len() / 9
+        };
+        assert_eq!(rows(1), 101);
+        for flows in [50, 200, 800] {
+            assert!(rows(flows) <= ROW_BUDGET + 2 * flows as usize, "{flows} flows: {} rows", rows(flows));
+        }
+        let dots = |flows| f64::from(flows) * 600.0 / crowd(FlowStyle::Dots, flows).dot_spacing(size);
+        assert!(dots(50) > 250.0 && dots(800) <= 1.1 * f64::from(DOT_BUDGET), "{} {}", dots(50), dots(800));
+    }
+
+    #[test]
+    fn a_crowded_screen_still_draws_every_corner() {
+        let mut g = crowd(FlowStyle::Comets, 400);
+        let corner = [306.0, 100.0];
+        let pts: Vec<Pt> = (0..=51).map(|i| [i as f32 * 6.0, 100.0]).chain((1..=49).map(|i| [306.0, 100.0 + i as f32 * 6.0])).collect();
+        for path in &mut g.flow_paths {
+            path.pts = pts.clone();
+        }
+        let at = g.to_screen(corner[0], corner[1]);
+        let Some(Mesh::Solid { buffers, .. }) = g.flow_mesh(Size::new(800.0, 600.0), g.flow_started) else {
+            panic!("nothing drawn");
+        };
+        let drawn = buffers.vertices.iter().filter(|v| v.position == [at.x, at.y]).count();
+        assert!(drawn >= 400, "{drawn}");
     }
 
     #[test]
