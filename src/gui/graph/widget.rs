@@ -200,6 +200,8 @@ where
         let origin = Vector::new(bounds.x, bounds.y);
         let size = bounds.size();
         let now = self.now;
+        let on_cpu = matches!(renderer, iced::Renderer::Secondary(_));
+        g.cache_for(on_cpu);
         let draw_nodes = |r: &mut iced::Renderer, nodes: &[&NodeData]| {
             for node in nodes {
                 let geometry = if g.node_pulsing(node.id, now) {
@@ -216,10 +218,10 @@ where
         let (bottom, raised) = layers.split_first().map_or((&[][..], &[][..]), |(b, r)| (b.as_slice(), r));
         renderer.with_layer(bounds, |r| {
             r.with_translation(origin, |r| {
-                let geometry = g.base_cache().draw(r, size, |f| g.draw_base(f));
+                let geometry = g.with_base_cache(|cache| cache.draw(r, size, |f| g.draw_base(f)));
                 r.draw_geometry(geometry);
                 if !g.flow_paths.is_empty() {
-                    if g.flow_style == FlowStyle::Dots || matches!(r, iced::Renderer::Secondary(_)) {
+                    if g.flow_style == FlowStyle::Dots || on_cpu {
                         let mut f = Frame::new(r, size);
                         g.draw_flow_dots(&mut f, now);
                         r.draw_geometry(f.into_geometry());

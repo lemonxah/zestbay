@@ -309,6 +309,7 @@ pub struct GraphView {
     pub v_scroll: ScrollBar,
 
     pub flow: bool,
+    pub flow_allowed: bool,
     pub flow_style: FlowStyle,
     pub flow_started: Instant,
     pub flowing: HashSet<u32>,
@@ -316,7 +317,8 @@ pub struct GraphView {
     pub flow_stepped: Option<Instant>,
 
     dirty: Cell<bool>,
-    base_cache: Cache,
+    base_cache: RefCell<Cache>,
+    cached_for_cpu: Cell<bool>,
     node_caches: RefCell<HashMap<u32, Cache>>,
 }
 
@@ -519,14 +521,16 @@ impl GraphView {
             delete_plan: None,
             h_scroll: ScrollBar { size: 1.0, range_len: 1.0, ..ScrollBar::default() },
             v_scroll: ScrollBar { size: 1.0, range_len: 1.0, ..ScrollBar::default() },
-            flow: true,
+            flow: false,
+            flow_allowed: !crate::renderer::on_cpu(),
             flow_style: FlowStyle::Plasma,
             flow_started: now,
             flowing: HashSet::new(),
             flow_levels: HashMap::new(),
             flow_stepped: None,
             dirty: Cell::new(true),
-            base_cache: Cache::new(),
+            base_cache: RefCell::default(),
+            cached_for_cpu: Cell::new(false),
             node_caches: RefCell::new(HashMap::new()),
         }
     }
@@ -549,7 +553,7 @@ impl GraphView {
 
     pub fn request_paint(&self) {
         self.dirty.set(true);
-        self.base_cache.clear();
+        self.base_cache.borrow().clear();
         for cache in self.node_caches.borrow().values() {
             cache.clear();
         }
@@ -688,19 +692,25 @@ impl GraphView {
     }
 
     pub fn set_flow(&mut self, on: bool) {
-        self.flow = on;
+        self.flow = on && self.flow_allowed;
         self.flow_paths = self.compute_flow_paths();
         self.request_paint();
     }
 
     pub fn set_flow_pref(&mut self, on: bool, cx: &mut Cx) {
+        if !self.flow_allowed {
+            self.show_toast("Moving sound is only shown with the GPU renderer");
+            return;
+        }
         cx.ctl().set_preference("flow".into(), on.to_string());
         self.set_flow(on);
     }
 
     pub fn set_flow_style_pref(&mut self, style: FlowStyle, cx: &mut Cx) {
-        cx.ctl().set_preference("flow_style".into(), style.key().into());
-        self.flow_style = style;
+        if self.flow_allowed {
+            cx.ctl().set_preference("flow_style".into(), style.key().into());
+            self.flow_style = style;
+        }
         self.set_flow_pref(true, cx);
     }
 
@@ -969,8 +979,15 @@ impl GraphView {
         self.prepare();
     }
 
-    pub(crate) fn base_cache(&self) -> &Cache {
-        &self.base_cache
+    pub(crate) fn cache_for(&self, cpu: bool) {
+        if self.cached_for_cpu.replace(cpu) != cpu {
+            self.base_cache.take();
+            self.node_caches.take();
+        }
+    }
+
+    pub(crate) fn with_base_cache<R>(&self, f: impl FnOnce(&Cache) -> R) -> R {
+        f(&self.base_cache.borrow())
     }
 
     pub(crate) fn with_node_cache<R>(&self, id: u32, f: impl FnOnce(&Cache) -> R) -> R {

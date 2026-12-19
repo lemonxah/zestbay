@@ -6,6 +6,7 @@ mod extensions;
 mod gui;
 mod hw_memory;
 mod key_bindings;
+mod renderer;
 mod restart;
 mod shortcuts;
 mod layout;
@@ -49,6 +50,7 @@ fn main() {
 
     app_start::apply_storage_flags(&cli);
     app_start::answer_list_requests(&cli);
+    renderer::choose();
 
     let managed = app_start::join_session_manager();
     app_start::hand_over_to_running_instance(&cli, managed);

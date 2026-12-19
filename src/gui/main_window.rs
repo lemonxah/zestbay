@@ -80,6 +80,7 @@ pub enum Msg {
     ZoomIn,
     Fit,
     ToggleFlow,
+    ToggleRenderer,
     SetFlowStyle(FlowStyle),
     ShowShortcuts,
     ShortcutsClose,
@@ -513,6 +514,14 @@ impl State {
             Msg::ZoomReset => self.graph.reset_zoom(),
             Msg::ZoomIn => self.graph.zoom_in(),
             Msg::Fit => self.graph.fit_to_view(),
+            Msg::ToggleRenderer if !crate::renderer::can_switch() => {
+                self.toast(format!("The renderer is set by {}", zestbay_core::RENDERER_ENV));
+            }
+            Msg::ToggleRenderer => {
+                let next = if crate::renderer::on_cpu() { "gpu" } else { "cpu" };
+                cx.ctl().set_preference("renderer".into(), next.into());
+                cx.act(Action::PreferencesChanged);
+            }
             Msg::ToggleFlow => {
                 let on = !self.graph.flow;
                 self.graph.set_flow_pref(on, cx);
@@ -823,6 +832,24 @@ mod tests {
                 let _ = state.update(Msg::Graph(event), cx);
             }
         })
+    }
+
+    #[test]
+    fn the_cpu_renderer_never_turns_the_flow_on() {
+        let mut saved = Vec::new();
+        let state = with_canvas(|state, cx| {
+            state.graph.flow_allowed = false;
+            let before = cx.ctl().get_preferences_json();
+            state.graph.set_flow(true);
+            assert!(!state.graph.flow);
+            for msg in [Msg::ToggleFlow, Msg::SetFlowStyle(FlowStyle::Dots)] {
+                let _ = state.update(msg, cx);
+                assert!(!state.graph.flow);
+            }
+            saved = vec![before, cx.ctl().get_preferences_json()];
+        });
+        assert!(!state.graph.flow_wanted());
+        assert_eq!(saved[0], saved[1]);
     }
 
     #[test]

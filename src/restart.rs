@@ -87,7 +87,9 @@ pub fn spawn_replacement(session: Option<&str>, session_dir: &Path, hidden: bool
         exe.display(),
         args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")
     );
-    std::process::Command::new(&exe)
+    let mut command = std::process::Command::new(&exe);
+    crate::renderer::forget_choice(&mut command);
+    command
         .args(&args)
         .env(WAIT_ENV, std::process::id().to_string())
         .stdin(std::process::Stdio::null())

@@ -83,6 +83,7 @@ impl UiBridgeClient {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .env("__GLX_VENDOR_LIBRARY_NAME", "mesa")
+            .env_remove(crate::RENDERER_ENV)
             .spawn()
             .map_err(|e| format!("Failed to spawn UI bridge: {}", e))?;
 

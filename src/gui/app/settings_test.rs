@@ -10,6 +10,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 use serde_json::{Value, json};
 
 use super::{App, Message, Target};
+use crate::gui::main_window;
 use crate::gui::screen::Window;
 use crate::gui::screens::preferences::Msg;
 use crate::gui::theme::PALETTE_IDS;
@@ -100,7 +101,7 @@ impl Desk {
                 );
                 for message in messages {
                     if let Message::Preferences(msg) = message
-                        && !matches!(msg, Msg::Pointer(_) | Msg::SliderReleased(_))
+                        && !matches!(msg, Msg::Pointer(_) | Msg::Scrolled(_) | Msg::SliderReleased(_))
                     {
                         found.entry(name(&msg)).or_insert(msg);
                     }
@@ -170,6 +171,7 @@ fn choice(msg: &Msg) -> Option<(&'static str, Value)> {
         Msg::Recovery(i) => pick("plugin_recovery", &["silent", "bypass", "direct"], i),
         Msg::Theme(i) => pick("theme", &["system", "dark", "light"], i),
         Msg::WireStyle(i) => pick("wire_style", &["bezier", "straight", "stepped", "circuit"], i),
+        Msg::Renderer(i) => pick("renderer", &["gpu", "cpu"], i),
         Msg::WheelMode(i) => pick("wheel_mode", &["zoom", "pan"], i),
         Msg::DragAction(i) => pick("drag_action", &["pan", "select"], i),
         Msg::FlowStyle(0) => Some(("flow", json!(false))),
@@ -256,7 +258,7 @@ fn click_every_setting() {
     assert!(missing.is_empty(), "no control in the window changes {missing:?}");
     let count = |what: &str| tried.iter().filter(|t| t.starts_with(what)).count();
     for (what, options) in [
-        ("Recovery(", 3), ("Theme(", 3), ("WireStyle(", 4), ("WheelMode(", 2), ("DragAction(", 2), ("FlowStyle(", 5),
+        ("Recovery(", 3), ("Theme(", 3), ("WireStyle(", 4), ("Renderer(", 2), ("WheelMode(", 2), ("DragAction(", 2), ("FlowStyle(", 5),
         ("Density(", 3), ("CardDensity(", 3), ("folder field", 5), ("standard folders", 5), ("AddPath(", 5), ("Browse(", 5),
         ("session field", 1), ("CreateSession", 1), ("SwitchSession(", 2), ("AskDeleteSession(", 2),
         ("PaletteMenu", 1), ("OpenThemesFolder", 1), ("Reset", 1), ("search field", 1),
@@ -272,7 +274,31 @@ fn click_every_setting() {
     want["hidden_hw_volume"] = now["hidden_hw_volume"].clone();
     assert_eq!(now, want, "Reset did not bring back the defaults");
     desk.check_applied(&now, "Reset");
+    check_renderer_switch(&mut desk);
     println!("all settings work");
+}
+
+fn check_renderer_switch(desk: &mut Desk) {
+    let size = Size::new(900.0, 700.0);
+    desk.app.windows.insert(window::Id::unique(), Target::Main);
+    desk.app.sizes.insert(desk.id, size);
+    desk.send(Msg::FlowStyle(1));
+    crate::renderer::choose();
+    let shown = |d: &Desk| (d.app.main_window().unwrap(), d.app.window_of(Window::Preferences).unwrap());
+    let pick = |i| Message::Preferences(Msg::Renderer(i));
+    let toggle = || Message::Main(main_window::Msg::ToggleRenderer);
+    for (message, cpu) in [(pick(0), false), (pick(1), true), (pick(1), true), (pick(0), false), (toggle(), true), (toggle(), false)] {
+        let (before, was_on_cpu) = (shown(desk), crate::renderer::on_cpu());
+        let _ = desk.app.update(message);
+        let after = shown(desk);
+        let reopened = was_on_cpu != cpu;
+        assert_eq!(crate::renderer::on_cpu(), cpu);
+        assert_eq!(desk.app.windows.len(), 2);
+        assert_eq!([before.0 != after.0, before.1 != after.1], [reopened; 2]);
+        assert_eq!(desk.app.sizes[&after.1], size);
+        assert_eq!(desk.app.main.graph.flow, !cpu);
+        assert_eq!(desk.prefs()["flow"], true);
+    }
 }
 
 fn check_plugin_folders(desk: &mut Desk, home: &Path) {

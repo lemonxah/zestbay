@@ -100,6 +100,7 @@ fn host_command() -> std::io::Result<Command> {
             cmd
         }
     };
+    cmd.env_remove(crate::RENDERER_ENV);
     crate::session::apply_to_child(&mut cmd);
     crate::plugin::paths::apply_to_child(&mut cmd);
     Ok(cmd)

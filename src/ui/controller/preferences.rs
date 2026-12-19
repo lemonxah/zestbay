@@ -163,6 +163,8 @@ pub(super) struct Preferences {
 
     #[serde(default)]
     pub gradient_wires: bool,
+    #[serde(default = "Preferences::default_renderer")]
+    pub renderer: String,
     #[serde(default = "Preferences::default_smooth_edges")]
     pub smooth_edges: bool,
 
@@ -286,7 +288,7 @@ impl Preferences {
         "silent".to_string()
     }
     pub(super) fn default_flow() -> bool {
-        true
+        false
     }
     pub(super) fn default_flow_style() -> String {
         "plasma".to_string()
@@ -315,6 +317,10 @@ impl Preferences {
     pub(super) fn default_volume_step_db() -> u32 {
         2
     }
+    pub(super) fn default_renderer() -> String {
+        "gpu".to_string()
+    }
+
     pub(super) fn default_smooth_edges() -> bool {
         true
     }
@@ -351,6 +357,7 @@ impl Default for Preferences {
             flow: Self::default_flow(),
             flow_style: Self::default_flow_style(),
             gradient_wires: false,
+            renderer: Self::default_renderer(),
             smooth_edges: Self::default_smooth_edges(),
             column_wrap: 0,
             palette: Self::default_palette(),
@@ -373,6 +380,10 @@ impl Default for Preferences {
             remember_hw_volume: false,
         }
     }
+}
+
+pub fn draws_on_cpu() -> bool {
+    load_preferences().renderer == "cpu"
 }
 
 pub fn smooth_edges() -> bool {

@@ -13,6 +13,8 @@ pub mod vst2;
 pub mod vst3;
 pub mod wake;
 
+pub const RENDERER_ENV: &str = "ICED_BACKEND";
+
 pub fn exit_now(code: i32) -> ! {
     use std::io::Write;
     log::logger().flush();

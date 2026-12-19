@@ -4,7 +4,7 @@ use iced::{Element, Length, Padding, Point};
 
 use super::model::{self, PluginFormat};
 use super::{
-    Msg, NumberSpec, SliderSpec, State, CARD_PRESETS, DENSITY_PRESETS, DRAG_ACTIONS, RECOVERY_MODES, SCROLL_ID,
+    Msg, NumberSpec, SliderSpec, State, CARD_PRESETS, DENSITY_PRESETS, DRAG_ACTIONS, RECOVERY_MODES, RENDERERS, SCROLL_ID,
     SEARCH_ID, THEME_MODES, WHEEL_MODES, WIRE_STYLES,
 };
 use crate::gui::graph::flow::FlowStyle;
@@ -693,11 +693,15 @@ impl State {
         let wire = self.pref_str("wire_style", "bezier");
         let wire_index = WIRE_STYLES.iter().position(|w| *w == wire).unwrap_or(0);
         let flow = FlowStyle::from_key(&self.pref_str("flow_style", "plasma"));
-        let flow_index = if self.pref_bool("flow", true) {
+        let on_cpu = crate::renderer::on_cpu();
+        let flow_items: &[&str] = if on_cpu { &["Off"] } else { &["Off", "Plasma", "Comets", "Pulse", "Dots"] };
+        let flow_index = if self.pref_bool("flow", false) && !on_cpu {
             FlowStyle::ALL.iter().position(|s| *s == flow).map_or(0, |i| i + 1)
         } else {
             0
         };
+        let renderer = self.pref_str("renderer", "gpu");
+        let renderer_index = RENDERERS.iter().position(|r| *r == renderer).unwrap_or(0);
         let wheel = self.pref_str("wheel_mode", "zoom");
         let wheel_index = WHEEL_MODES.iter().position(|w| *w == wheel).unwrap_or(0);
         let drag = self.pref_str("drag_action", "pan");
@@ -782,8 +786,8 @@ impl State {
                 self.segmented_row(
                     c,
                     "Moving sound",
-                    "How sound moving through a wire is drawn. Silent wires stay still. A wire that touches no plugin cannot be listened to, so it moves while both of its ends are running. The same switch is in the top bar.",
-                    &["Off", "Plasma", "Comets", "Pulse", "Dots"],
+                    "How sound moving through a wire is drawn. Silent wires stay still. A wire that touches no plugin cannot be listened to, so it moves while both of its ends are running. The same switch is in the top bar. Always off with the CPU renderer.",
+                    flow_items,
                     Some(flow_index),
                     Msg::FlowStyle,
                 ),
@@ -814,10 +818,19 @@ impl State {
                     false,
                 ),
                 divider(c),
+                self.segmented_row(
+                    c,
+                    "Renderer",
+                    "What draws the windows. GPU uses the graphics card and stays smooth on large screens. CPU repaints only what changed and leaves the graphics card alone, but panning and zooming a large window is slower and moving sound is never shown. Switching reopens the windows; sound keeps playing.",
+                    &["GPU", "CPU"],
+                    Some(renderer_index),
+                    Msg::Renderer,
+                ),
+                divider(c),
                 self.toggle_row(
                     c,
                     "Smooth edges",
-                    "Antialias wires and nodes. Turn off on a slow or integrated graphics card to lower GPU use. Requires restart.",
+                    "Antialias wires and nodes. Turn off on a slow or integrated graphics card to lower GPU use. Only for the GPU renderer. Requires restart.",
                     "smooth_edges",
                     true,
                 ),
@@ -1110,6 +1123,7 @@ impl State {
             }),
         )
         .id(SCROLL_ID)
+        .on_scroll(|view| Msg::Scrolled(view.absolute_offset().y))
         .width(Length::Fill)
         .height(Length::Fill);
         let scroll_area = container(scroll).height(Length::Fill).padding(Padding {

@@ -14,6 +14,7 @@ use crate::gui::widgets::{self, MONO};
 const SPARK_W: f32 = 64.0;
 const SPARK_H: f32 = 14.0;
 const SPARK_LINE: f32 = 1.5;
+const LEGEND_FROM: f32 = 950.0;
 
 pub fn scan_text(progress: f64) -> String {
     if progress < 0.0 {
@@ -124,6 +125,20 @@ fn dot<'a>(fill: Color, border: Option<Color>, diameter: f32) -> Element<'a, Msg
         .into()
 }
 
+fn renderer_switch<'a>(c: Colors, on_cpu: bool) -> Element<'a, Msg> {
+    let (label, tip) = if on_cpu {
+        ("CPU renderer", "The windows are drawn by the CPU. Click to use the GPU; the windows reopen.")
+    } else {
+        ("GPU renderer", "The windows are drawn by the GPU. Click to use the CPU; the windows reopen.")
+    };
+    let chip = button(container(status_text(c, label)).padding(Padding::from([0.0, 8.0])).center_y(20))
+        .padding(0)
+        .height(20)
+        .style(style::chip(Color::TRANSPARENT, c.hover_overlay, Some((c.border_strong, c.border_hover)), radius::SMALL))
+        .on_press(Msg::ToggleRenderer);
+    widgets::with_tooltip(c, chip, tip)
+}
+
 pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     let c = vcx.colors;
     let ctl = vcx.controller;
@@ -132,7 +147,7 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     let mut items = row![status_text(c, format!("{} nodes \u{b7} {} links", ctl.node_count(), ctl.link_count()))]
         .spacing(16)
         .align_y(Vertical::Center);
-    if !scanning || vcx.size.width >= 1100.0 {
+    if vcx.size.width >= if scanning { 1200.0 } else { LEGEND_FROM } {
         let legend = [
             ("Audio", c.sig_audio, false),
             ("MIDI", c.sig_midi, false),
@@ -182,7 +197,7 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     .height(20)
     .style(style::chip(Color::TRANSPARENT, c.hover_overlay, None, radius::SMALL))
     .on_press(Msg::OpenWindow(Window::CpuOverlay));
-    items = items.push(cpu);
+    items = items.push(row![cpu, renderer_switch(c, crate::renderer::on_cpu())].spacing(8).align_y(Vertical::Center));
     let enabled = *ctl.patchbay_enabled();
     let exclusive = *ctl.patchbay_exclusive();
     let accent_or_muted = if enabled { c.accent } else { c.text_muted };

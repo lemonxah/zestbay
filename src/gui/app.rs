@@ -292,6 +292,40 @@ impl App {
         self.window_of(which).is_some()
     }
 
+    fn follow_renderer_choice(&mut self) -> Task<Message> {
+        let prefs: serde_json::Value = serde_json::from_str(&self.ctl().get_preferences_json()).unwrap_or_default();
+        let cpu = prefs["renderer"] == "cpu";
+        if !crate::renderer::switch(cpu) {
+            return Task::none();
+        }
+        self.main.graph.flow_allowed = !cpu;
+        let ((), _) = self.with_cx(|screens, cx| screens.preferences.load_prefs(cx));
+        self.reopen_windows()
+    }
+
+    fn reopen_windows(&mut self) -> Task<Message> {
+        self.save_geometry();
+        self.focused = None;
+        let mut open: Vec<(window::Id, Target)> = self.windows.drain().collect();
+        open.sort_by_key(|(id, _)| *id);
+        let mut sizes = std::mem::take(&mut self.sizes);
+        let mut tasks: Vec<Task<Message>> = open.iter().map(|(id, _)| window::close(*id)).collect();
+        for (old, target) in open {
+            tasks.push(match target {
+                Target::Main => self.open_main_window(),
+                Target::Screen(which) => {
+                    let mut settings = Self::screen_settings(which);
+                    settings.size = sizes.remove(&old).unwrap_or(settings.size);
+                    self.show_screen(which, settings)
+                }
+            });
+            if target == Target::Screen(Window::Preferences) {
+                tasks.push(self.screens.preferences.restore_scroll().map(Message::Preferences));
+            }
+        }
+        tasks.into_iter().fold(Task::none(), Task::chain)
+    }
+
     fn open_main_window(&mut self) -> Task<Message> {
         if let Some(id) = self.main_window() {
             self.ctl().set_window_visible(true);
@@ -344,11 +378,16 @@ impl App {
             let open = self.screen_open(which);
             return Task::batch([window::gain_focus(id), open]);
         }
-        let settings = Self::screen_settings(which);
-        let (id, open) = window::open(settings.clone());
+        let shown = self.show_screen(which, Self::screen_settings(which));
+        Task::batch([shown, self.screen_open(which)])
+    }
+
+    fn show_screen(&mut self, which: Window, settings: window::Settings) -> Task<Message> {
+        let size = settings.size;
+        let (id, open) = window::open(settings);
         self.windows.insert(id, Target::Screen(which));
-        self.sizes.insert(id, settings.size);
-        Task::batch([open.discard(), self.screen_open(which)])
+        self.sizes.insert(id, size);
+        open.discard()
     }
 
     fn close_screen(&mut self, which: Window) -> Task<Message> {
@@ -375,6 +414,7 @@ impl App {
                 Action::Toast(text) => self.main.toast(text),
                 Action::PreferencesChanged => {
                     self.load_look();
+                    tasks.push(self.follow_renderer_choice());
                     let ((), more) = self.with_main(|main, cx| main.apply_preferences(cx));
                     queue.extend(more);
                 }
@@ -445,7 +485,12 @@ impl App {
 
     fn flush_geometry(&mut self) {
         if self.geometry.dirty_at.is_some_and(|t| t.elapsed() >= SAVE_AFTER) {
-            self.geometry.dirty_at = None;
+            self.save_geometry();
+        }
+    }
+
+    fn save_geometry(&mut self) {
+        if self.geometry.dirty_at.take().is_some() {
             let mut json = serde_json::Map::new();
             if let Some(p) = self.geometry.position {
                 json.insert("x".into(), serde_json::json!(p.x));

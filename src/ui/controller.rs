@@ -554,7 +554,7 @@ use presets::*;
 use routing::*;
 use saved_state::*;
 use stats::*;
-pub use preferences::smooth_edges;
+pub use preferences::{draws_on_cpu, smooth_edges};
 pub use stats::CPU_SAMPLE;
 
 #[cfg(test)]

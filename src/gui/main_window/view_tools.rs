@@ -250,7 +250,11 @@ pub fn view<'a>(c: Colors, g: &GraphView) -> Element<'a, Msg> {
         vec![
             Cell::new("wave")
                 .active(g.flow)
-                .tip(if g.flow { "Show sound moving through wires: on" } else { "Show sound moving through wires: off" })
+                .tip(match (g.flow_allowed, g.flow) {
+                    (false, _) => "Show sound moving through wires: only with the GPU renderer",
+                    (true, true) => "Show sound moving through wires: on",
+                    (true, false) => "Show sound moving through wires: off",
+                })
                 .view(c, Msg::ToggleFlow),
             separator(c),
             Cell::new("")

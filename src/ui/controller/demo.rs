@@ -505,6 +505,7 @@ fn write_settings(home: &Path, look: &Look) {
             "theme": if look.dark { "dark" } else { "light" },
             "palette": look.palette,
             "wire_style": look.wires,
+            "flow": true,
             "flow_style": "dots",
             "media_names": true,
             "osc_enabled": true,

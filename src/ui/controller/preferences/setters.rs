@@ -225,6 +225,12 @@ impl AppController {
                     self.as_mut().rust_mut().prefs.gradient_wires = v;
                 }
             }
+            "renderer" => {
+                if !matches!(val_str, "gpu" | "cpu") {
+                    return Some(PrefOutcome::Rejected);
+                }
+                self.as_mut().rust_mut().prefs.renderer = val_str.to_string();
+            }
             "smooth_edges" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.smooth_edges = v;

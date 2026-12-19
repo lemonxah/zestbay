@@ -380,6 +380,7 @@ mod tests {
 
     fn graph(style: FlowStyle) -> GraphView {
         let mut g = GraphView::new(Colors::resolve("zest", true));
+        g.flow = true;
         g.flow_style = style;
         let pts: Vec<Pt> = (0..=50).map(|i| [i as f32 * 6.0, 100.0]).collect();
         let cum = pts.iter().map(|p| p[0]).collect();

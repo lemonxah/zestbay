@@ -20,6 +20,7 @@ const SEARCH_ID: &str = "prefs-search";
 const SCROLL_ID: &str = "prefs-scroll";
 
 const THEME_MODES: [&str; 3] = ["system", "dark", "light"];
+const RENDERERS: [&str; 2] = ["gpu", "cpu"];
 const WIRE_STYLES: [&str; 4] = ["bezier", "straight", "stepped", "circuit"];
 const RECOVERY_MODES: [&str; 3] = ["silent", "bypass", "direct"];
 const WHEEL_MODES: [&str; 2] = ["zoom", "pan"];
@@ -59,6 +60,7 @@ pub enum Msg {
     Density(usize),
     CardDensity(usize),
     WireStyle(usize),
+    Renderer(usize),
     FlowStyle(usize),
     WheelMode(usize),
     DragAction(usize),
@@ -68,6 +70,7 @@ pub enum Msg {
     MenuDismiss,
     MenuPick(Box<Msg>),
     Pointer(Point),
+    Scrolled(f32),
     OpenThemesFolder,
     SwitchSession(String),
     AskDeleteSession(String),
@@ -107,6 +110,7 @@ pub struct State {
     shortcut_status: String,
     menu: Option<MenuState>,
     pointer: Point,
+    scrolled: f32,
 }
 
 impl State {
@@ -128,11 +132,16 @@ impl State {
         self.path_errors.clear();
         self.session_error.clear();
         self.search.clear();
+        self.scrolled = 0.0;
         self.number_edits.clear();
         self.slider_live = None;
         self.menu = None;
         self.shortcut_status = cx.ctl().volume_shortcuts_status();
         Task::none()
+    }
+
+    pub fn restore_scroll(&self) -> Task<Msg> {
+        operation::scroll_to(SCROLL_ID, operation::AbsoluteOffset { x: 0.0, y: self.scrolled })
     }
 
     pub fn on_close(&mut self, _cx: &mut Cx) {
@@ -203,11 +212,17 @@ impl State {
                     self.set_pref("card_row_px", px.to_string(), cx);
                 }
             }
+            Msg::Renderer(i) => {
+                if let Some(renderer) = RENDERERS.get(i) {
+                    self.set_pref("renderer", renderer.to_string(), cx);
+                }
+            }
             Msg::WireStyle(i) => {
                 if let Some(style) = WIRE_STYLES.get(i) {
                     self.set_pref("wire_style", style.to_string(), cx);
                 }
             }
+            Msg::FlowStyle(_) if crate::renderer::on_cpu() => {}
             Msg::FlowStyle(i) => {
                 let style = i.checked_sub(1).and_then(|i| FlowStyle::ALL.get(i));
                 if let Some(style) = style {
@@ -250,6 +265,7 @@ impl State {
                 return self.update(*inner, cx);
             }
             Msg::Pointer(p) => self.pointer = p,
+            Msg::Scrolled(y) => self.scrolled = y,
             Msg::OpenThemesFolder => open_externally(format!("file://{}", self.themes_folder)),
             Msg::SwitchSession(name) => {
                 self.session_error = cx.ctl().switch_session(name);
@@ -407,7 +423,7 @@ impl State {
         }
     }
 
-    fn load_prefs(&mut self, cx: &mut Cx) {
+    pub fn load_prefs(&mut self, cx: &mut Cx) {
         self.prefs = Cx::json(&cx.ctl().get_preferences_json());
         if !self.prefs.is_object() {
             self.prefs = serde_json::Value::Object(Default::default());
