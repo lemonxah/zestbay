@@ -280,10 +280,18 @@ fn dispatch(shared: &Shared, conn: ConnId, request: Request) -> Response {
 mod tests {
     use super::*;
 
+    fn test_socket() -> (PathBuf, PathBuf) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("zbctl-{}-{n}", std::process::id()));
+        let path = dir.join("control.sock");
+        assert!(path.as_os_str().len() < 108, "test socket path too long: {}", path.display());
+        (dir, path)
+    }
+
     #[test]
     fn serves_requests_and_refuses_a_second_server() {
-        let dir = std::env::temp_dir().join(format!("zestbay-control-{}", uuid::Uuid::new_v4()));
-        let path = dir.join("control.sock");
+        let (dir, path) = test_socket();
         let server = ControlServer::start(&path).unwrap();
         assert!(matches!(ControlServer::start(&path), Err(StartError::AlreadyRunning)));
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
@@ -352,8 +360,7 @@ mod tests {
 
     #[test]
     fn subscribers_get_matching_events_and_direct_messages() {
-        let dir = std::env::temp_dir().join(format!("zestbay-control-{}", uuid::Uuid::new_v4()));
-        let path = dir.join("control.sock");
+        let (dir, path) = test_socket();
         let server = ControlServer::start(&path).unwrap();
         assert!(!server.has_subscribers());
 

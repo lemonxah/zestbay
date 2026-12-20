@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   badges:
-    if: github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'v')
+    if: github.event.repository.fork == false && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
