@@ -1,6 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, text};
-use iced::{Border, Element, Length, Padding};
+use iced::{Border, Length, Padding};
+use crate::gui::Element;
 
 use super::Msg;
 use crate::gui::theme::{radius, size, Colors};

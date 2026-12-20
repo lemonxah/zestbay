@@ -1,6 +1,7 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, text, Column, Row};
-use iced::{Color, Element, Length};
+use iced::{Color, Length};
+use crate::gui::Element;
 
 use super::model::{self, Ext};
 use super::{Msg, State};
@@ -221,7 +222,7 @@ fn browse_list<'a>(state: &'a State, c: Colors) -> Element<'a, Msg> {
     list_view(c, rows)
 }
 
-fn push_caption<'a>(info: Column<'a, Msg>, c: Colors, content: String, color: Color) -> Column<'a, Msg> {
+fn push_caption<'a>(info: Column<'a, Msg, iced::Theme, crate::gui::Renderer>, c: Colors, content: String, color: Color) -> Column<'a, Msg, iced::Theme, crate::gui::Renderer> {
     if content.is_empty() {
         info
     } else {
@@ -229,7 +230,7 @@ fn push_caption<'a>(info: Column<'a, Msg>, c: Colors, content: String, color: Co
     }
 }
 
-fn title_row<'a>(c: Colors, ext: &Ext, show_installed: bool) -> Row<'a, Msg> {
+fn title_row<'a>(c: Colors, ext: &Ext, show_installed: bool) -> Row<'a, Msg, iced::Theme, crate::gui::Renderer> {
     let mut line = row![
         text(ext.title())
             .size(size::BODY)

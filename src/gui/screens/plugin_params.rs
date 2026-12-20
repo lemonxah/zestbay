@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use iced::keyboard::{key::Named, Key, Location, Modifiers};
 use iced::widget::{operation, Id};
-use iced::{window, Element, Point, Size, Subscription, Task};
+use iced::{window, Point, Size, Subscription, Task};
+use crate::gui::Element;
 
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::widgets::{MenuKey, MenuState};

@@ -110,7 +110,6 @@ impl GraphView {
             self.pan_x = self.pan_x.min(lx.1.max(x)).max(lx.0.min(x));
             self.pan_y = self.pan_y.min(ly.1.max(y)).max(ly.0.min(y));
         }
-        self.request_paint();
     }
 
     pub fn set_pan(&mut self, x: f32, y: f32) {
@@ -125,7 +124,6 @@ impl GraphView {
         self.pan_x += c.x * (self.zoom - new_zoom);
         self.pan_y += c.y * (self.zoom - new_zoom);
         self.zoom = new_zoom;
-        self.request_paint();
     }
 
     pub fn zoom_in(&mut self) {
@@ -256,8 +254,7 @@ impl GraphView {
         b.x > 0.0 && a.x < self.width() && b.y > 0.0 && a.y < self.height()
     }
 
-    pub fn update_cues(&mut self) {
-        let now = Instant::now();
+    pub fn update_cues(&mut self, now: Instant) {
         let mut markers = Vec::new();
         let mut left = 0;
         self.ping_added_nodes(now);
@@ -277,7 +274,7 @@ impl GraphView {
             } else {
                 now.duration_since(cue.born) > CUE_MARKER
             };
-            if expired && !self.is_added(id) {
+            if expired && (!self.is_added(id) || (on_screen && self.done_pinging(id))) {
                 self.node_cues.remove(&id);
                 self.request_paint();
                 continue;

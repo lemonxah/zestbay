@@ -33,6 +33,7 @@ pub enum Action {
     Close(Window),
     Toast(String),
     PreferencesChanged,
+    ReopenWindows,
     PollIntervalChanged(i32),
     RulesEdited,
     ConfirmSnapshot,

@@ -49,7 +49,7 @@ type Trail = Arc<Mutex<VecDeque<String>>>;
 
 struct Monkey {
     app: App,
-    renderer: iced::Renderer,
+    renderer: crate::gui::Renderer,
     caches: Vec<(window::Id, Cache)>,
     pointer: Point,
     dice: Dice,
@@ -60,8 +60,8 @@ struct Monkey {
     sent: u64,
 }
 
-fn renderer() -> iced::Renderer {
-    let mut future = pin!(iced::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
+fn renderer() -> crate::gui::Renderer {
+    let mut future = pin!(crate::gui::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
     match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(Some(renderer)) => renderer,
         _ => panic!("the software renderer could not start"),

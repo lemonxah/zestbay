@@ -1,6 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, mouse_area, opaque, pin, row, space, stack, text};
-use iced::{Border, Element, Length, Padding};
+use iced::{Border, Length, Padding};
+use crate::gui::Element;
 
 use super::field_watch::watch;
 use super::{style, Msg};
@@ -317,7 +318,6 @@ fn popup_style(c: Colors) -> container::Style {
             width: 1.0,
             radius: radius::CARD.into(),
         },
-        shadow: widgets::shadow_menu(c),
         text_color: Some(c.text_primary),
         ..container::Style::default()
     }

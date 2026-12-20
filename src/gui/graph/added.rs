@@ -9,11 +9,13 @@ use super::viewport::Cue;
 use crate::gui::screen::Cx;
 
 pub const PING_EVERY: Duration = Duration::from_millis(3000);
+pub const PINGS: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddedNode {
     pub name: String,
     pub asked: Point,
+    pub pings: u8,
 }
 
 fn gap_to(at: Point, x: f32, y: f32, w: f32, h: f32) -> f32 {
@@ -47,7 +49,7 @@ impl GraphView {
         }
         let spot = self.nearest_free_spot(n, asked);
         self.node_positions.insert(n.id, spot);
-        self.added_nodes.insert(n.id, AddedNode { name: n.name.clone(), asked });
+        self.added_nodes.insert(n.id, AddedNode { name: n.name.clone(), asked, pings: 0 });
         self.cue_running = true;
         self.persist_layout(cx);
         true
@@ -110,11 +112,26 @@ impl GraphView {
     pub fn ping_added_nodes(&mut self, now: Instant) {
         let ids: Vec<u32> = self.added_nodes.keys().copied().collect();
         for id in ids {
-            let due = self.node_cues.get(&id).is_none_or(|c| now.duration_since(c.t) >= PING_EVERY);
-            if due && self.find_node_data(id).is_some() {
+            let Some(on_screen) = self.find_node_data(id).map(|n| self.node_on_screen(n)) else {
+                continue;
+            };
+            let cue = self.node_cues.get(&id);
+            let wanted = if on_screen {
+                cue.is_none_or(|c| now.duration_since(c.t) >= PING_EVERY) && !self.done_pinging(id)
+            } else {
+                cue.is_none()
+            };
+            if wanted {
                 self.node_cues.insert(id, Cue { born: now, t: now });
+                if on_screen && let Some(added) = self.added_nodes.get_mut(&id) {
+                    added.pings += 1;
+                }
             }
         }
+    }
+
+    pub fn done_pinging(&self, node_id: u32) -> bool {
+        self.added_nodes.get(&node_id).is_none_or(|a| a.pings >= PINGS)
     }
 
     pub fn node_used(&mut self, node_id: u32) {
@@ -281,14 +298,14 @@ mod tests {
         with_cx(|cx| {
             let mut g = graph();
             add(&mut g, cx, "Gate", "LV2:Gate");
-            g.update_cues();
+            g.update_cues(Instant::now());
             assert!(g.node_cues.contains_key(&PLUGIN) && g.edge_markers.is_empty());
             let old = Instant::now().checked_sub(Duration::from_secs(60)).expect("a minute of uptime");
             g.node_cues.insert(PLUGIN, Cue { born: old, t: old });
-            g.update_cues();
+            g.update_cues(Instant::now());
             assert!(g.node_pulsing(PLUGIN, Instant::now()));
             g.quiet_cues();
-            g.update_cues();
+            g.update_cues(Instant::now());
             assert!(g.is_added(PLUGIN) && g.node_cues.contains_key(&PLUGIN));
             let empty = Point::new(20.0, 700.0);
             g.handle_event(GraphEvent::Pressed(mouse::Button::Left, empty), cx);
@@ -301,20 +318,46 @@ mod tests {
     }
 
     #[test]
+    fn a_new_node_pulses_a_few_times_and_then_only_keeps_its_ring() {
+        with_cx(|cx| {
+            let mut g = graph();
+            add(&mut g, cx, "Gate", "LV2:Gate");
+            let old = Instant::now().checked_sub(Duration::from_secs(60)).expect("a minute of uptime");
+            let mut pulses = 0;
+            for _ in 0..20 {
+                g.update_cues(Instant::now());
+                pulses += u8::from(g.animating(Instant::now()));
+                if let Some(cue) = g.node_cues.get_mut(&PLUGIN) {
+                    *cue = Cue { born: old, t: old };
+                }
+            }
+            assert_eq!(pulses, PINGS);
+            assert!(g.is_added(PLUGIN) && g.node_cues.is_empty() && !g.animating(Instant::now()));
+            let later = Instant::now() + Duration::from_secs(60);
+            g.tick(later, cx);
+            g.tick(later + Duration::from_secs(60), cx);
+            assert_eq!(g.next_deadline(later + Duration::from_secs(60)), None);
+            g.pan_x = -3000.0;
+            g.update_cues(Instant::now());
+            assert!(g.edge_markers.len() == 1 && !g.animating(Instant::now()));
+        });
+    }
+
+    #[test]
     fn out_of_view_the_marker_points_at_it_for_as_long_as_it_takes() {
         with_cx(|cx| {
             let mut g = graph();
             add(&mut g, cx, "Gate", "LV2:Gate");
             g.pan_x = -3000.0;
-            g.update_cues();
+            g.update_cues(Instant::now());
             let old = Instant::now().checked_sub(Duration::from_secs(60)).expect("a minute of uptime");
             g.node_cues.insert(PLUGIN, Cue { born: old, t: old });
-            g.update_cues();
+            g.update_cues(Instant::now());
             assert_eq!(g.edge_markers.len(), 1);
             assert!(g.edge_markers[0].angle.abs() > 150.0, "{}", g.edge_markers[0].angle);
-            assert!(!g.animating());
+            assert!(!g.animating(Instant::now()));
             g.reveal_node(PLUGIN);
-            g.update_cues();
+            g.update_cues(Instant::now());
             assert!(g.edge_markers.is_empty() && g.is_added(PLUGIN));
         });
     }

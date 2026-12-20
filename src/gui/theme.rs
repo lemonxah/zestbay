@@ -86,12 +86,6 @@ pub struct Colors {
     pub bg_tooltip: Color,
     pub switch_track_off: Color,
     pub switch_knob_off: Color,
-    pub shadow_node: Color,
-    pub shadow_node_y: f32,
-    pub shadow_node_blur: f32,
-    pub shadow_menu: Color,
-    pub shadow_menu_y: f32,
-    pub shadow_menu_blur: f32,
 }
 
 impl Colors {
@@ -210,20 +204,6 @@ impl Colors {
             bg_tooltip: if dark { bg_hover } else { bg_menu },
             switch_track_off: if dark { border_strong } else { hex_color("#cfd3d9") },
             switch_knob_off: either("#9aa1ad", "#ffffff"),
-            shadow_node: if dark {
-                Color::from_rgba(0.0, 0.0, 0.0, 0.35)
-            } else {
-                Color::from_rgba(20.0 / 255.0, 24.0 / 255.0, 32.0 / 255.0, 0.10)
-            },
-            shadow_node_y: if dark { 8.0 } else { 4.0 },
-            shadow_node_blur: if dark { 24.0 } else { 14.0 },
-            shadow_menu: if dark {
-                Color::from_rgba(0.0, 0.0, 0.0, 0.45)
-            } else {
-                Color::from_rgba(20.0 / 255.0, 24.0 / 255.0, 32.0 / 255.0, 0.18)
-            },
-            shadow_menu_y: 12.0,
-            shadow_menu_blur: 32.0,
         }
     }
 

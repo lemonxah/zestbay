@@ -16,7 +16,8 @@ use iced::widget::{
 };
 use iced::widget::button as iced_button;
 use iced::widget::slider as iced_slider;
-use iced::{Background, Border, Color, Element, Font, Length, Padding, Pixels, Shadow, Size, Vector};
+use iced::{Background, Border, Color, Font, Length, Padding, Pixels, Shadow, Size};
+use crate::gui::Element;
 
 pub use dialog::{dialog, layered, modal, DialogSpec};
 pub use escape::escape_catcher;
@@ -47,7 +48,7 @@ pub fn mono(weight: Weight) -> Font {
 pub const MEDIUM: Weight = Weight::Medium;
 pub const SEMIBOLD: Weight = Weight::Semibold;
 
-fn load_fonts() {
+pub fn load_fonts() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let mut system = iced::advanced::graphics::text::font_system()
@@ -148,23 +149,23 @@ pub fn logo<'a, M: 'a>(c: Colors, height: f32, with_name: bool) -> Element<'a, M
         .into()
 }
 
-pub fn label<'a>(content: impl text::IntoFragment<'a>, size: f32, color: Color) -> text::Text<'a> {
+pub fn label<'a>(content: impl text::IntoFragment<'a>, size: f32, color: Color) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     text(content).size(size).font(SANS).color(color)
 }
 
-pub fn body<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+pub fn body<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     label(content, size::BODY, c.text_primary)
 }
 
-pub fn caption<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+pub fn caption<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     label(content, size::CAPTION, c.text_muted)
 }
 
-pub fn title<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a> {
+pub fn title<'a>(c: Colors, content: impl text::IntoFragment<'a>) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     label(content, size::TITLE, c.text_primary).font(sans(SEMIBOLD))
 }
 
-pub fn section_label<'a>(c: Colors, content: &str) -> text::Text<'a> {
+pub fn section_label<'a>(c: Colors, content: &str) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     label(content.to_uppercase(), size::SECTION, c.text_muted).font(sans(SEMIBOLD))
 }
 
@@ -515,7 +516,7 @@ pub fn slider<'a, T, M>(
     range: std::ops::RangeInclusive<T>,
     value: T,
     on_change: impl Fn(T) -> M + 'a,
-) -> iced_slider::Slider<'a, T, M>
+) -> iced_slider::Slider<'a, T, M, iced::Theme>
 where
     T: Copy + From<u8> + PartialOrd + 'a,
     f64: From<T>,
@@ -552,7 +553,7 @@ pub fn input_style(c: Colors, radius_px: f32) -> impl Fn(&iced::Theme, text_inpu
     }
 }
 
-pub fn text_field<'a, M: Clone + 'a>(c: Colors, placeholder: &str, value: &str) -> text_input::TextInput<'a, M> {
+pub fn text_field<'a, M: Clone + 'a>(c: Colors, placeholder: &str, value: &str) -> text_input::TextInput<'a, M, iced::Theme, crate::gui::Renderer> {
     text_input(placeholder, value)
         .font(SANS)
         .size(size::BODY)
@@ -560,7 +561,7 @@ pub fn text_field<'a, M: Clone + 'a>(c: Colors, placeholder: &str, value: &str) 
         .style(input_style(c, radius::CONTROL))
 }
 
-pub fn value_field<'a, M: Clone + 'a>(c: Colors, value: &str) -> text_input::TextInput<'a, M> {
+pub fn value_field<'a, M: Clone + 'a>(c: Colors, value: &str) -> text_input::TextInput<'a, M, iced::Theme, crate::gui::Renderer> {
     text_input("", value)
         .font(MONO)
         .size(size::VALUE)
@@ -580,7 +581,7 @@ pub fn search_input<'a, M: Clone + 'a>(
     placeholder: &str,
     value: &str,
     large: bool,
-) -> text_input::TextInput<'a, M> {
+) -> text_input::TextInput<'a, M, iced::Theme, crate::gui::Renderer> {
     let glyph = if large { 16.0 } else { 14.0 };
     text_input(placeholder, value)
         .font(SANS)
@@ -596,7 +597,7 @@ pub fn search_input<'a, M: Clone + 'a>(
 
 pub fn search_field<'a, M: Clone + 'a>(
     c: Colors,
-    input: text_input::TextInput<'a, M>,
+    input: text_input::TextInput<'a, M, iced::Theme, crate::gui::Renderer>,
     large: bool,
 ) -> Element<'a, M> {
     let glyph = if large { 16.0 } else { 14.0 };
@@ -843,7 +844,7 @@ pub fn scroll_style(c: Colors) -> impl Fn(&iced::Theme, scrollable::Status) -> s
     }
 }
 
-pub fn scroll<'a, M: 'a>(c: Colors, content: impl Into<Element<'a, M>>) -> scrollable::Scrollable<'a, M> {
+pub fn scroll<'a, M: 'a>(c: Colors, content: impl Into<Element<'a, M>>) -> scrollable::Scrollable<'a, M, iced::Theme, crate::gui::Renderer> {
     scrollable(content)
         .direction(scrollable::Direction::Vertical(
             scrollable::Scrollbar::new()
@@ -885,12 +886,4 @@ pub fn clickable<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>, on_press
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer)
         .into()
-}
-
-pub fn shadow_menu(c: Colors) -> Shadow {
-    Shadow {
-        color: c.shadow_menu,
-        offset: Vector::new(0.0, c.shadow_menu_y * 0.5),
-        blur_radius: c.shadow_menu_blur * 0.5,
-    }
 }

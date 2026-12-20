@@ -1,8 +1,10 @@
 use iced::alignment::Vertical;
 use iced::mouse;
-use iced::widget::canvas::{self, Event, Frame, Geometry, LineCap, LineDash, LineJoin, Path, Stroke, Text};
+use iced::widget::canvas::{self, Event, LineCap, LineDash, LineJoin, Path, Stroke, Text};
+use crate::gui::{Frame, Geometry};
 use iced::widget::text::Alignment;
-use iced::{Color, Pixels, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Pixels, Point, Rectangle, Size, Theme};
+use crate::gui::Renderer;
 
 use super::model::{GRID_VALUES, Hover, History, Plot, js_num};
 use crate::gui::theme::{Colors, radius, size};
@@ -65,7 +67,7 @@ fn mono_text(content: String, position: Point, color: Color, align_x: Alignment,
     }
 }
 
-impl canvas::Program<ChartEvent> for Chart<'_> {
+impl canvas::Program<ChartEvent, iced::Theme, crate::gui::Renderer> for Chart<'_> {
     type State = ChartState;
 
     fn update(
@@ -244,22 +246,6 @@ impl Chart<'_> {
         let ty = (self.mouse_y - th / 2.0).min(plot.height - th).max(0.0);
         let (x0, y0) = (PAD_LEFT + tx, PAD_TOP + ty);
 
-        for index in 0..3 {
-            let m = index as f32 * 3.0 + 2.0;
-            let drop = c.shadow_menu_y * 0.4;
-            let shadow = c.shadow_menu;
-            frame.fill(
-                &Path::rounded_rectangle(
-                    Point::new(x0 - m, y0 - m + drop),
-                    Size::new(tw + 2.0 * m, th + 2.0 * m - drop),
-                    (radius::CONTROL + m).into(),
-                ),
-                Color {
-                    a: shadow.a * (0.16 - index as f32 * 0.04),
-                    ..shadow
-                },
-            );
-        }
         let tip = Path::rounded_rectangle(Point::new(x0, y0), Size::new(tw, th), radius::CONTROL.into());
         frame.fill(&tip, if c.dark { c.bg_hover } else { c.bg_menu });
         frame.stroke(&tip, Stroke::default().with_color(c.border_strong).with_width(1.0));

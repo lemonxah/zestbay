@@ -4,7 +4,8 @@ use iced::advanced::renderer::{self, Renderer as _};
 use iced::advanced::widget::{Tree, Widget};
 use iced::mouse;
 use iced::widget::{button, column, container, row, space, stack, text};
-use iced::{Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{Border, Color, Length, Padding, Point, Rectangle, Size, Theme, Vector};
+use crate::gui::{Element, Renderer};
 
 use super::{style, Msg};
 use crate::gui::screen::{Vcx, Window};
@@ -15,6 +16,7 @@ const SPARK_W: f32 = 64.0;
 const SPARK_H: f32 = 14.0;
 const SPARK_LINE: f32 = 1.5;
 const LEGEND_FROM: f32 = 950.0;
+const FALLBACK_NOTE_W: f32 = 130.0;
 
 pub fn scan_text(progress: f64) -> String {
     if progress < 0.0 {
@@ -105,7 +107,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sparkline<'_> {
     }
 }
 
-fn status_text<'a>(c: Colors, content: impl Into<String>) -> text::Text<'a> {
+fn status_text<'a>(c: Colors, content: impl Into<String>) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     text(content.into()).size(size::MONO).font(MONO).color(c.text_muted)
 }
 
@@ -125,12 +127,21 @@ fn dot<'a>(fill: Color, border: Option<Color>, diameter: f32) -> Element<'a, Msg
         .into()
 }
 
-fn renderer_switch<'a>(c: Colors, on_cpu: bool) -> Element<'a, Msg> {
-    let (label, tip) = if on_cpu {
-        ("CPU renderer", "The windows are drawn by the CPU. Click to use the GPU; the windows reopen.")
+fn renderer_text(on_cpu: bool, fell_back: bool, why: &str) -> (&'static str, String) {
+    if fell_back {
+        (
+            "CPU renderer (GPU unavailable)",
+            format!("GPU is chosen, but the CPU draws the windows. {why} Click to choose the CPU; the windows reopen.").replace("  ", " "),
+        )
+    } else if on_cpu {
+        ("CPU renderer", "The windows are drawn by the CPU. Click to use the GPU; the windows reopen.".into())
     } else {
-        ("GPU renderer", "The windows are drawn by the GPU. Click to use the CPU; the windows reopen.")
-    };
+        ("GPU renderer", "The windows are drawn by the GPU. Click to use the CPU; the windows reopen.".into())
+    }
+}
+
+fn renderer_switch<'a>(c: Colors) -> Element<'a, Msg> {
+    let (label, tip) = renderer_text(crate::renderer::on_cpu(), crate::renderer::gpu_missing(), &crate::renderer::why_no_gpu().unwrap_or_default());
     let chip = button(container(status_text(c, label)).padding(Padding::from([0.0, 8.0])).center_y(20))
         .padding(0)
         .height(20)
@@ -147,7 +158,8 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     let mut items = row![status_text(c, format!("{} nodes \u{b7} {} links", ctl.node_count(), ctl.link_count()))]
         .spacing(16)
         .align_y(Vertical::Center);
-    if vcx.size.width >= if scanning { 1200.0 } else { LEGEND_FROM } {
+    let note = if crate::renderer::gpu_missing() { FALLBACK_NOTE_W } else { 0.0 };
+    if vcx.size.width >= note + if scanning { 1200.0 } else { LEGEND_FROM } {
         let legend = [
             ("Audio", c.sig_audio, false),
             ("MIDI", c.sig_midi, false),
@@ -197,7 +209,7 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     .height(20)
     .style(style::chip(Color::TRANSPARENT, c.hover_overlay, None, radius::SMALL))
     .on_press(Msg::OpenWindow(Window::CpuOverlay));
-    items = items.push(row![cpu, renderer_switch(c, crate::renderer::on_cpu())].spacing(8).align_y(Vertical::Center));
+    items = items.push(row![cpu, renderer_switch(c)].spacing(8).align_y(Vertical::Center));
     let enabled = *ctl.patchbay_enabled();
     let exclusive = *ctl.patchbay_exclusive();
     let accent_or_muted = if enabled { c.accent } else { c.text_muted };
@@ -243,6 +255,13 @@ mod tests {
     fn scan_text_shows_progress() {
         assert_eq!(scan_text(-1.0), "Discovering plugins\u{2026}");
         assert_eq!(scan_text(0.456), "Discovering plugins\u{2026} 45%");
+    }
+
+    #[test]
+    fn renderer_chip_tells_a_choice_from_a_fallback() {
+        assert_eq!(renderer_text(false, false, "").0, "GPU renderer");
+        assert_eq!(renderer_text(true, false, "").0, "CPU renderer");
+        assert_eq!(renderer_text(true, true, "").0, "CPU renderer (GPU unavailable)");
     }
 
     #[test]

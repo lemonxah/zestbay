@@ -1,6 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::{button, container, row, space, text};
-use iced::{Border, Color, Element, Length, Padding};
+use iced::{Border, Color, Length, Padding};
+use crate::gui::Element;
 
 use super::Msg;
 use crate::gui::graph::{card_name, density_name, GraphView};

@@ -8,7 +8,8 @@ use iced::alignment::Vertical;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{canvas, column, container, rich_text, row, space, span, text};
-use iced::{window, Element, Length, Padding, Point, Size, Subscription, Task};
+use iced::{window, Length, Padding, Point, Size, Subscription, Task};
+use crate::gui::Element;
 
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size, Colors};

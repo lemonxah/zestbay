@@ -7,7 +7,8 @@ use iced::keyboard::{key, Key, Modifiers};
 use iced::widget::operation::{self, AbsoluteOffset};
 use iced::widget::scrollable::Viewport;
 use iced::widget::{button, column, container, row, space, stack, text, Id};
-use iced::{window, Border, Color, Element, Font, Length, Padding, Size, Subscription, Task};
+use iced::{window, Border, Color, Font, Length, Padding, Size, Subscription, Task};
+use crate::gui::Element;
 
 use self::model::{format_value, plural, ActivePlugin, Param};
 use super::plugin_browser::list;
@@ -93,7 +94,7 @@ fn elide_middle(content: &str, font: Font, size: f32, max_width: f32) -> String 
     build(lo)
 }
 
-fn muted_mono<'a>(c: Colors, content: String, px: f32) -> text::Text<'a> {
+fn muted_mono<'a>(c: Colors, content: String, px: f32) -> text::Text<'a, iced::Theme, crate::gui::Renderer> {
     text(content)
         .font(widgets::MONO)
         .size(px)

@@ -4,7 +4,8 @@ mod view;
 use std::process::{Command, Stdio};
 
 use iced::keyboard::{key, Key, Modifiers};
-use iced::{window, Element, Size, Subscription, Task};
+use iced::{window, Size, Subscription, Task};
+use crate::gui::Element;
 
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::ui::controller::UiSignal;

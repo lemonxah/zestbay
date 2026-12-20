@@ -5,7 +5,8 @@ use iced::advanced::renderer;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
 use iced::keyboard::{self, key};
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{Event, Length, Rectangle, Size, Vector};
+use crate::gui::Element;
 
 pub struct EscapeCatcher<'a, M> {
     content: Element<'a, M>,
@@ -19,7 +20,7 @@ pub fn escape_catcher<'a, M: Clone + 'a>(content: impl Into<Element<'a, M>>, on_
     })
 }
 
-impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
+impl<M: Clone> Widget<M, iced::Theme, crate::gui::Renderer> for EscapeCatcher<'_, M> {
     fn size(&self) -> Size<Length> {
         self.content.as_widget().size()
     }
@@ -28,7 +29,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
         self.content.as_widget().size_hint()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &crate::gui::Renderer, limits: &layout::Limits) -> layout::Node {
         self.content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits)
@@ -37,7 +38,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
     fn draw(
         &self,
         tree: &Tree,
-        renderer: &mut iced::Renderer,
+        renderer: &mut crate::gui::Renderer,
         theme: &iced::Theme,
         style: &renderer::Style,
         layout: Layout<'_>,
@@ -61,7 +62,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
         &mut self,
         tree: &mut Tree,
         layout: Layout<'_>,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         operation: &mut dyn Operation,
     ) {
         self.content
@@ -75,7 +76,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
@@ -107,7 +108,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
     ) -> mouse::Interaction {
         self.content
             .as_widget()
@@ -118,10 +119,10 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for EscapeCatcher<'_, M> {
         &'b mut self,
         tree: &'b mut Tree,
         layout: Layout<'b>,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+    ) -> Option<overlay::Element<'b, M, iced::Theme, crate::gui::Renderer>> {
         self.content
             .as_widget_mut()
             .overlay(&mut tree.children[0], layout, renderer, viewport, translation)

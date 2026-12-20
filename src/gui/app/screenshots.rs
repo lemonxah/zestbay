@@ -27,8 +27,8 @@ const MIXER_WINDOW: Size = Size::new(2200.0, 860.0);
 const DARK: Look = Look { dark: true, palette: "zest", wires: "bezier" };
 const LIGHT: Look = Look { dark: false, ..DARK };
 
-fn renderer() -> iced::Renderer {
-    let mut future = pin!(iced::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
+fn renderer() -> crate::gui::Renderer {
+    let mut future = pin!(crate::gui::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
     match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(Some(renderer)) => renderer,
         _ => panic!("the software renderer could not start"),
@@ -38,7 +38,7 @@ fn renderer() -> iced::Renderer {
 struct Studio {
     home: PathBuf,
     out: PathBuf,
-    renderer: iced::Renderer,
+    renderer: crate::gui::Renderer,
 }
 
 struct Scene<'a> {

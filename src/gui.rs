@@ -1,4 +1,5 @@
 mod app;
+mod cpu;
 mod glyph_data;
 mod glyphs;
 mod graph;
@@ -11,6 +12,13 @@ mod screen;
 mod screens;
 mod theme;
 mod widgets;
+
+pub type Renderer = iced_renderer::fallback::Renderer<iced_renderer::wgpu::Renderer, cpu::Renderer>;
+pub type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, Renderer>;
+
+pub type Frame = iced::widget::canvas::Frame<Renderer>;
+pub type Geometry = iced::widget::canvas::Geometry<Renderer>;
+pub type Cache = iced::widget::canvas::Cache<Renderer>;
 
 pub fn run() {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {

@@ -1,7 +1,8 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, row, text};
-use iced::{window, Element, Length, Padding, Size, Subscription, Task};
+use iced::{window, Length, Padding, Size, Subscription, Task};
+use crate::gui::Element;
 use serde_json::Value;
 
 use super::plugin_params::hooks::focus_watch;

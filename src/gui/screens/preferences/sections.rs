@@ -1,6 +1,7 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, row, space, stack, text, Column};
-use iced::{Element, Length, Padding, Point};
+use iced::{Length, Padding, Point};
+use crate::gui::Element;
 
 use super::model::{self, PluginFormat};
 use super::{
@@ -700,6 +701,11 @@ impl State {
         } else {
             0
         };
+        let mut renderer_text = String::from("What draws the windows. GPU uses the graphics card and stays smooth on large screens. CPU repaints only what changed and leaves the graphics card alone, but zooming a large window is slower and moving sound is never shown. Switching reopens the windows; sound keeps playing.");
+        if crate::renderer::fell_back() {
+            renderer_text.push_str(" The GPU could not start, so the CPU is in use now. ");
+            renderer_text.push_str(&crate::renderer::why_no_gpu().unwrap_or_default());
+        }
         let renderer = self.pref_str("renderer", "gpu");
         let renderer_index = RENDERERS.iter().position(|r| *r == renderer).unwrap_or(0);
         let wheel = self.pref_str("wheel_mode", "zoom");
@@ -821,7 +827,7 @@ impl State {
                 self.segmented_row(
                     c,
                     "Renderer",
-                    "What draws the windows. GPU uses the graphics card and stays smooth on large screens. CPU repaints only what changed and leaves the graphics card alone, but panning and zooming a large window is slower and moving sound is never shown. Switching reopens the windows; sound keeps playing.",
+                    &renderer_text,
                     &["GPU", "CPU"],
                     Some(renderer_index),
                     Msg::Renderer,

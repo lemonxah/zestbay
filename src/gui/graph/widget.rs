@@ -7,23 +7,28 @@ use iced::advanced::renderer::{self, Renderer as _};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, Clipboard, Shell};
 use iced::keyboard::{self, key::Named, Key};
-use iced::widget::canvas::Frame;
+use crate::gui::Frame;
 use iced::widget::{container, stack, text};
-use iced::{Border, Element, Event, Length, Padding, Point, Rectangle, Size, Vector};
+use iced::{Border, Color, Event, Length, Padding, Point, Rectangle, Size, Vector};
+use crate::gui::Element;
 
 use super::flow::FlowStyle;
-use super::paint::{fade, tip_size, TIP_SIZE};
+use super::paint::{fade, tip_size, GRID_DOT, TIP_SIZE};
+use super::pen::{Ink, Pen};
+use super::redraw::Part;
 use super::types::NodeData;
 use super::{GraphEvent, GraphView, Tip};
 use crate::gui::theme::{radius, size};
 use crate::gui::widgets;
 
+const EVERYWHERE: Rectangle = Rectangle { x: -100_000.0, y: -100_000.0, width: 200_000.0, height: 200_000.0 };
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const DOUBLE_CLICK_SLOP: f32 = 5.0;
 
 #[derive(Default)]
 struct State {
     bounds: Option<Rectangle>,
+    software: Option<bool>,
     pressed: u8,
     inside: bool,
     last_click: Option<(Instant, Point, mouse::Button)>,
@@ -42,11 +47,15 @@ pub struct Canvas<'a> {
     outdated: bool,
 }
 
+fn heat_color(heat: f32) -> Color {
+    Color::from_rgb(1.0, 0.75 * (1.0 - heat), 0.1)
+}
+
 fn relative(cursor: mouse::Cursor, bounds: Rectangle) -> Option<Point> {
     cursor.position().map(|p| Point::new(p.x - bounds.x, p.y - bounds.y))
 }
 
-impl<Message: Clone + 'static> Widget<Message, iced::Theme, iced::Renderer> for Canvas<'_>
+impl<Message: Clone + 'static> Widget<Message, iced::Theme, crate::gui::Renderer> for Canvas<'_>
 where
     Message: From<GraphEvent>,
 {
@@ -62,7 +71,7 @@ where
         Size::new(Length::Fill, Length::Fill)
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &crate::gui::Renderer, limits: &layout::Limits) -> layout::Node {
         layout::Node::new(limits.width(Length::Fill).height(Length::Fill).max())
     }
 
@@ -72,7 +81,7 @@ where
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
@@ -82,6 +91,10 @@ where
         if state.bounds != Some(bounds) {
             state.bounds = Some(bounds);
             shell.publish(Message::from(GraphEvent::Bounds(bounds)));
+        }
+        let software = crate::renderer::is_software(renderer);
+        if state.software.replace(software) != Some(software) {
+            shell.publish(Message::from(GraphEvent::DrawnBy { software }));
         }
         self.outdated |= matches!(
             event,
@@ -172,7 +185,7 @@ where
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
-        _renderer: &iced::Renderer,
+        _renderer: &crate::gui::Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
         if cursor.is_over(layout.bounds()) || state.pressed > 0 {
@@ -185,7 +198,7 @@ where
     fn draw(
         &self,
         _tree: &Tree,
-        renderer: &mut iced::Renderer,
+        renderer: &mut crate::gui::Renderer,
         _theme: &iced::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
@@ -200,27 +213,68 @@ where
         let origin = Vector::new(bounds.x, bounds.y);
         let size = bounds.size();
         let now = self.now;
-        let on_cpu = matches!(renderer, iced::Renderer::Secondary(_));
-        g.cache_for(on_cpu);
-        let draw_nodes = |r: &mut iced::Renderer, nodes: &[&NodeData]| {
-            for node in nodes {
-                let geometry = if g.node_pulsing(node.id, now) {
-                    let mut f = Frame::new(r, size);
-                    g.draw_node(&mut f, node, now);
-                    f.into_geometry()
-                } else {
-                    g.with_node_cache(node.id, |cache| cache.draw(r, size, |f| g.draw_node(f, node, now)))
-                };
+        let scale = match renderer {
+            crate::gui::Renderer::Secondary(cpu) => {
+                cpu.slides(bounds, Point::new(g.pan_x, g.pan_y), g.zoom);
+                Some(cpu.scale())
+            }
+            crate::gui::Renderer::Primary(_) => None,
+        };
+        let on_cpu = scale.is_some();
+        g.cache_for(on_cpu, scale);
+        let drawn_at = Instant::now();
+        g.redraws.frame(on_cpu, drawn_at);
+        let view = origin + Vector::new(g.pan_x, g.pan_y);
+        let draw_ink = |r: &mut crate::gui::Renderer, ink: &Ink, node: &NodeData| {
+            let place = g.node_place(node.id);
+            let Some(area) = g.node_screen_bounds(node).map(|area| whole_pixels(area - place)) else {
+                return;
+            };
+            let geometry = ink.shapes.draw_with_bounds(r, area, |f| {
+                let mut words = ink.words.borrow_mut();
+                words.clear();
+                let words = on_cpu.then_some(&mut *words);
+                let corner = g.node_positions.get(&node.id).copied().unwrap_or(Point::ORIGIN);
+                g.redraws.changed(Part::Node(node.id), drawn_at);
+                g.draw_node(&mut Pen { frame: f, words, corner, zoom: g.zoom }, node, now);
+            });
+            r.with_translation(origin + place, |r| {
                 r.draw_geometry(geometry);
+                ink.words.borrow().iter().for_each(|word| word.write(r));
+            });
+        };
+        let draw_nodes = |r: &mut crate::gui::Renderer, nodes: &[&NodeData]| {
+            for node in nodes {
+                if g.node_pulsing(node.id, now) {
+                    draw_ink(r, &Ink::default(), node);
+                } else {
+                    g.with_node_cache(node.id, |ink| draw_ink(r, ink, node));
+                }
             }
         };
         let layers = g.node_layers();
         let (bottom, raised) = layers.split_first().map_or((&[][..], &[][..]), |(b, r)| (b.as_slice(), r));
         renderer.with_layer(bounds, |r| {
-            r.with_translation(origin, |r| {
-                let geometry = g.with_base_cache(|cache| cache.draw(r, size, |f| g.draw_base(f)));
-                r.draw_geometry(geometry);
-                if !g.flow_paths.is_empty() {
+            r.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, g.colors.bg_canvas);
+            let step = g.grid_step();
+            if let crate::gui::Renderer::Secondary(cpu) = r {
+                cpu.draw_dots(bounds, Point::ORIGIN + view, step, GRID_DOT, g.colors.grid_dot);
+            } else {
+                let phase = Vector::new(g.pan_x.rem_euclid(step) - step, g.pan_y.rem_euclid(step) - step);
+                let room = Size::new(size.width + step, size.height + step);
+                let dots = g.with_grid_cache(|cache| cache.draw(r, room, |f| g.draw_grid(f)));
+                r.with_translation(origin + phase, |r| r.draw_geometry(dots));
+            }
+            let wires = g.with_base_cache(|cache| {
+                cache.draw_with_bounds(r, EVERYWHERE, |f| {
+                    g.redraws.changed(Part::Wires, drawn_at);
+                    g.draw_base(f);
+                })
+            });
+            r.with_translation(view, |r| r.draw_geometry(wires));
+            if !g.flow_paths.is_empty() {
+                g.redraws.changed(Part::Flow, drawn_at);
+                r.with_translation(origin, |r| {
                     if g.flow_style == FlowStyle::Dots || on_cpu {
                         let mut f = Frame::new(r, size);
                         g.draw_flow_dots(&mut f, now);
@@ -228,12 +282,12 @@ where
                     } else if let Some(mesh) = g.flow_mesh(size, now) {
                         r.draw_mesh(mesh);
                     }
-                }
-                draw_nodes(r, bottom);
-            });
+                });
+            }
+            draw_nodes(r, bottom);
         });
         for nodes in raised {
-            renderer.with_layer(bounds, |r| r.with_translation(origin, |r| draw_nodes(r, nodes)));
+            renderer.with_layer(bounds, |r| draw_nodes(r, nodes));
         }
         if g.has_overlay() {
             renderer.with_layer(bounds, |r| {
@@ -246,6 +300,7 @@ where
         }
         let bars = g.meter_bars();
         if !bars.is_empty() {
+            g.redraws.changed(Part::Meters, drawn_at);
             renderer.with_layer(bounds, |r| {
                 for bar in bars {
                     r.fill_quad(
@@ -260,7 +315,33 @@ where
                 }
             });
         }
+        if g.redraws.on() {
+            renderer.with_layer(bounds, |r| {
+                for (part, area, heat) in g.hotspots(size, drawn_at) {
+                    let color = heat_color(heat);
+                    let fill = if part == Part::Wires { 0.9 } else { 0.08 + 0.3 * heat };
+                    let outlined = matches!(part, Part::Node(_));
+                    r.fill_quad(
+                        renderer::Quad {
+                            bounds: area + origin,
+                            border: Border {
+                                color,
+                                width: if outlined { 2.0 } else { 0.0 },
+                                radius: if outlined { radius::CONTROL } else { 2.0 }.into(),
+                            },
+                            ..renderer::Quad::default()
+                        },
+                        Color { a: fill, ..color },
+                    );
+                }
+            });
+        }
     }
+}
+
+fn whole_pixels(r: Rectangle) -> Rectangle {
+    let (x, y) = (r.x.floor(), r.y.floor());
+    Rectangle { x, y, width: (r.x + r.width).ceil() - x, height: (r.y + r.height).ceil() - y }
 }
 
 impl<'a, Message> From<Canvas<'a>> for Element<'a, Message>
@@ -360,10 +441,144 @@ mod tests {
     use iced_runtime::user_interface::{Cache, UserInterface};
 
     use super::*;
+    use crate::gui::graph::types::{LinkData, PortData};
     use crate::gui::theme::Colors;
 
-    fn software() -> iced::Renderer {
-        let mut future = pin!(iced::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
+    const VIEW: Size = Size::new(860.0, 200.0);
+
+    fn three_cards() -> GraphView {
+        let mut g = GraphView::new(Colors::resolve("zest", true));
+        g.bounds = Rectangle::with_size(VIEW);
+        g.layout_loaded = true;
+        g.defer_save_depth = 1;
+        let names = ["A card with a name that is far too long to fit on it", "Middle", "Right"];
+        for (i, name) in names.into_iter().enumerate() {
+            let id = i as u32 + 1;
+            g.nodes.push(NodeData { id, name: name.into(), kind: "Plugin".into(), layout_key: Some(format!("k{id}")), ready: true, ..NodeData::default() });
+            g.node_index.insert(id, i);
+            g.node_positions.insert(id, Point::new(20.0 + 290.0 * i as f32, 40.0));
+            let port = |port: u32, direction: &str| PortData {
+                id: id * 10 + port,
+                name: format!("{direction} {port}"),
+                direction: direction.into(),
+                node_id: id,
+                media_type: "Audio".into(),
+                ..PortData::default()
+            };
+            let ports = vec![port(0, "Input"), port(1, "Input"), port(5, "Output"), port(6, "Output")];
+            g.port_owner.extend(ports.iter().map(|p| (p.id, id)));
+            g.ports_by_node.insert(id, ports);
+        }
+        for (id, from, to) in [(1, 1, 2), (2, 2, 3)] {
+            let (output_port_id, input_port_id) = (from * 10 + 5, to * 10);
+            g.links.push(LinkData { id, output_node_id: from, output_port_id, input_node_id: to, input_port_id, active: Some(true) });
+            g.connected_ports.extend([output_port_id, input_port_id]);
+        }
+        g.rebuild_node_layouts();
+        g.index_port_media_types();
+        g.unique_key_by_id = g.build_unique_layout_keys();
+        g.calculate_node_widths();
+        g.request_paint();
+        g.prepare();
+        g
+    }
+
+    fn picture(g: &GraphView, renderer: &mut crate::gui::Renderer, now: Instant) -> Vec<u8> {
+        let mut ui = UserInterface::build(view::<GraphEvent>(g, now), VIEW, Cache::new(), renderer);
+        let style = renderer::Style { text_color: Color::WHITE };
+        ui.draw(renderer, &iced::Theme::Dark, &style, mouse::Cursor::Unavailable);
+        drop(ui);
+        renderer.screenshot(Size::new(VIEW.width as u32, VIEW.height as u32), 1.0, Color::BLACK)
+    }
+
+    #[test]
+    fn hovering_redraws_only_what_it_touches_and_looks_like_a_full_redraw() {
+        let mut g = three_cards();
+        let mut renderer = software();
+        let now = Instant::now();
+        picture(&g, &mut renderer, now);
+        let (mut cards, mut pins, mut buttons, mut wires) = (0, 0, 0, 0);
+        let middle = |g: &GraphView, link: usize| {
+            let (a, b) = (&g.port_positions[&g.links[link].output_port_id], &g.port_positions[&g.links[link].input_port_id]);
+            g.to_screen((a.cx + b.cx) / 2.0, (a.cy + b.cy) / 2.0)
+        };
+        let spread = (0..VIEW.height as usize).step_by(31).flat_map(|y| (0..VIEW.width as usize).step_by(13).map(move |x| Point::new(x as f32, y as f32)));
+        let points: Vec<Point> = [middle(&g, 0), middle(&g, 1)].into_iter().chain(spread).collect();
+        for at in points {
+            let wire = g.hovered_link_id;
+            if !g.move_matters(at) {
+                continue;
+            }
+            g.repaint_nodes([]);
+            picture(&g, &mut renderer, now);
+            g.update_hover(at.x, at.y);
+            g.prepare();
+            g.redraws.turn(true, Instant::now());
+            picture(&g, &mut renderer, now);
+            let redrawn = g.redraws.hot_parts(Instant::now());
+            g.redraws.turn(false, now);
+            let quick = picture(&g, &mut renderer, now);
+            let drawn_cards = redrawn.iter().filter(|(part, _)| matches!(part, Part::Node(_))).count();
+            let wire_changed = wire != g.hovered_link_id;
+            assert!(drawn_cards <= 2 || wire_changed, "{drawn_cards} cards were redrawn at {at:?}");
+            assert_eq!(redrawn.iter().any(|(part, _)| *part == Part::Wires), wire_changed, "at {at:?}");
+            cards += usize::from(g.hovered_node_id.is_some());
+            pins += usize::from(g.hovered_port_id.is_some());
+            buttons += usize::from(g.hovered_button.is_some());
+            wires += usize::from(g.hovered_link_id.is_some());
+            let names = g.name_truncated.clone();
+            g.request_paint();
+            g.prepare();
+            assert_eq!(names, g.name_truncated, "at {at:?}");
+            assert!(quick == picture(&g, &mut renderer, now), "hovering at {at:?} left something stale");
+        }
+        assert!([cards, pins, buttons, wires].iter().all(|n| *n > 0), "{:?}", [cards, pins, buttons, wires]);
+    }
+
+    #[test]
+    fn moving_the_view_draws_no_card_or_wire_again() {
+        let mut g = three_cards();
+        let mut renderer = software();
+        let now = Instant::now();
+        picture(&g, &mut renderer, now);
+        g.redraws.turn(true, Instant::now());
+        for step in 1..4 {
+            g.pan_by(-7.0 * step as f32, 3.0);
+            g.prepare();
+            picture(&g, &mut renderer, now);
+        }
+        assert_eq!(g.redraws.hot_parts(Instant::now()), []);
+        g.redraws.turn(false, now);
+        let moved = picture(&g, &mut renderer, now);
+        g.request_paint();
+        g.prepare();
+        assert!(moved == picture(&g, &mut renderer, now), "the moved view looks different from a fresh one");
+    }
+
+    #[test]
+    fn dragging_a_card_draws_only_its_wires_again() {
+        let mut g = three_cards();
+        let mut renderer = software();
+        let now = Instant::now();
+        picture(&g, &mut renderer, now);
+        g.redraws.turn(true, Instant::now());
+        g.group_drag_start = [(2, g.node_positions[&2])].into();
+        for step in 1..4 {
+            g.drag_group(Point::new(9.0 * step as f32, 5.0));
+            g.prepare();
+            picture(&g, &mut renderer, now);
+        }
+        let redrawn: Vec<Part> = g.redraws.hot_parts(Instant::now()).into_iter().map(|(part, _)| part).collect();
+        assert_eq!(redrawn, [Part::Wires]);
+        g.redraws.turn(false, now);
+        let moved = picture(&g, &mut renderer, now);
+        g.request_paint();
+        g.prepare();
+        assert!(moved == picture(&g, &mut renderer, now), "the moved card looks different from a fresh one");
+    }
+
+    fn software() -> crate::gui::Renderer {
+        let mut future = pin!(crate::gui::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
         match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
             Poll::Ready(Some(renderer)) => renderer,
             _ => panic!("the software renderer could not start"),

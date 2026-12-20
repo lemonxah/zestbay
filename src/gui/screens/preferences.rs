@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use iced::keyboard::{key, Key, Modifiers};
 use iced::widget::operation;
-use iced::{mouse, window, Element, Event, Point, Size, Subscription, Task};
+use iced::{mouse, window, Event, Point, Size, Subscription, Task};
+use crate::gui::Element;
 
 use crate::gui::graph::flow::FlowStyle;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};

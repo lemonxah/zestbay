@@ -41,6 +41,7 @@ pub enum GraphEvent {
     Modifiers(Modifiers),
     KeyReleased(Key),
     Bounds(Rectangle),
+    DrawnBy { software: bool },
     FocusLost,
 }
 
@@ -116,6 +117,7 @@ const NAME_TIP_DELAY: Duration = Duration::from_millis(350);
 impl GraphView {
     pub fn handle_event(&mut self, event: GraphEvent, cx: &mut Cx) {
         match event {
+            GraphEvent::DrawnBy { .. } => {}
             GraphEvent::Bounds(b) => {
                 if b != self.bounds {
                     self.bounds = b;
@@ -247,9 +249,19 @@ impl GraphView {
         hover.empty != self.hover_empty || self.hover_differs(&hover)
     }
 
+    fn hovered_cards(&self) -> Vec<u32> {
+        let port = self.hovered_port_id;
+        let drawn_on = port.and_then(|p| Some(self.port_positions.get(&p)?.node_id));
+        let owner = port.and_then(|p| self.get_port_node_id(p));
+        let button = self.hovered_button.map(|(id, _)| id);
+        [self.hovered_node_id, button, drawn_on, owner].into_iter().flatten().collect()
+    }
+
     pub fn update_hover(&mut self, sx: f32, sy: f32) {
         let hover = self.hover_at(sx, sy);
         let changed = self.hover_differs(&hover);
+        let mut cards = self.hovered_cards();
+        let wire_changed = hover.link != self.hovered_link_id || hover.block_key() != self.hovered_block_key;
         let block_key = hover.block_key();
         let Hover { port, link, button: btn, node: node_under, block: block_under, empty } = hover;
         let node_changed = node_under != self.hovered_node_id;
@@ -304,7 +316,11 @@ impl GraphView {
             } else {
                 self.pin_tip = None;
             }
-            self.request_paint();
+            cards.extend(self.hovered_cards());
+            self.refresh_cards(&cards);
+            if wire_changed {
+                self.repaint_wires();
+            }
         }
     }
 

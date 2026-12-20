@@ -4,7 +4,8 @@ use iced::widget::text::Span;
 use iced::widget::{
     center, column, container, mouse_area, responsive, rich_text, row, space, stack, text, text_input,
 };
-use iced::{Border, Color, Element, Font, Length, Padding};
+use iced::{Border, Color, Font, Length, Padding};
+use crate::gui::Element;
 
 use super::hooks::{focus_watch, key_catcher};
 use super::logic::{self, KeyBindingInfo, Param};

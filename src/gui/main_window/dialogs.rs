@@ -1,5 +1,6 @@
 use iced::widget::{column, text};
-use iced::{Element, Length};
+use iced::Length;
+use crate::gui::Element;
 use serde::Deserialize;
 
 use super::field_watch::watch;

@@ -10,7 +10,8 @@ use std::time::Duration;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{mouse_area, operation};
-use iced::{Element, Point, Subscription, Task};
+use iced::{Point, Subscription, Task};
+use crate::gui::Element;
 
 use super::graph::types::VolKind;
 use super::graph::{ContextRequest, GraphView};

@@ -4,9 +4,10 @@ use iced::alignment::Vertical;
 use iced::keyboard::Key;
 use iced::keyboard::key::Named;
 use iced::widget::{button, column, container, mouse_area, opaque, pin, row, space, stack, text};
-use iced::{Border, Color, Element, Length, Padding, Point, Size};
+use iced::{Border, Color, Length, Padding, Point, Size};
+use crate::gui::Element;
 
-use super::{elide, icon, icon_button, mono, scroll, shadow_menu, text_width, MEDIUM, SANS};
+use super::{elide, icon, icon_button, mono, scroll, text_width, MEDIUM, SANS};
 use crate::gui::theme::{dim, radius, size, Colors};
 
 pub struct MenuItem<M> {
@@ -439,7 +440,6 @@ fn panel<'a, M: Clone + 'a>(
                 width: 1.0,
                 radius: radius::CARD.into(),
             },
-            shadow: shadow_menu(c),
             text_color: Some(c.text_primary),
             ..container::Style::default()
         })
@@ -516,8 +516,8 @@ mod tests {
 
     const WINDOW: Size = Size::new(260.0, 200.0);
 
-    fn software() -> iced::Renderer {
-        let mut future = pin!(iced::Renderer::new(SANS, 16.0.into(), Some("tiny-skia")));
+    fn software() -> crate::gui::Renderer {
+        let mut future = pin!(crate::gui::Renderer::new(SANS, 16.0.into(), Some("tiny-skia")));
         match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
             Poll::Ready(Some(renderer)) => renderer,
             _ => panic!("the software renderer could not start"),

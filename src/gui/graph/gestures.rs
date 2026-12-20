@@ -340,7 +340,7 @@ impl GraphView {
         for (id, p) in starts {
             self.node_positions.insert(id, Point::new(p.x + dx + adj.0, p.y + dy + adj.1));
         }
-        self.request_paint();
+        self.cards_moved();
     }
 
     pub fn drag_node(&mut self, pos: Point, cx: &mut Cx) {
@@ -362,6 +362,7 @@ impl GraphView {
             self.active_snap_lines.clear();
         }
         self.update_insert_preview(Some(id), cx);
+        let docking = self.snap_preview.is_some();
         self.snap_preview = match self.find_node_data(id).cloned() {
             Some(m) if self.is_meter_node(&m) => self.meter_snap_candidate(&m, pos.x, pos.y),
             _ => None,
@@ -369,7 +370,11 @@ impl GraphView {
         if self.snap_preview.is_some() {
             self.insert_preview = None;
         }
-        self.request_paint();
+        if docking || self.snap_preview.is_some() {
+            self.request_paint();
+        } else {
+            self.cards_moved();
+        }
     }
 
     pub fn finish_group_drag(&mut self, cx: &mut Cx) {
@@ -503,7 +508,6 @@ impl GraphView {
 
     pub fn drag_rubber_band(&mut self, pos: Point) {
         self.select_end = pos;
-        self.request_paint();
     }
 
     pub fn finish_rubber_band(&mut self) {

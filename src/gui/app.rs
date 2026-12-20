@@ -7,8 +7,10 @@ use iced::futures::Stream;
 use iced::futures::channel::mpsc;
 use iced::keyboard::{self, Key, Modifiers};
 use iced::widget::space;
-use iced::{Element, Point, Size, Subscription, Task, Theme, window};
+use iced::{Point, Size, Subscription, Task, Theme, window};
+use crate::gui::Element;
 
+use super::graph::redraw::Cause;
 use super::main_window::{self, Shown};
 use super::screen::{Action, Cx, Vcx, Window, window_icon};
 use super::screens::{
@@ -275,8 +277,7 @@ impl App {
     }
 
     fn needs_steady_polls(&self) -> bool {
-        self.main.graph.cue_running
-            || *self.controller.plugins_scanning()
+        *self.controller.plugins_scanning()
             || *self.controller.plugins_rescanning()
             || self.is_open(Window::PluginParams)
     }
@@ -418,6 +419,7 @@ impl App {
                     let ((), more) = self.with_main(|main, cx| main.apply_preferences(cx));
                     queue.extend(more);
                 }
+                Action::ReopenWindows => tasks.push(self.reopen_windows()),
                 Action::PollIntervalChanged(ms) => self.poll_every = Duration::from_millis(ms.max(16) as u64),
                 Action::Graph(command) => {
                     let ((), more) = self.with_main(|main, cx| main.graph_command(command, cx));
@@ -505,7 +507,20 @@ impl App {
         }
     }
 
+    fn cause(&self, message: &Message) -> Cause {
+        match message {
+            Message::Poll => Cause::Check,
+            Message::WindowEvent(..) => Cause::Window,
+            Message::Key(..) => Cause::Keyboard,
+            Message::Main(m) => self.main.cause(m),
+            _ => Cause::OtherWindow,
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if self.main.graph.redraws.on() {
+            self.main.graph.redraws.asked(self.cause(&message), Instant::now());
+        }
         match message {
             Message::Poll => {
                 self.ctl().poll_events();

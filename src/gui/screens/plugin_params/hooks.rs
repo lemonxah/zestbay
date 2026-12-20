@@ -4,7 +4,8 @@ use iced::advanced::widget::operation::{Focusable, Operation};
 use iced::advanced::widget::{self, tree, Id, Tree, Widget};
 use iced::advanced::{mouse, overlay, Clipboard, Shell};
 use iced::keyboard::{self, key::Named, Key, Location, Modifiers};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Task, Theme, Vector};
+use iced::{Event, Length, Rectangle, Size, Task, Theme, Vector};
+use crate::gui::{Element, Renderer};
 
 struct AnyFocused(bool);
 

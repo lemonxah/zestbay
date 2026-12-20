@@ -1,8 +1,9 @@
 use iced::alignment::Horizontal;
 use iced::widget::{center, column, container, mouse_area, opaque, row, space, stack, text};
-use iced::{Border, Element, Length, Padding};
+use iced::{Border, Length, Padding};
+use crate::gui::Element;
 
-use super::{button, sans, shadow_menu, SEMIBOLD};
+use super::{button, sans, SEMIBOLD};
 use crate::gui::theme::{dim, radius, size, tint, Colors};
 
 pub struct DialogSpec<'a, M> {
@@ -87,7 +88,6 @@ pub fn dialog<'a, M: Clone + 'a>(c: Colors, spec: DialogSpec<'a, M>) -> Element<
                 width: 1.0,
                 radius: radius::WINDOW.into(),
             },
-            shadow: shadow_menu(c),
             text_color: Some(c.text_primary),
             ..container::Style::default()
         })

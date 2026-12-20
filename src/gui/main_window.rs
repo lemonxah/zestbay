@@ -1,5 +1,8 @@
 mod dialogs;
 mod field_watch;
+#[cfg(test)]
+mod redraw_budget;
+mod redraw_panel;
 mod shortcuts;
 mod status_bar;
 mod style;
@@ -12,9 +15,11 @@ use std::time::{Duration, Instant};
 
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, mouse_area, operation, row, space, text};
-use iced::{Border, Element, Length, Padding, Point, Shadow, Size, Subscription, Task, Vector, time};
+use iced::{Border, Length, Padding, Point, Size, Subscription, Task, time};
+use crate::gui::Element;
 
 use super::graph::flow::FlowStyle;
+use super::graph::redraw::Cause;
 use super::graph::{self, GraphEvent, GraphView};
 use super::graph_ui;
 use super::screen::{Action, Cx, GraphCommand, Vcx, Window};
@@ -25,8 +30,8 @@ use dialogs::{Dialog, SessionInfo, StoppedPlugin};
 use tempo::{Tempo, TempoMsg};
 
 const SHORTEST_WAIT: Duration = Duration::from_millis(5);
-const PULSE_FRAME: Duration = Duration::from_millis(16);
-const METER_FRAME: Duration = Duration::from_millis(50);
+const PULSE_FRAME: Duration = Duration::from_millis(33);
+const METER_FRAME: Duration = Duration::from_millis(200);
 const FLOW_FRAME: Duration = Duration::from_millis(33);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(66);
 const FLOW_POLL: Duration = Duration::from_millis(250);
@@ -81,6 +86,8 @@ pub enum Msg {
     Fit,
     ToggleFlow,
     ToggleRenderer,
+    ToggleRedraws,
+    CopyRedraws,
     SetFlowStyle(FlowStyle),
     ShowShortcuts,
     ShortcutsClose,
@@ -143,7 +150,7 @@ fn pref_str(prefs: &serde_json::Value, key: &str) -> Option<String> {
 }
 
 fn keeps_menu_open(msg: &Msg) -> bool {
-    matches!(msg, Msg::TogglePatchbay | Msg::TogglePatchbayExclusive | Msg::ToggleSnap)
+    matches!(msg, Msg::TogglePatchbay | Msg::TogglePatchbayExclusive | Msg::ToggleSnap | Msg::ToggleRedraws)
 }
 
 impl State {
@@ -176,6 +183,21 @@ impl State {
         self.graph.refresh_data(cx);
         self.refresh_rule_count(cx);
         self.graph.prepare();
+    }
+
+    fn follow_renderer(&mut self, software: bool, cx: &mut Cx) {
+        let moved = !software && crate::renderer::leave_software_driver();
+        if moved {
+            cx.act(Action::ReopenWindows);
+        } else if !crate::renderer::found(software) {
+            return;
+        }
+        self.graph.flow_allowed = !crate::renderer::on_cpu();
+        self.apply_preferences(cx);
+        if crate::renderer::fell_back() {
+            let why = crate::renderer::why_no_gpu().unwrap_or_default();
+            self.toast(format!("The CPU draws the windows. {why}").trim_end());
+        }
     }
 
     pub fn apply_preferences(&mut self, cx: &mut Cx) {
@@ -340,7 +362,10 @@ impl State {
     }
 
     pub fn tick(&mut self, shown: Shown, cx: &mut Cx) {
-        let now = Instant::now();
+        self.check(Instant::now(), shown, cx);
+    }
+
+    fn check(&mut self, now: Instant, shown: Shown, cx: &mut Cx) {
         self.cpu_history = Cx::json(&cx.ctl().get_cpu_history());
         if shown != Shown::Hidden && self.graph.flow_wanted() {
             self.poll_flow(now, cx);
@@ -369,29 +394,50 @@ impl State {
         self.graph.tick(now, cx);
     }
 
-    fn frame_every(&self, shown: Shown) -> Option<Duration> {
+    fn frame_every(&self, shown: Shown, now: Instant) -> Option<Duration> {
         match shown {
             Shown::Hidden => None,
-            _ if self.graph.animating() => Some(PULSE_FRAME),
+            _ if self.graph.animating(now) => Some(PULSE_FRAME),
             _ if !self.graph.flow_in_view() => None,
             Shown::Background => Some(BACKGROUND_FRAME),
             Shown::Focused => Some(FLOW_FRAME),
         }
     }
 
-    fn beats(&self, shown: Shown) -> Subscription<Msg> {
-        if let Some(every) = self.frame_every(shown) {
-            return time::every(every).map(Msg::Beat);
+    pub fn cause(&self, msg: &Msg) -> Cause {
+        match msg {
+            Msg::Beat(now) if self.graph.animating(*now) => Cause::Pulse,
+            Msg::Beat(_) if self.graph.flow_in_view() => Cause::Flow,
+            Msg::Beat(now) if self.graph.next_deadline(*now).is_some_and(|at| at <= *now) => Cause::Timer,
+            Msg::Beat(_) if self.graph.meters_active() => Cause::Meters,
+            Msg::Beat(_) => Cause::Timer,
+            Msg::Graph(GraphEvent::Bounds(_) | GraphEvent::FocusLost | GraphEvent::DrawnBy { .. }) => Cause::Window,
+            Msg::Graph(GraphEvent::Modifiers(_) | GraphEvent::KeyReleased(_)) => Cause::Keyboard,
+            Msg::Graph(_) => Cause::Mouse,
+            _ => Cause::Control,
         }
+    }
+
+    fn drawn_by(&self) -> String {
+        let software = self.graph.redraws.report(Instant::now()).software;
+        redraw_panel::drawn_by(software, crate::renderer::fell_back(), crate::renderer::card().as_ref(), crate::renderer::why_no_gpu().as_deref())
+    }
+
+    fn next_beat(&self, shown: Shown, now: Instant) -> Option<Duration> {
+        let deadline = || Some(self.graph.next_deadline(now)?.saturating_duration_since(now).max(SHORTEST_WAIT));
+        self.frame_every(shown, now).or_else(deadline)
+    }
+
+    fn beats(&self, shown: Shown) -> Subscription<Msg> {
         let now = Instant::now();
-        let deadline = self.graph.next_deadline(now).map(|at| {
-            time::every(at.saturating_duration_since(now).max(SHORTEST_WAIT)).map(Msg::Beat)
-        });
-        let meter_frame = if shown == Shown::Focused { METER_FRAME } else { BACKGROUND_FRAME };
+        let beat = self.next_beat(shown, now).map(|wait| time::every(wait).map(Msg::Beat));
+        if self.frame_every(shown, now).is_some() {
+            return Subscription::batch(beat);
+        }
         let meters = (shown != Shown::Hidden && self.graph.meters_active()).then(|| {
-            time::every(meter_frame).filter_map(|now| graph::meters::levels_moved().then_some(Msg::Beat(now)))
+            time::every(METER_FRAME).filter_map(|now| graph::meters::levels_moved().then_some(Msg::Beat(now)))
         });
-        Subscription::batch(deadline.into_iter().chain(meters))
+        Subscription::batch(beat.into_iter().chain(meters))
     }
 
     fn settle(&mut self, cx: &mut Cx) {
@@ -454,6 +500,7 @@ impl State {
 
     fn apply(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         match msg {
+            Msg::Graph(GraphEvent::DrawnBy { software }) => self.follow_renderer(software, cx),
             Msg::Graph(event) => self.graph.handle_event(event, cx),
             Msg::Beat(now) => self.beat(now, cx),
             Msg::AutoLayoutAll => {
@@ -501,6 +548,15 @@ impl State {
                 cx.ctl().toggle_patchbay_exclusive(!on);
             }
             Msg::ApplyRules => cx.ctl().apply_rules(),
+            Msg::ToggleRedraws => {
+                let on = !self.graph.redraws.on();
+                self.graph.redraws.turn(on, Instant::now());
+            }
+            Msg::CopyRedraws => {
+                let text = redraw_panel::as_text(&self.graph.redraws.report(Instant::now()), &self.drawn_by(), crate::renderer::gpu_missing());
+                self.toast("Copied the redraw numbers");
+                return iced::clipboard::write(text);
+            }
             Msg::ToggleSnap => {
                 let on = !self.graph.snap_to_grid;
                 self.graph.set_snap_to_grid_pref(on, cx);
@@ -518,7 +574,7 @@ impl State {
                 self.toast(format!("The renderer is set by {}", zestbay_core::RENDERER_ENV));
             }
             Msg::ToggleRenderer => {
-                let next = if crate::renderer::on_cpu() { "gpu" } else { "cpu" };
+                let next = if crate::renderer::asked_for_cpu() { "gpu" } else { "cpu" };
                 cx.ctl().set_preference("renderer".into(), next.into());
                 cx.act(Action::PreferencesChanged);
             }
@@ -681,7 +737,12 @@ impl State {
         let over_canvas = self.ui.over_canvas(&self.graph, vcx).map(|layer| layer.map(Msg::Ui));
         let auto_layout = self.graph.auto_layout_all_dialog.then(|| self.auto_layout_dialog(c));
         let canvas = graph::widget::view(&self.graph, Instant::now());
-        let body = widgets::layered(canvas, [over_canvas, auto_layout]);
+        let redraws = self
+            .graph
+            .redraws
+            .on()
+            .then(|| redraw_panel::view(c, &self.graph.redraws.report(Instant::now()), &self.drawn_by(), crate::renderer::gpu_missing()));
+        let body = widgets::layered(canvas, [over_canvas, redraws, auto_layout]);
         let window = column![
             toolbar::view(self, vcx, &bar),
             body,
@@ -778,11 +839,6 @@ impl State {
                 color: c.border_strong,
                 width: 1.0,
                 radius: radius::WINDOW.into(),
-            },
-            shadow: Shadow {
-                color: c.shadow_menu,
-                offset: Vector::new(0.0, c.shadow_menu_y),
-                blur_radius: c.shadow_menu_blur,
             },
             ..container::Style::default()
         });

@@ -3,7 +3,8 @@ use std::cmp::Ordering;
 use iced::alignment::{Horizontal, Vertical};
 use iced::mouse::ScrollDelta;
 use iced::widget::{button, canvas, column, container, mouse_area, opaque, pin, row, space, stack, text};
-use iced::{Border, Color, Element, Length, Padding};
+use iced::{Border, Color, Length, Padding};
+use crate::gui::Element;
 
 use super::controls::{fader, hclip, scroll_bar, MuteSlash, StripName};
 use super::{Hover, Msg, State};

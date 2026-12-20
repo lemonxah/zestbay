@@ -2,7 +2,8 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::Weight;
 use iced::widget::{column, container, mouse_area, responsive, row, space, stack, svg, text, Column};
-use iced::{Border, Color, Element, Length, Padding, Size};
+use iced::{Border, Color, Length, Padding, Size};
+use crate::gui::Element;
 
 use super::model::{self, CpuRow};
 use super::Msg;

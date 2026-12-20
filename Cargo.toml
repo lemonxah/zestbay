@@ -11,6 +11,11 @@ license = "MIT"
 zestbay-core = { path = "crates/zestbay-core" }
 zestbay-ctl = { path = "crates/zestbay-ctl" }
 iced = { version = "0.14", features = ["canvas", "advanced", "svg", "image", "lazy", "tokio"] }
+iced_renderer = { version = "0.14", default-features = false, features = ["wgpu-bare", "tiny-skia", "geometry", "image", "svg"] }
+iced_tiny_skia = { version = "0.14", default-features = false, features = ["geometry", "image", "svg"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+softbuffer = { version = "0.4", default-features = false }
+bytemuck = "1"
 
 pipewire = "0.10"
 libspa = "0.10"

@@ -3,14 +3,15 @@ use std::f32::consts::PI;
 use std::time::Instant;
 
 use iced::advanced::svg::Svg;
-use iced::alignment::Vertical;
 use iced::widget::canvas::path::Builder;
-use iced::widget::canvas::{Frame, LineCap, LineDash, LineJoin, Path, Stroke, Text};
-use iced::widget::text::{Alignment, Shaping};
-use iced::{Color, Font, Pixels, Point, Rectangle, Size, Vector};
+use iced::widget::canvas::{LineCap, LineDash, LineJoin, Path, Stroke};
+use crate::gui::Frame;
+use iced::widget::text::Alignment;
+use iced::{Color, Font, Point, Rectangle, Size, Vector};
 
 use super::meters::{level_fraction, meter_clip_frac, meter_hot_frac, DockFrame, MeterFrame, DOCK_BAR_H, DOCK_BAR_W};
 use super::nodes::{node_title, port_font, subgraph_count_tag, tag_font, title_font};
+use super::pen::Pen;
 use super::types::{BlockGeom, Button, FooterKey, NodeData, NodeLayout, PortData, PortPos, VolKind, WireId};
 use super::wires::WirePaint;
 use super::GraphView;
@@ -88,6 +89,8 @@ pub struct Bar {
     pub color: Color,
 }
 
+pub const GRID_DOT: f32 = 1.5;
+
 fn stack_levels(cards: &[Rectangle]) -> Vec<usize> {
     let mut levels: Vec<usize> = Vec::with_capacity(cards.len());
     for (i, card) in cards.iter().enumerate() {
@@ -101,24 +104,6 @@ fn stack_levels(cards: &[Rectangle]) -> Vec<usize> {
 pub fn tip_size(text: &str) -> (f32, f32) {
     let m = widgets::measure(text, widgets::SANS, TIP_SIZE);
     (m.width + 22.0, m.height + 16.0)
-}
-
-fn put_text(frame: &mut Frame, content: &str, at: Point, font: Font, size: f32, color: Color, align: Alignment) {
-    if content.is_empty() {
-        return;
-    }
-    frame.fill_text(Text {
-        content: content.to_string(),
-        position: at,
-        max_width: f32::INFINITY,
-        color,
-        size: Pixels(size),
-        font,
-        align_x: align,
-        align_y: Vertical::Center,
-        shaping: Shaping::Advanced,
-        ..Text::default()
-    });
 }
 
 pub fn draw_glyph(frame: &mut Frame, name: &str, x: f32, y: f32, size: f32, color: Color) {
@@ -223,15 +208,32 @@ impl GraphView {
             .nodes
             .iter()
             .filter(|n| !self.is_hidden_key(n.layout_key.as_deref()))
-            .filter_map(|n| {
-                let p = self.node_positions.get(&n.id)?;
-                Some((n.id, self.header_layout(n, p.x, p.y).truncated))
-            })
+            .filter_map(|n| Some((n.id, self.name_is_cut(n)?)))
             .collect();
         self.name_truncated = truncated;
         self.flow_paths = self.compute_flow_paths();
         self.update_scroll_bars();
         self.prune_node_caches();
+    }
+
+    pub(super) fn follow_view(&mut self) {
+        self.meter_frames = self.compute_meter_frames();
+        self.drag_wires = self.compute_drag_wires();
+        self.update_scroll_bars();
+    }
+
+    fn name_is_cut(&self, node: &NodeData) -> Option<bool> {
+        let p = self.node_positions.get(&node.id)?;
+        Some(self.header_layout(node, p.x, p.y).truncated)
+    }
+
+    pub(super) fn refresh_cards(&mut self, ids: &[u32]) {
+        for id in ids {
+            if let Some(cut) = self.find_node_data(*id).filter(|n| !self.is_hidden_key(n.layout_key.as_deref())).and_then(|n| self.name_is_cut(n)) {
+                self.name_truncated.insert(*id, cut);
+            }
+        }
+        self.repaint_nodes(ids.iter().copied());
     }
 
     fn compute_port_positions(&self) -> BTreeMap<u32, PortPos> {
@@ -511,35 +513,29 @@ impl GraphView {
     }
 
     pub fn draw_base(&self, frame: &mut Frame) {
-        let c = &self.colors;
-        frame.fill_rectangle(Point::ORIGIN, Size::new(self.width(), self.height()), c.bg_canvas);
         frame.with_save(|f| {
-            self.apply_view(f);
-            self.paint_grid(f);
+            f.scale(self.zoom);
             self.paint_links(f);
             self.paint_blocked_pairs(f);
         });
     }
 
-    fn paint_grid(&self, frame: &mut Frame) {
-        let v = self.visible_canvas();
+    pub fn grid_step(&self) -> f32 {
         let mut pitch = self.grid_size.max(1.0);
         while pitch * self.zoom < 10.0 {
             pitch *= 2.0;
         }
-        let dot = 1.5 / self.zoom;
-        let gx0 = (v.x / pitch).floor() * pitch;
-        let gy0 = (v.y / pitch).floor() * pitch;
-        let right = v.x + v.width;
-        let bottom = v.y + v.height;
-        let mut gx = gx0;
-        while gx <= right {
-            let mut gy = gy0;
-            while gy <= bottom {
-                frame.fill_rectangle(Point::new(gx, gy), Size::new(dot, dot), self.colors.grid_dot);
-                gy += pitch;
+        pitch * self.zoom
+    }
+
+    pub fn draw_grid(&self, frame: &mut Frame) {
+        let step = self.grid_step();
+        let count = |room: f32| (room / step).ceil() as u32 + 1;
+        for column in 0..count(self.width()) {
+            for row in 0..count(self.height()) {
+                let at = Point::new(column as f32 * step, row as f32 * step);
+                frame.fill_rectangle(at, Size::new(GRID_DOT, GRID_DOT), self.colors.grid_dot);
             }
-            gx += pitch;
         }
     }
 
@@ -635,6 +631,11 @@ impl GraphView {
         Some(Rectangle { x: a.x, y: a.y, width: w, height: h })
     }
 
+    pub fn node_place(&self, id: u32) -> Vector {
+        let p = self.node_positions.get(&id).copied().unwrap_or(Point::ORIGIN);
+        self.to_screen(p.x, p.y) - Point::ORIGIN
+    }
+
     pub fn node_is_drawn(&self, node: &NodeData) -> bool {
         if self.is_hidden_key(node.layout_key.as_deref()) {
             return false;
@@ -680,17 +681,18 @@ impl GraphView {
             .is_some_and(|c| now.duration_since(c.t) < super::viewport::CUE_PULSE)
     }
 
-    pub fn draw_node(&self, frame: &mut Frame, node: &NodeData, now: Instant) {
+    pub fn draw_node(&self, pen: &mut Pen, node: &NodeData, now: Instant) {
         let Some(p) = self.node_positions.get(&node.id).copied() else {
             return;
         };
-        frame.with_save(|f| {
-            self.apply_view(f);
-            self.paint_node(f, node, p.x, p.y, now);
-        });
+        pen.push_transform();
+        pen.translate(Vector::new(-p.x * self.zoom, -p.y * self.zoom));
+        pen.scale(self.zoom);
+        self.paint_node(pen, node, p.x, p.y, now);
+        pen.pop_transform();
     }
 
-    fn paint_node(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, now: Instant) {
+    fn paint_node(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, now: Instant) {
         let m = &self.metrics;
         let lay = self.node_layout(node);
         let nw = self.get_node_width(node.id);
@@ -736,14 +738,9 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_backdrop(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32, selected: bool, now: Instant) {
+    fn paint_backdrop(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32, selected: bool, now: Instant) {
         let c = &self.colors;
         let rc = self.metrics.radius_card;
-        for sh in 0..3 {
-            let s = sh as f32;
-            let path = round_rect(nx - s * 2.0, ny - s * 2.0 + c.shadow_node_y * 0.5, nw + s * 4.0, nh + s * 4.0, rc + s * 2.0);
-            f.fill(&path, fade(c.shadow_node, alpha * 0.35));
-        }
         if selected {
             f.stroke(&round_rect(nx - 2.5, ny - 2.5, nw + 5.0, nh + 5.0, rc + 2.5), stroke(fade(c.accent_ring, alpha), 3.0));
         }
@@ -764,7 +761,7 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_card(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32, selected: bool, is_subgraph: bool) {
+    fn paint_card(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32, selected: bool, is_subgraph: bool) {
         let c = &self.colors;
         let rc = self.metrics.radius_card;
         if is_subgraph {
@@ -788,7 +785,7 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_header(&self, f: &mut Frame, node: &NodeData, cat_color: Color, glyph: &str, nx: f32, ny: f32, nw: f32, alpha: f32, is_default: bool) {
+    fn paint_header(&self, f: &mut Pen, node: &NodeData, cat_color: Color, glyph: &str, nx: f32, ny: f32, nw: f32, alpha: f32, is_default: bool) {
         let c = &self.colors;
         let m = &self.metrics;
         let hdr = m.node_header;
@@ -810,20 +807,20 @@ impl GraphView {
         if is_default && let Some(right) = head.default_right {
             self.paint_default_chip(f, right, cy, alpha);
         }
-        put_text(f, &head.title, Point::new(head.title_x, cy + 0.5), title_font(), m.size_node_title, fade(c.text_primary, alpha), Alignment::Left);
+        f.put_text(&head.title, Point::new(head.title_x, cy + 0.5), title_font(), m.size_node_title, fade(c.text_primary, alpha), Alignment::Left);
         f.fill_rectangle(Point::new(nx + 1.0, ny + hdr), Size::new(nw - 2.0, 1.0), fade(c.border_hairline, alpha));
     }
 
-    fn paint_tag(&self, f: &mut Frame, text: &str, right: f32, cy: f32, alpha: f32) {
+    fn paint_tag(&self, f: &mut Pen, text: &str, right: f32, cy: f32, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let tw = widgets::text_width(text, tag_font(), m.size_node_tag) + 8.0;
         let th = 14.0;
         f.stroke(&round_rect(right - tw, cy - th / 2.0, tw, th, m.radius_tag), stroke(fade(c.border_strong, alpha), 1.0));
-        put_text(f, text, Point::new(right - tw / 2.0, cy + 0.5), tag_font(), m.size_node_tag, fade(c.text_muted, alpha), Alignment::Center);
+        f.put_text(text, Point::new(right - tw / 2.0, cy + 0.5), tag_font(), m.size_node_tag, fade(c.text_muted, alpha), Alignment::Center);
     }
 
-    fn paint_default_chip(&self, f: &mut Frame, right: f32, cy: f32, alpha: f32) {
+    fn paint_default_chip(&self, f: &mut Pen, right: f32, cy: f32, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let label = "default";
@@ -831,10 +828,10 @@ impl GraphView {
         let th = 16.0;
         f.fill(&round_rect(right - tw, cy - th / 2.0, tw, th, m.radius_tag), fade(c.accent_faint, alpha));
         f.fill(&circle(Point::new(right - tw + 7.0, cy), 2.5), fade(c.accent, alpha));
-        put_text(f, label, Point::new(right - tw + 12.0, cy + 0.5), tag_font(), m.size_node_tag, fade(c.accent, alpha), Alignment::Left);
+        f.put_text(label, Point::new(right - tw + 12.0, cy + 0.5), tag_font(), m.size_node_tag, fade(c.accent, alpha), Alignment::Left);
     }
 
-    fn paint_pin_button(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, alpha: f32) {
+    fn paint_pin_button(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, alpha: f32) {
         let c = &self.colors;
         let pinned = !node.key().is_empty() && self.pinned_nodes.contains(node.key());
         let hover = self.hovered(node.id, Button::Pin);
@@ -847,7 +844,7 @@ impl GraphView {
         draw_glyph(f, "pin", pr.x + 3.0, pr.y + 3.0, 12.0, fade(col, a));
     }
 
-    fn paint_ports_button(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, alpha: f32) {
+    fn paint_ports_button(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, alpha: f32) {
         let c = &self.colors;
         let fr = self.ports_rect(node, nx, ny);
         let filtering = self.is_connected_only(node);
@@ -864,7 +861,7 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_ports(&self, f: &mut Frame, node: &NodeData, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
+    fn paint_ports(&self, f: &mut Pen, node: &NodeData, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let row_h = m.node_port_row;
@@ -879,7 +876,7 @@ impl GraphView {
                 meter_channel += 1;
             }
             let label = if meter_row { meter_channel.to_string() } else { js_elide(&pin.name, port_font(), m.size_mono, label_w) };
-            put_text(f, &label, Point::new(nx + m.node_pad_x, py), port_font(), m.size_mono, fade(c.text_secondary, alpha), Alignment::Left);
+            f.put_text(&label, Point::new(nx + m.node_pad_x, py), port_font(), m.size_mono, fade(c.text_secondary, alpha), Alignment::Left);
             if meter_row {
                 let mb = self.meter_bar_rect(nw, i);
                 f.fill(&round_rect(nx + mb.x, ny + mb.y, mb.width, mb.height, mb.height / 2.0), fade(c.meter_track, alpha));
@@ -890,14 +887,14 @@ impl GraphView {
             let py = ny + ports_top + o as f32 * row_h + row_h / 2.0;
             if !is_meter {
                 let label = js_elide(&pout.name, port_font(), m.size_mono, label_w);
-                put_text(f, &label, Point::new(nx + nw - m.node_pad_x, py), port_font(), m.size_mono, fade(c.text_secondary, alpha), Alignment::Right);
+                f.put_text(&label, Point::new(nx + nw - m.node_pad_x, py), port_font(), m.size_mono, fade(c.text_secondary, alpha), Alignment::Right);
             }
             self.paint_pin(f, pout, node.id, nx + nw, py, selected, alpha);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_pin(&self, f: &mut Frame, port: &PortData, node_id: u32, cx: f32, cy: f32, node_selected: bool, alpha: f32) {
+    fn paint_pin(&self, f: &mut Pen, port: &PortData, node_id: u32, cx: f32, cy: f32, node_selected: bool, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let connected = self.connected_ports.contains(&port.id);
@@ -922,7 +919,7 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_toggle_row(&self, f: &mut Frame, node: &NodeData, lay: &NodeLayout, nx: f32, nw: f32, tr: Rectangle, alpha: f32) {
+    fn paint_toggle_row(&self, f: &mut Pen, node: &NodeData, lay: &NodeLayout, nx: f32, nw: f32, tr: Rectangle, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let hidden = lay.hidden_in + lay.hidden_out;
@@ -957,15 +954,15 @@ impl GraphView {
         } else {
             draw_glyph(f, "chevronDown", lx, cy - 4.0, 8.0, col);
         }
-        put_text(f, &label, Point::new(lx + 12.0, cy), font, size::BADGE, col, Alignment::Left);
+        f.put_text(&label, Point::new(lx + 12.0, cy), font, size::BADGE, col, Alignment::Left);
     }
 
-    fn footer_hairline(&self, f: &mut Frame, nx: f32, y: f32, nw: f32, alpha: f32) {
+    fn footer_hairline(&self, f: &mut Pen, nx: f32, y: f32, nw: f32, alpha: f32) {
         f.fill_rectangle(Point::new(nx + 1.0, y), Size::new(nw - 2.0, 1.0), fade(self.colors.border_hairline, alpha));
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_subgraph_footer(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
+    fn paint_subgraph_footer(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         self.footer_hairline(f, nx, ny + nh - m.node_footer, nw, alpha);
@@ -986,7 +983,7 @@ impl GraphView {
         f.fill(&round_rect(bb.x, bb.y, bb.width, bb.height, radius::SMALL), fade(fill, alpha));
         let font = widgets::sans(if own { widgets::SEMIBOLD } else { widgets::MEDIUM });
         let col = if own || inherited { c.bypass } else { c.text_muted };
-        put_text(f, "Bypass", Point::new(bb.x + bb.width / 2.0, bb.y + bb.height / 2.0 + 0.5), font, 11.0, fade(col, alpha), Alignment::Center);
+        f.put_text("Bypass", Point::new(bb.x + bb.width / 2.0, bb.y + bb.height / 2.0 + 0.5), font, 11.0, fade(col, alpha), Alignment::Center);
         let hover_o = self.hovered(node.id, Button::Open);
         f.fill(&round_rect(ob.x, ob.y, ob.width, ob.height, radius::SMALL), fade(if hover_o { c.subtle_hover } else { c.bg_subtle }, alpha));
         let font = widgets::sans(widgets::MEDIUM);
@@ -994,10 +991,10 @@ impl GraphView {
         let open_w = 12.0 + 6.0 + widgets::text_width(&open, font, 11.0);
         let ox = ob.x + (ob.width - open_w) / 2.0;
         draw_glyph(f, "enter", ox, ob.y + (ob.height - 12.0) / 2.0, 12.0, fade(c.text_icon, alpha));
-        put_text(f, &open, Point::new(ox + 18.0, ob.y + ob.height / 2.0 + 0.5), font, 11.0, fade(c.text_icon, alpha), Alignment::Left);
+        f.put_text(&open, Point::new(ox + 18.0, ob.y + ob.height / 2.0 + 0.5), font, 11.0, fade(c.text_icon, alpha), Alignment::Left);
     }
 
-    fn paint_preset_row(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nh: f32, alpha: f32) {
+    fn paint_preset_row(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nh: f32, alpha: f32) {
         let c = &self.colors;
         let info = self.preset_info.get(&node.id).cloned().unwrap_or_default();
         let pr = self.preset_rects(node, nx, ny, nh);
@@ -1016,7 +1013,7 @@ impl GraphView {
         let font = widgets::sans(widgets::MEDIUM);
         let shown = js_elide(&label, font, 11.0, n.width - 12.0 - 18.0);
         let col = if has_name { c.text_primary } else { c.text_muted };
-        put_text(f, &shown, Point::new(n.x + 8.0, n.y + n.height / 2.0 + 0.5), font, 11.0, fade(col, alpha), Alignment::Left);
+        f.put_text(&shown, Point::new(n.x + 8.0, n.y + n.height / 2.0 + 0.5), font, 11.0, fade(col, alpha), Alignment::Left);
         let chx = n.x + n.width - 12.0;
         let chy = n.y + n.height / 2.0;
         let chevron = Path::new(|p| {
@@ -1027,11 +1024,11 @@ impl GraphView {
         f.stroke(&chevron, stroke(fade(c.text_icon, alpha), 1.5));
         let s = pr.save;
         f.fill(&round_rect(s.x, s.y, s.width, s.height, radius::SMALL), fade(if hover_save { c.subtle_hover } else { c.bg_subtle }, alpha));
-        put_text(f, "Save", Point::new(s.x + s.width / 2.0, s.y + s.height / 2.0 + 0.5), font, 11.0, fade(c.text_icon, alpha), Alignment::Center);
+        f.put_text("Save", Point::new(s.x + s.width / 2.0, s.y + s.height / 2.0 + 0.5), font, 11.0, fade(c.text_icon, alpha), Alignment::Center);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_plugin_footer(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
+    fn paint_plugin_footer(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         self.footer_hairline(f, nx, ny + nh - m.node_footer, nw, alpha);
@@ -1095,15 +1092,15 @@ impl GraphView {
                 } else {
                     f.stroke(&dot, stroke(col, 1.25));
                 }
-                put_text(f, txt, Point::new(gx + 11.0, r.y + r.height / 2.0 + 0.5), font, 11.0, col, Alignment::Left);
+                f.put_text(txt, Point::new(gx + 11.0, r.y + r.height / 2.0 + 0.5), font, 11.0, col, Alignment::Left);
             } else {
-                put_text(f, txt, Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0 + 0.5), font, 11.0, col, Alignment::Center);
+                f.put_text(txt, Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0 + 0.5), font, 11.0, col, Alignment::Center);
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_profile_row(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
+    fn paint_profile_row(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, alpha: f32) {
         let c = &self.colors;
         let pr = self.profile_rect(node, nx, ny, nh);
         let b = pr.b;
@@ -1113,12 +1110,12 @@ impl GraphView {
         draw_glyph(f, "settings", b.x + 6.0, b.y + (b.height - 12.0) / 2.0, 12.0, fade(c.text_icon, alpha));
         let font = widgets::sans(widgets::MEDIUM);
         let label = js_elide(&self.current_profile_label(node), font, 11.0, b.width - 24.0 - 18.0);
-        put_text(f, &label, Point::new(b.x + 24.0, b.y + b.height / 2.0 + 0.5), font, 11.0, fade(c.text_primary, alpha), Alignment::Left);
+        f.put_text(&label, Point::new(b.x + 24.0, b.y + b.height / 2.0 + 0.5), font, 11.0, fade(c.text_primary, alpha), Alignment::Left);
         draw_glyph(f, "chevronDown", b.x + b.width - 14.0, b.y + (b.height - 8.0) / 2.0, 8.0, fade(c.text_muted, alpha));
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_volume_row(&self, f: &mut Frame, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, kind: VolKind, alpha: f32) {
+    fn paint_volume_row(&self, f: &mut Pen, node: &NodeData, nx: f32, ny: f32, nw: f32, nh: f32, kind: VolKind, alpha: f32) {
         let c = &self.colors;
         let vr = self.volume_rects(node, nx, ny, nh, kind);
         let vol = self.node_volume(node, kind);
@@ -1147,7 +1144,7 @@ impl GraphView {
             f.stroke(&slash, stroke(fade(c.text_destructive, alpha), 1.6));
         }
         if kind == VolKind::Hw {
-            put_text(f, "HW", Point::new(vr.tag.x, vr.tag.y + 0.5), widgets::mono(widgets::SEMIBOLD), size::BADGE, fade(c.text_muted, alpha), Alignment::Left);
+            f.put_text("HW", Point::new(vr.tag.x, vr.tag.y + 0.5), widgets::mono(widgets::SEMIBOLD), size::BADGE, fade(c.text_muted, alpha), Alignment::Left);
         }
         let t = vr.track;
         f.fill(&round_rect(t.x, t.y, t.width, t.height, t.height / 2.0), fade(c.border_strong, alpha));
@@ -1179,7 +1176,7 @@ impl GraphView {
             format!("{}%", super::wires::js_round(vol * 100.0) as i64)
         };
         let col = if muted { c.text_disabled } else { c.text_secondary };
-        put_text(f, &text, Point::new(vr.text.x, vr.text.y + 0.5), widgets::MONO, size::BADGE, fade(col, alpha), Alignment::Right);
+        f.put_text(&text, Point::new(vr.text.x, vr.text.y + 0.5), widgets::MONO, size::BADGE, fade(col, alpha), Alignment::Right);
     }
 
     pub fn draw_overlay(&self, frame: &mut Frame) {

@@ -8,7 +8,8 @@ use iced::keyboard::{key, Key, Modifiers};
 use iced::widget::operation::{self, AbsoluteOffset};
 use iced::widget::scrollable::Viewport;
 use iced::widget::{button, column, container, mouse_area, pin, row, space, stack, text, Id};
-use iced::{window, Border, Color, Element, Length, Padding, Size, Subscription, Task};
+use iced::{window, Border, Color, Length, Padding, Size, Subscription, Task};
+use crate::gui::Element;
 
 use self::catalog::{Entry, FORMATS, TEMPLATES_FORMAT};
 use crate::gui::screen::{window_settings, Action, Cx, GraphCommand, Vcx, Window};
@@ -649,7 +650,6 @@ impl State {
                     width: 1.0,
                     radius: radius::CARD.into(),
                 },
-                shadow: widgets::shadow_menu(c),
                 text_color: Some(c.text_primary),
                 ..container::Style::default()
             });

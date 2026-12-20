@@ -57,7 +57,9 @@ pub(super) fn init_logging(log_filter: Option<&str>) {
         Some(filter) => builder.parse_filters(filter),
         None => builder.parse_env(env_logger::Env::default().default_filter_or("info")),
     };
-    builder.init();
+    let logger = builder.build();
+    log::set_max_level(logger.filter().max(log::LevelFilter::Info));
+    let _ = log::set_boxed_logger(Box::new(crate::renderer::CardWatcher(logger)));
 }
 
 pub(super) fn apply_storage_flags(cli: &Cli) {

@@ -1,6 +1,7 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, responsive, row, space, text, Column};
-use iced::{Border, Element, Length, Padding, Size};
+use iced::{Border, Length, Padding, Size};
+use crate::gui::Element;
 
 use super::model::{self, Backup, Rule, NODE_TYPES};
 use super::{Dialog, Msg, State, BACKUP_NAME_FIELD, SOURCE_FIELD, TARGET_FIELD};
@@ -453,7 +454,6 @@ fn dialog_frame<'a>(
                 width: 1.0,
                 radius: radius::WINDOW.into(),
             },
-            shadow: widgets::shadow_menu(c),
             text_color: Some(c.text_primary),
             ..container::Style::default()
         })

@@ -1,6 +1,7 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{button, column, container, mouse_area, pin, row, space, stack, svg, text};
-use iced::{Border, Color, Element, Length, Padding};
+use iced::{Border, Color, Length, Padding};
+use crate::gui::Element;
 
 use super::controls::scroll_bar;
 use super::{mixer, Hover, Msg, State};

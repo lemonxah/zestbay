@@ -15,6 +15,7 @@ depends=(
   'dbus'
   'wayland'
   'libxkbcommon'
+  'libxkbcommon-x11'
   'libglvnd'
   'vulkan-icd-loader'
   'libxcursor'

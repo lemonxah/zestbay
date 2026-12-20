@@ -3,8 +3,10 @@ use iced::advanced::renderer::{self, Quad, Renderer as _};
 use iced::advanced::widget::{self, tree, Tree, Widget};
 use iced::advanced::{mouse, overlay, Clipboard, Shell};
 use iced::mouse::ScrollDelta;
-use iced::widget::canvas::{self, Frame, Geometry, LineCap, Path, Stroke};
-use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::widget::canvas::{self, LineCap, Path, Stroke};
+use crate::gui::{Frame, Geometry};
+use iced::{Border, Color, Event, Length, Point, Rectangle, Size, Vector};
+use crate::gui::Element;
 
 use crate::gui::theme::{dim, Colors};
 use crate::gui::widgets;
@@ -85,7 +87,7 @@ struct BarState {
     last: Option<f32>,
 }
 
-impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ScrollBar<'_, M> {
+impl<M: Clone> Widget<M, iced::Theme, crate::gui::Renderer> for ScrollBar<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<BarState>()
     }
@@ -102,7 +104,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ScrollBar<'_, M> {
         }
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &crate::gui::Renderer, limits: &layout::Limits) -> layout::Node {
         let s = self.size();
         layout::Node::new(limits.resolve(s.width, s.height, Size::ZERO))
     }
@@ -113,7 +115,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ScrollBar<'_, M> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _renderer: &iced::Renderer,
+        _renderer: &crate::gui::Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
         _viewport: &Rectangle,
@@ -179,7 +181,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ScrollBar<'_, M> {
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
-        _renderer: &iced::Renderer,
+        _renderer: &crate::gui::Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<BarState>();
         if cursor.is_over(layout.bounds()) || state.offset.is_some() {
@@ -192,7 +194,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ScrollBar<'_, M> {
     fn draw(
         &self,
         tree: &Tree,
-        renderer: &mut iced::Renderer,
+        renderer: &mut crate::gui::Renderer,
         _theme: &iced::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
@@ -294,7 +296,7 @@ struct FaderState {
     last: f32,
 }
 
-impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Fader<'_, M> {
+impl<M: Clone> Widget<M, iced::Theme, crate::gui::Renderer> for Fader<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<FaderState>()
     }
@@ -307,7 +309,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Fader<'_, M> {
         Size::new(Length::Fixed(24.0), Length::Fill)
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &crate::gui::Renderer, limits: &layout::Limits) -> layout::Node {
         layout::Node::new(limits.resolve(Length::Fixed(24.0), Length::Fill, Size::ZERO))
     }
 
@@ -317,7 +319,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Fader<'_, M> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _renderer: &iced::Renderer,
+        _renderer: &crate::gui::Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
         _viewport: &Rectangle,
@@ -382,7 +384,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Fader<'_, M> {
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
-        _renderer: &iced::Renderer,
+        _renderer: &crate::gui::Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<FaderState>();
         if cursor.is_over(layout.bounds()) || state.dragging {
@@ -395,7 +397,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Fader<'_, M> {
     fn draw(
         &self,
         tree: &Tree,
-        renderer: &mut iced::Renderer,
+        renderer: &mut crate::gui::Renderer,
         _theme: &iced::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
@@ -456,7 +458,7 @@ pub fn hclip<'a, M>(content: impl Into<Element<'a, M>>, offset: f32, width: f32,
     HClip { content: content.into(), offset, width, height }
 }
 
-impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
+impl<M> Widget<M, iced::Theme, crate::gui::Renderer> for HClip<'_, M> {
     fn tag(&self) -> tree::Tag {
         self.content.as_widget().tag()
     }
@@ -477,7 +479,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
         Size::new(Length::Fixed(self.width), Length::Fixed(self.height))
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, tree: &mut Tree, renderer: &crate::gui::Renderer, limits: &layout::Limits) -> layout::Node {
         let child = self
             .content
             .as_widget_mut()
@@ -491,7 +493,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
         &mut self,
         tree: &mut Tree,
         layout: Layout<'_>,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         operation: &mut dyn widget::Operation,
     ) {
         if let Some(child) = layout.children().next() {
@@ -505,7 +507,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
@@ -523,7 +525,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
     ) -> mouse::Interaction {
         let cursor = if cursor.is_over(layout.bounds()) { cursor } else { cursor.levitate() };
         match layout.children().next() {
@@ -535,7 +537,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
     fn draw(
         &self,
         tree: &Tree,
-        renderer: &mut iced::Renderer,
+        renderer: &mut crate::gui::Renderer,
         theme: &iced::Theme,
         style: &renderer::Style,
         layout: Layout<'_>,
@@ -556,10 +558,10 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HClip<'_, M> {
         &'b mut self,
         tree: &'b mut Tree,
         layout: Layout<'b>,
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+    ) -> Option<overlay::Element<'b, M, iced::Theme, crate::gui::Renderer>> {
         let child = layout.children().next()?;
         self.content.as_widget_mut().overlay(tree, child, renderer, viewport, translation)
     }
@@ -577,13 +579,13 @@ pub struct StripName {
     pub color: Color,
 }
 
-impl<M> canvas::Program<M> for StripName {
+impl<M> canvas::Program<M, iced::Theme, crate::gui::Renderer> for StripName {
     type State = ();
 
     fn draw(
         &self,
         _state: &(),
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         _theme: &iced::Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
@@ -615,13 +617,13 @@ pub struct MuteSlash {
     pub color: Color,
 }
 
-impl<M> canvas::Program<M> for MuteSlash {
+impl<M> canvas::Program<M, iced::Theme, crate::gui::Renderer> for MuteSlash {
     type State = ();
 
     fn draw(
         &self,
         _state: &(),
-        renderer: &iced::Renderer,
+        renderer: &crate::gui::Renderer,
         _theme: &iced::Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,

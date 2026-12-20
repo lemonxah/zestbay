@@ -1,6 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, space, text};
-use iced::{Element, Length, Padding, Task};
+use iced::{Length, Padding, Task};
+use crate::gui::Element;
 
 use super::{Msg, State, FIELD_ID};
 use crate::gui::graph::history::counted;

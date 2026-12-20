@@ -23,6 +23,7 @@ Requires:       pipewire
 Requires:       alsa-lib
 Requires:       libwayland-client
 Requires:       libxkbcommon
+Requires:       libxkbcommon-x11
 Requires:       mesa-libEGL
 Requires:       vulkan-loader
 Requires:       libXcursor

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use iced::advanced::graphics::color::pack;
 use iced::advanced::graphics::mesh::{Indexed, Mesh, SolidVertex2D};
-use iced::widget::canvas::Frame;
+use crate::gui::Frame;
 use iced::{Color, Point, Rectangle, Size, Transformation};
 
 use super::paint::circle;
@@ -128,7 +128,7 @@ fn wave(phase: f64) -> f32 {
     phase.rem_euclid(TAU).sin() as f32
 }
 
-fn mix(from: Color, to: Color, by: f32) -> Color {
+pub(super) fn mix(from: Color, to: Color, by: f32) -> Color {
     let part = |a: f32, b: f32| a + (b - a) * by;
     Color { r: part(from.r, to.r), g: part(from.g, to.g), b: part(from.b, to.b), a: 1.0 }
 }

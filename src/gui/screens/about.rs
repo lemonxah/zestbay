@@ -4,7 +4,8 @@ use iced::alignment::Horizontal;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{column, container, mouse_area, rich_text, row, span, text, Column};
-use iced::{window, Element, Font, Length, Padding, Size, Subscription, Task};
+use iced::{window, Font, Length, Padding, Size, Subscription, Task};
+use crate::gui::Element;
 
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size, Colors};

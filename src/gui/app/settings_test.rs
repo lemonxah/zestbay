@@ -10,6 +10,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 use serde_json::{Value, json};
 
 use super::{App, Message, Target};
+use crate::gui::graph::GraphEvent;
 use crate::gui::main_window;
 use crate::gui::screen::Window;
 use crate::gui::screens::preferences::Msg;
@@ -25,12 +26,12 @@ const NOT_IN_THE_WINDOW: [&str; 3] = ["patchbay_exclusive", "hidden_hw_volume", 
 struct Desk {
     app: App,
     id: window::Id,
-    renderer: iced::Renderer,
+    renderer: crate::gui::Renderer,
     cache: Option<Cache>,
 }
 
-fn renderer() -> iced::Renderer {
-    let mut future = pin!(iced::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
+fn renderer() -> crate::gui::Renderer {
+    let mut future = pin!(crate::gui::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
     match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(Some(renderer)) => renderer,
         _ => panic!("the software renderer could not start"),
@@ -299,6 +300,42 @@ fn check_renderer_switch(desk: &mut Desk) {
         assert_eq!(desk.app.main.graph.flow, !cpu);
         assert_eq!(desk.prefs()["flow"], true);
     }
+    let polls_with_new_node = [false, true].map(|new_node| {
+        desk.app.main.graph.cue_running = new_node;
+        desk.app.needs_steady_polls()
+    });
+    assert_eq!(polls_with_new_node[0], polls_with_new_node[1], "a new node keeps ZestBay checking for changes");
+    let drawn_by = |d: &mut Desk, software| {
+        let before = shown(d);
+        let _ = d.app.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
+        assert_eq!(before, shown(d));
+        assert_eq!([crate::renderer::on_cpu(), crate::renderer::fell_back()], [software; 2]);
+        assert_eq!(d.app.main.graph.flow, !software);
+        assert_eq!([&d.prefs()["flow"], &d.prefs()["renderer"]], [&json!(true), &json!("gpu")]);
+    };
+    for software in [false, true, true, false, true] {
+        drawn_by(desk, software);
+    }
+    assert!(desk.app.main.graph.toast.is_some());
+    for next in ["cpu", "gpu"] {
+        let _ = desk.app.update(toggle());
+        assert_eq!(desk.prefs()["renderer"], next);
+        assert!(!crate::renderer::fell_back());
+        assert_eq!(desk.app.main.graph.flow, next == "gpu");
+    }
+    let pretend = "AdapterInfo {\n    name: \"llvmpipe\",\n    device_type: Cpu,\n}";
+    crate::renderer::watch(&format!("Available adapters: [\n{pretend}]"));
+    crate::renderer::watch(&format!("Selected: {pretend}"));
+    let before = shown(desk);
+    for software in [false, false, true] {
+        let _ = desk.app.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
+        assert!(crate::renderer::fell_back() && crate::renderer::on_cpu() && !desk.app.main.graph.flow);
+        assert_eq!(desk.prefs()["renderer"], "gpu");
+    }
+    let after = shown(desk);
+    assert!(before.0 != after.0 && before.1 != after.1);
+    crate::renderer::watch("Available adapters: []");
+    assert!(crate::renderer::card().is_none());
 }
 
 fn check_plugin_folders(desk: &mut Desk, home: &Path) {

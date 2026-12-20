@@ -1,6 +1,7 @@
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, pin, row, space, stack, text};
-use iced::{Element, Length, Padding, Point};
+use iced::{Length, Padding, Point};
+use crate::gui::Element;
 
 use crate::gui::graph::flow::FlowStyle;
 use super::field_watch::watch;
@@ -315,6 +316,7 @@ pub fn menu(state: &State, vcx: &Vcx, bar: &Bar, kind: MenuKind) -> Menu {
                 MenuItem::new("Extensions\u{2026}").on(Msg::OpenWindow(Window::Extensions)).entry(),
                 MenuItem::new("MIDI mappings\u{2026}").on(Msg::OpenWindow(Window::MidiMappings)).entry(),
                 MenuItem::new("CPU usage\u{2026}").on(Msg::OpenWindow(Window::CpuOverlay)).entry(),
+                MenuItem::new("Show redraws").toggle(g.redraws.on()).on(Msg::ToggleRedraws).entry(),
                 MenuEntry::Separator,
                 MenuItem::new("Restart PipeWire\u{2026}").on(Msg::OpenRestart).entry(),
                 MenuEntry::Separator,

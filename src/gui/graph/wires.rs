@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 use iced::widget::canvas::path::Builder;
-use iced::widget::canvas::{Frame, Path, Stroke, gradient, stroke};
+use iced::widget::canvas::{Path, Stroke, gradient, stroke};
+use crate::gui::Frame;
 use iced::{Color, Point};
 
+use super::flow::mix;
 use super::types::{PortPos, WireId};
 use super::GraphView;
 
@@ -12,6 +15,10 @@ pub const WIRE_BEND_COST: f32 = 30.0;
 pub const WIRE_STUB: f32 = 16.0;
 pub const WIRE_CORNER: f32 = 8.0;
 pub const WIRE_LANE_GAP: f32 = 10.0;
+const SHADES: f32 = 16.0;
+const SHADE_STEP: f32 = 8.0;
+const CORNER_STEPS: usize = 5;
+const SHADE_SAMPLE: f32 = 6.0;
 
 pub type Pt = [f32; 2];
 
@@ -51,6 +58,82 @@ pub enum WirePaint {
 impl From<Color> for WirePaint {
     fn from(c: Color) -> Self {
         WirePaint::Solid(c)
+    }
+}
+
+fn samples(pts: &[Pt], step: f32) -> Vec<Pt> {
+    let mut out = vec![pts[0]];
+    for w in pts.windows(2) {
+        let [ax, ay] = w[0];
+        let (dx, dy) = (w[1][0] - ax, w[1][1] - ay);
+        let n = (dx.hypot(dy) / step).ceil().max(1.0) as usize;
+        out.extend((1..=n).map(|k| k as f32 / n as f32).map(|f| [ax + dx * f, ay + dy * f]));
+    }
+    out
+}
+
+fn rounded(pts: &[Pt], radius: f32) -> Vec<Pt> {
+    let mut out = vec![pts[0]];
+    for w in pts.windows(3) {
+        let (p, q, n) = (w[0], w[1], w[2]);
+        let (before, after) = ((q[0] - p[0]).hypot(q[1] - p[1]), (n[0] - q[0]).hypot(n[1] - q[1]));
+        let r = radius.min(before / 2.0).min(after / 2.0);
+        if r <= 0.5 {
+            out.push(q);
+            continue;
+        }
+        let (ix, iy) = ((q[0] - p[0]) / before, (q[1] - p[1]) / before);
+        let (ox, oy) = ((n[0] - q[0]) / after, (n[1] - q[1]) / after);
+        for k in 0..=CORNER_STEPS {
+            let (sin, cos) = (k as f32 / CORNER_STEPS as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+            let (back, on) = (r * (1.0 - sin), r * (1.0 - cos));
+            out.push([q[0] - ix * back + ox * on, q[1] - iy * back + oy * on]);
+        }
+    }
+    out.push(pts[pts.len() - 1]);
+    out
+}
+
+fn shade_count([a, b]: [Color; 2]) -> f32 {
+    let gap = [a.r - b.r, a.g - b.g, a.b - b.b, a.a - b.a].into_iter().fold(0.0, |most: f32, v| most.max(v.abs()));
+    (gap * 255.0 / SHADE_STEP).ceil().clamp(1.0, SHADES)
+}
+
+fn shades(pts: &[Pt], count: f32) -> Vec<(f32, Vec<Pt>)> {
+    let (Some(a), Some(b)) = (pts.first(), pts.last()) else {
+        return Vec::new();
+    };
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let span = (dx * dx + dy * dy).max(1.0);
+    let mut out: Vec<(f32, Vec<Pt>)> = Vec::new();
+    for w in pts.windows(2) {
+        let (mx, my) = ((w[0][0] + w[1][0]) / 2.0 - a[0], (w[0][1] + w[1][1]) / 2.0 - a[1]);
+        let along = ((mx * dx + my * dy) / span).clamp(0.0, 1.0);
+        let shade = ((along * count).floor() + 0.5).min(count - 0.5) / count;
+        match out.last_mut().filter(|(last, _)| *last == shade) {
+            Some((_, piece)) => {
+                if let [.., p, q] = piece[..]
+                    && ((q[0] - p[0]) * (w[1][1] - q[1]) - (q[1] - p[1]) * (w[1][0] - q[0])).abs() < 0.001
+                {
+                    piece.pop();
+                }
+                piece.push(w[1]);
+            }
+            None => out.push((shade, w.to_vec())),
+        }
+    }
+    out
+}
+
+fn draw_shades(frame: &mut Frame, pts: &[Pt], ends: [Color; 2], width: f32) {
+    for (by, piece) in shades(pts, shade_count(ends)) {
+        let path = Path::new(|p| {
+            p.move_to(Point::from(piece[0]));
+            piece[1..].iter().for_each(|q| p.line_to(Point::from(*q)));
+        });
+        let alpha = ends[0].a + (ends[1].a - ends[0].a) * by;
+        let style = Color { a: alpha, ..mix(ends[0], ends[1], by) }.into();
+        frame.stroke(&path, Stroke { style, width, line_join: stroke::LineJoin::Round, ..Stroke::default() });
     }
 }
 
@@ -130,6 +213,22 @@ fn inside_obstacle(obs: &[Obstacle], x: f32, y: f32) -> bool {
         .any(|r| x > r.l + e && x < r.r - e && y > r.t + e && y < r.b - e)
 }
 
+fn middles(places: &[f32]) -> Vec<f32> {
+    places.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect()
+}
+
+fn within(places: &[f32], low: f32, high: f32) -> Range<usize> {
+    let e = 0.5;
+    let start = places.partition_point(|v| *v <= low + e);
+    start..places.partition_point(|v| *v < high - e).max(start)
+}
+
+fn mark(cells: &mut [bool], width: usize, columns: &Range<usize>, rows: &Range<usize>, value: bool) {
+    for row in rows.clone() {
+        cells[row * width..][columns.clone()].fill(value);
+    }
+}
+
 pub fn grid_route(sx: f32, sy: f32, ex: f32, ey: f32, obs: &[Obstacle]) -> Option<Vec<Pt>> {
     let mut xs = vec![sx, ex];
     let mut ys = vec![sy, ey];
@@ -163,17 +262,16 @@ pub fn grid_route(sx: f32, sy: f32, ex: f32, ey: f32, obs: &[Obstacle]) -> Optio
     let mut blocked = vec![false; cells];
     let mut h_ok = vec![false; cells];
     let mut v_ok = vec![false; cells];
-    for j in 0..ny {
-        for i in 0..nx {
-            let id = j * nx + i;
-            blocked[id] = inside_obstacle(obs, xs[i], ys[j]);
-            if i + 1 < nx {
-                h_ok[id] = !inside_obstacle(obs, (xs[i] + xs[i + 1]) / 2.0, ys[j]);
-            }
-            if j + 1 < ny {
-                v_ok[id] = !inside_obstacle(obs, xs[i], (ys[j] + ys[j + 1]) / 2.0);
-            }
-        }
+    for line in h_ok.chunks_mut(nx) {
+        line[..nx - 1].fill(true);
+    }
+    v_ok[..cells - nx].fill(true);
+    let (mid_xs, mid_ys) = (middles(&xs), middles(&ys));
+    for o in obs {
+        let (columns, rows) = (within(&xs, o.l, o.r), within(&ys, o.t, o.b));
+        mark(&mut blocked, nx, &columns, &rows, true);
+        mark(&mut h_ok, nx, &within(&mid_xs, o.l, o.r), &rows, false);
+        mark(&mut v_ok, nx, &columns, &within(&mid_ys, o.t, o.b), false);
     }
     let mut prev = vec![-1i64; cells * 4];
     let grid = Grid { xs: &xs, ys: &ys, blocked: &blocked, h_ok: &h_ok, v_ok: &v_ok };
@@ -373,6 +471,7 @@ pub fn route_ortho(x1: f32, y1: f32, x2: f32, y2: f32, obs: &[Obstacle]) -> Opti
     full
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn plan_ortho(
     x1: f32,
     y1: f32,
@@ -381,9 +480,11 @@ pub fn plan_ortho(
     lane: f32,
     obs: &[Obstacle],
     prev: Option<&Route>,
+    fresh: &[Obstacle],
 ) -> Option<Route> {
     let simple = ortho_points(x1, y1, x2, y2, lane);
-    if !path_blocked(&simple, x1, x2, obs) {
+    let known = prev.is_some_and(|p| !p.routed && p.pts == simple && p.x1 == x1 && p.x2 == x2);
+    if !path_blocked(&simple, x1, x2, if known { fresh } else { obs }) {
         return Some(Route { x1, y1, x2, y2, base: Vec::new(), pts: simple, routed: false });
     }
     let base = match prev {
@@ -393,7 +494,7 @@ pub fn plan_ortho(
                 && p.y1 == y1
                 && p.x2 == x2
                 && p.y2 == y2
-                && !path_blocked(&p.base, x1, x2, obs) =>
+                && !path_blocked(&p.base, x1, x2, fresh) =>
         {
             p.base.clone()
         }
@@ -411,8 +512,8 @@ struct Seg {
 }
 
 pub fn nudge_routes(routes: &mut [Route], obs: &[Obstacle]) {
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: HashMap<String, Vec<Seg>> = HashMap::new();
+    let mut order: Vec<(bool, i64)> = Vec::new();
+    let mut groups: HashMap<(bool, i64), Vec<Seg>> = HashMap::new();
     for (ri, route) in routes.iter().enumerate() {
         let pts = &route.pts;
         let mut k = 1;
@@ -420,20 +521,17 @@ pub fn nudge_routes(routes: &mut [Route], obs: &[Obstacle]) {
             let a = pts[k];
             let b = pts[k + 1];
             let vertical = (a[0] - b[0]).abs() < 0.01;
-            let key = format!(
-                "{}{}",
-                if vertical { "v" } else { "h" },
-                js_round(if vertical { a[0] } else { a[1] })
-            );
+            let key = (vertical, js_round(if vertical { a[0] } else { a[1] }) as i64);
             let (lo, hi) = if vertical {
                 (a[1].min(b[1]), a[1].max(b[1]))
             } else {
                 (a[0].min(b[0]), a[0].max(b[0]))
             };
-            if !groups.contains_key(&key) {
-                order.push(key.clone());
+            let group = groups.entry(key).or_default();
+            if group.is_empty() {
+                order.push(key);
             }
-            groups.entry(key).or_default().push(Seg { route: ri, k, vertical, lo, hi });
+            group.push(Seg { route: ri, k, vertical, lo, hi });
             k += 1;
         }
     }
@@ -594,13 +692,13 @@ impl GraphView {
             return;
         }
         let obs = self.wire_obstacles();
+        let fresh: Vec<Obstacle> = obs.iter().filter(|o| !self.wire_obstacle_cache.contains(o)).copied().collect();
         let prev = std::mem::take(&mut self.wire_routes);
         let mut next: HashMap<WireId, Route> = prev
             .iter()
             .filter(|(k, _)| !matches!(k, WireId::Link(_)))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        let mut routed_ids: Vec<u32> = Vec::new();
         let mut planned: Vec<(u32, Route)> = Vec::new();
         for link in &self.links {
             let (Some(a), Some(b)) = (positions.get(&link.output_port_id), positions.get(&link.input_port_id)) else {
@@ -610,19 +708,16 @@ impl GraphView {
                 continue;
             }
             let wid = WireId::Link(link.id);
-            let Some(r) = plan_ortho(a.cx, a.cy, b.cx, b.cy, self.wire_lane(Some(&wid)), &obs, prev.get(&wid)) else {
+            let Some(r) = plan_ortho(a.cx, a.cy, b.cx, b.cy, self.wire_lane(Some(&wid)), &obs, prev.get(&wid), &fresh) else {
                 continue;
             };
-            if r.routed {
-                routed_ids.push(link.id);
-            }
             planned.push((link.id, r));
         }
         if self.wire_style == "circuit" {
             let mut routed: Vec<Route> = Vec::new();
             let mut slots: Vec<usize> = Vec::new();
-            for (i, (id, r)) in planned.iter().enumerate() {
-                if routed_ids.contains(id) {
+            for (i, (_, r)) in planned.iter().enumerate() {
+                if r.routed {
                     routed.push(r.clone());
                     slots.push(i);
                 }
@@ -643,7 +738,8 @@ impl GraphView {
         if !self.is_ortho_wire() {
             return;
         }
-        match plan_ortho(x1, y1, x2, y2, 0.0, &self.wire_obstacle_cache, self.wire_routes.get(&wid)) {
+        let obs = &self.wire_obstacle_cache;
+        match plan_ortho(x1, y1, x2, y2, 0.0, obs, self.wire_routes.get(&wid), obs) {
             Some(r) => {
                 self.wire_routes.insert(wid, r);
             }
@@ -677,18 +773,7 @@ impl GraphView {
     }
 
     pub fn wire_samples(&self, x1: f32, y1: f32, x2: f32, y2: f32, wid: Option<&WireId>, step: f32) -> Vec<Pt> {
-        let pts = self.wire_polyline(x1, y1, x2, y2, wid);
-        let mut out = vec![pts[0]];
-        for i in 1..pts.len() {
-            let (ax, ay) = (pts[i - 1][0], pts[i - 1][1]);
-            let (dx, dy) = (pts[i][0] - ax, pts[i][1] - ay);
-            let n = ((dx * dx + dy * dy).sqrt() / step).ceil().max(1.0) as usize;
-            for k in 1..=n {
-                let f = k as f32 / n as f32;
-                out.push([ax + dx * f, ay + dy * f]);
-            }
-        }
-        out
+        samples(&self.wire_polyline(x1, y1, x2, y2, wid), step)
     }
 
     pub fn wire_bounds(&self, x1: f32, y1: f32, x2: f32, y2: f32, wid: Option<&WireId>) -> WireBounds {
@@ -769,6 +854,12 @@ impl GraphView {
         wid: Option<&WireId>,
         dash: &[f32],
     ) {
+        if let (WirePaint::Gradient(a, b), true, true) = (&paint, dash.is_empty(), self.drawn_on_cpu()) {
+            let line = self.wire_polyline(from.x, from.y, to.x, to.y, wid);
+            let line = if self.wire_style == "circuit" { rounded(&line, WIRE_CORNER) } else { line };
+            let line = if shade_count([*a, *b]) > 1.0 { samples(&line, SHADE_SAMPLE) } else { line };
+            return draw_shades(frame, &line, [*a, *b], line_width);
+        }
         let path = self.trace_wire(from.x, from.y, to.x, to.y, wid);
         let style: stroke::Style = match paint {
             WirePaint::Solid(c) => c.into(),
@@ -864,6 +955,67 @@ mod tests {
         for w in path.windows(2) {
             assert!(!segment_blocked(w[0][0], w[0][1], w[1][0], w[1][1], &obs, 0.0));
         }
+    }
+
+    #[test]
+    fn marked_cells_are_the_ones_inside_an_obstacle() {
+        let mut seed = 7u32;
+        let mut next = |most: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            ((seed >> 16) % most) as f32 / 2.0
+        };
+        for _ in 0..200 {
+            let obs: Vec<Obstacle> = (0..6)
+                .map(|_| (next(400), next(400), next(120), next(120)))
+                .map(|(l, t, w, h)| Obstacle { l, t, r: l + w, b: t + h })
+                .collect();
+            let xs = unique_sorted(obs.iter().flat_map(|o| [o.l, o.r]).chain([next(400)]).collect());
+            let ys = unique_sorted(obs.iter().flat_map(|o| [o.t, o.b]).chain([next(400)]).collect());
+            let mut cells = vec![false; xs.len() * ys.len()];
+            for o in &obs {
+                mark(&mut cells, xs.len(), &within(&xs, o.l, o.r), &within(&ys, o.t, o.b), true);
+            }
+            for (i, marked) in cells.iter().enumerate() {
+                assert_eq!(*marked, inside_obstacle(&obs, xs[i % xs.len()], ys[i / xs.len()]));
+            }
+        }
+    }
+
+    #[test]
+    fn checking_only_moved_cards_gives_the_same_routes() {
+        let mut seed = 3u32;
+        let mut next = |most: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            ((seed >> 16) % most) as f32
+        };
+        let card = |l: f32, t: f32| Obstacle { l, t, r: l + 90.0, b: t + 60.0 };
+        let mut obs: Vec<Obstacle> = (0..14).map(|_| card(next(900), next(700))).collect();
+        let ends: Vec<[f32; 4]> = (0..30).map(|_| [next(900), next(700), next(900), next(700)]).collect();
+        let mut known: Vec<Option<Route>> = vec![None; ends.len()];
+        let mut routed = 0;
+        for step in 0..80 {
+            let old = obs.clone();
+            if step > 0 {
+                obs[next(14) as usize] = card(next(900), next(700));
+            }
+            let fresh: Vec<Obstacle> = obs.iter().filter(|o| !old.contains(o)).copied().collect();
+            for (prev, [x1, y1, x2, y2]) in known.iter_mut().zip(&ends) {
+                let quick = plan_ortho(*x1, *y1, *x2, *y2, 0.0, &obs, prev.as_ref(), &fresh);
+                let full = plan_ortho(*x1, *y1, *x2, *y2, 0.0, &obs, prev.as_ref(), &obs);
+                assert_eq!(quick, full, "step {step}");
+                routed += usize::from(full.as_ref().is_some_and(|r| r.routed));
+                *prev = full;
+            }
+        }
+        assert!(routed > 200, "{routed}");
+    }
+
+    #[test]
+    fn a_wire_between_like_colours_is_one_piece() {
+        let line = samples(&[[0.0, 0.0], [300.0, 0.0]], SHADE_SAMPLE);
+        let blue = Color::from_rgb(0.2, 0.4, 0.9);
+        assert_eq!(shades(&line, shade_count([blue, blue])).len(), 1);
+        assert_eq!(shades(&line, shade_count([Color::BLACK, Color::WHITE])).len(), 16);
     }
 
     #[test]

@@ -60,7 +60,7 @@ SHLIBS_DEPENDS=$(cd "$SHLIBS_DIR" && dpkg-shlibdeps -O \
     "$PKG_DIR/usr/lib/zestbay/zestbay-plugin-host" \
     | sed -n 's/^shlibs:Depends=//p')
 
-UI_DEPENDS="libwayland-client0, libxkbcommon0, libegl1, libvulkan1, mesa-vulkan-drivers | libegl-mesa0, libx11-6, libxcursor1, libxi6, libxrandr2"
+UI_DEPENDS="libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libegl1, libvulkan1, mesa-vulkan-drivers | libegl-mesa0, libx11-6, libxcursor1, libxi6, libxrandr2"
 
 INSTALLED_SIZE=$(du -sk "$PKG_DIR" | cut -f1)
 

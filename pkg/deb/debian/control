@@ -29,6 +29,7 @@ Depends:
  pipewire (>= 0.3),
  libwayland-client0,
  libxkbcommon0,
+ libxkbcommon-x11-0,
  libegl1,
  libvulkan1,
  mesa-vulkan-drivers | libegl-mesa0,

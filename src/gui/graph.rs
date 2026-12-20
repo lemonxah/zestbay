@@ -8,7 +8,9 @@ pub mod input;
 pub mod meters;
 pub mod nodes;
 pub mod paint;
+pub mod pen;
 pub mod placement;
+pub mod redraw;
 pub mod selection;
 pub mod subgraphs;
 pub mod types;
@@ -22,8 +24,10 @@ use std::time::{Duration, Instant};
 
 use iced::keyboard::Modifiers;
 use iced::mouse;
-use iced::widget::canvas::Cache;
-use iced::{Point, Rectangle};
+use crate::gui::Cache;
+use iced::{Color, Point, Rectangle, Vector};
+
+use pen::Ink;
 
 use self::added::AddedNode;
 use self::flow::FlowStyle;
@@ -310,6 +314,7 @@ pub struct GraphView {
 
     pub flow: bool,
     pub flow_allowed: bool,
+    pub redraws: redraw::Redraws,
     pub flow_style: FlowStyle,
     pub flow_started: Instant,
     pub flowing: HashSet<u32>,
@@ -319,7 +324,11 @@ pub struct GraphView {
     dirty: Cell<bool>,
     base_cache: RefCell<Cache>,
     cached_for_cpu: Cell<bool>,
-    node_caches: RefCell<HashMap<u32, Cache>>,
+    node_caches: RefCell<HashMap<u32, Ink>>,
+    grid_cache: RefCell<Cache>,
+    grid_look: Cell<Option<(f32, f32, Color)>>,
+    pixel_scale: Cell<Option<f32>>,
+    pan_left: Vector,
 }
 
 impl GraphView {
@@ -523,6 +532,7 @@ impl GraphView {
             v_scroll: ScrollBar { size: 1.0, range_len: 1.0, ..ScrollBar::default() },
             flow: false,
             flow_allowed: !crate::renderer::on_cpu(),
+            redraws: redraw::Redraws::default(),
             flow_style: FlowStyle::Plasma,
             flow_started: now,
             flowing: HashSet::new(),
@@ -532,6 +542,10 @@ impl GraphView {
             base_cache: RefCell::default(),
             cached_for_cpu: Cell::new(false),
             node_caches: RefCell::new(HashMap::new()),
+            grid_cache: RefCell::default(),
+            grid_look: Cell::new(None),
+            pixel_scale: Cell::new(None),
+            pan_left: Vector::new(0.0, 0.0),
         }
     }
 
@@ -553,10 +567,44 @@ impl GraphView {
 
     pub fn request_paint(&self) {
         self.dirty.set(true);
+        self.forget_drawings();
+    }
+
+    fn forget_drawings(&self) {
         self.base_cache.borrow().clear();
-        for cache in self.node_caches.borrow().values() {
-            cache.clear();
+        for ink in self.node_caches.borrow().values() {
+            ink.shapes.clear();
         }
+    }
+
+    pub fn cards_moved(&self) {
+        self.dirty.set(true);
+        self.base_cache.borrow().clear();
+    }
+
+    pub(crate) fn drawn_on_cpu(&self) -> bool {
+        self.cached_for_cpu.get()
+    }
+
+    pub fn repaint_nodes(&self, ids: impl IntoIterator<Item = u32>) {
+        let caches = self.node_caches.borrow();
+        for ink in ids.into_iter().filter_map(|id| caches.get(&id)) {
+            ink.shapes.clear();
+        }
+    }
+
+    pub fn repaint_wires(&self) {
+        self.base_cache.borrow().clear();
+    }
+
+    fn settle_pan(&mut self) {
+        let Some(scale) = self.pixel_scale.get().filter(|_| self.cached_for_cpu.get()) else {
+            return;
+        };
+        let exact = Vector::new(self.pan_x, self.pan_y) + self.pan_left;
+        self.pan_x = (exact.x * scale).round() / scale;
+        self.pan_y = (exact.y * scale).round() / scale;
+        self.pan_left = exact - Vector::new(self.pan_x, self.pan_y);
     }
 
     pub fn set_colors(&mut self, colors: Colors) {
@@ -845,14 +893,24 @@ impl GraphView {
         }
         let snap = (self.pan_x, self.pan_y, self.zoom);
         if snap != self.viewport_snapshot {
-            self.viewport_snapshot = snap;
+            let zoomed = self.zoom != self.viewport_snapshot.2;
+            self.settle_pan();
+            self.viewport_snapshot = (self.pan_x, self.pan_y, self.zoom);
             if self.viewport_loaded {
                 self.viewport_save_at = Some(Instant::now() + VIEWPORT_SAVE);
             }
             if self.cue_running {
-                self.update_cues();
+                self.update_cues(Instant::now());
             }
-            self.request_paint();
+            if zoomed {
+                self.forget_drawings();
+            }
+            if !self.dirty.get() {
+                self.follow_view();
+                if zoomed {
+                    self.flow_paths = self.compute_flow_paths();
+                }
+            }
         }
         if !self.dirty.get() {
             return;
@@ -883,8 +941,7 @@ impl GraphView {
             .any(|(id, c)| now.duration_since(c.t) < viewport::CUE_PULSE && !self.edge_markers.iter().any(|m| m.id == *id))
     }
 
-    pub fn animating(&self) -> bool {
-        let now = Instant::now();
+    pub fn animating(&self, now: Instant) -> bool {
         let toast_fading = self.toast.as_ref().is_some_and(|t| {
             let e = now.duration_since(t.at);
             e < TOAST_FADE || (e >= TOAST_SHOW && e < TOAST_SHOW + TOAST_FADE)
@@ -957,7 +1014,7 @@ impl GraphView {
         }
         if self.cue_running && self.cue_tick_at.is_none_or(|t| now >= t) {
             self.cue_tick_at = Some(now + CUE_TICK);
-            self.update_cues();
+            self.update_cues(now);
         }
         if !self.cue_running {
             self.cue_tick_at = None;
@@ -979,10 +1036,12 @@ impl GraphView {
         self.prepare();
     }
 
-    pub(crate) fn cache_for(&self, cpu: bool) {
+    pub(crate) fn cache_for(&self, cpu: bool, scale: Option<f32>) {
+        self.pixel_scale.set(scale);
         if self.cached_for_cpu.replace(cpu) != cpu {
             self.base_cache.take();
             self.node_caches.take();
+            self.grid_cache.take();
         }
     }
 
@@ -990,10 +1049,18 @@ impl GraphView {
         f(&self.base_cache.borrow())
     }
 
-    pub(crate) fn with_node_cache<R>(&self, id: u32, f: impl FnOnce(&Cache) -> R) -> R {
+    pub(crate) fn with_node_cache<R>(&self, id: u32, f: impl FnOnce(&Ink) -> R) -> R {
         let mut caches = self.node_caches.borrow_mut();
         let cache = caches.entry(id).or_default();
         f(cache)
+    }
+
+    pub(crate) fn with_grid_cache<R>(&self, f: impl FnOnce(&Cache) -> R) -> R {
+        let look = (self.zoom, self.grid_size, self.colors.grid_dot);
+        if self.grid_look.replace(Some(look)) != Some(look) {
+            self.grid_cache.borrow().clear();
+        }
+        f(&self.grid_cache.borrow())
     }
 
     pub(crate) fn prune_node_caches(&mut self) {
