@@ -75,6 +75,30 @@ Examples using the zestbay flake as an input for NixOS and Home Manager with fla
 
 Everything is in the [wiki](https://github.com/lemonxah/zestbay/wiki/). Start with [Getting Started](https://github.com/lemonxah/zestbay/wiki/Getting-Started).
 
+## Contributing
+
+Bug reports, fixes, packaging and documentation are all welcome. Testing a [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly) and [reporting what breaks](https://github.com/lemonxah/zestbay/issues) helps too.
+
+**Open pull requests against `dev`, not `main`.** New work is built and tested on `dev`. `main` is only for what is about to be released.
+
+1. Fork the repository and make a branch from `dev`.
+2. Make your change. [Building from Source](https://github.com/lemonxah/zestbay/wiki/Building-from-Source) lists what you need.
+3. Run `just check`, which runs the tests and the linter.
+4. Open a pull request and check that its base branch is `dev`.
+
+A few rules:
+
+- **Ask before building something big.** Open an issue first for a new feature or a large change, so you don't spend a weekend on something that doesn't fit.
+- **One thing per pull request.** Two fixes are easier to review, and to undo, as two pull requests.
+- **Say what changed, why, and how you tested it.** Add a screenshot if it changes how something looks.
+- **Add a test when you fix a bug**, if it can be tested.
+- **Keep the checks green.** The code has to build with Rust 1.88, which the Ubuntu packages need.
+- **Only send code you have the right to share.** ZestBay is MIT licensed, so don't copy from GPL projects.
+- **Leave version numbers alone.** They change when a release is made.
+- **Be kind.** Everyone here is doing this in their own time.
+
+ZestBay is a patchbay, not a DAW, so recording, timelines and similar features won't be added. Flatpak isn't supported either. Something useful to only a few people may fit better as an [extension](https://github.com/lemonxah/zestbay/wiki/Extensions).
+
 ## License
 
 [MIT](LICENSE). Fonts: [SIL Open Font License](fonts/OFL.txt). The ZestBay name, logo and app icon are not covered by the license; see [Name and logo](https://github.com/lemonxah/zestbay/wiki/Name-and-Logo).
