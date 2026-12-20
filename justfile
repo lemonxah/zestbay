@@ -37,11 +37,11 @@ install: build
     @echo "Installed"
     @echo "KDE keeps loaded icons in memory: run 'systemctl --user restart plasma-plasmashell' (or log out and in) to see a new icon."
 
-[doc('Test, bump the version through a pull request, tag, release and upload to the PPA. Run it on an up to date main. Stops before changing anything if a test fails. Optional message: just release 0.5.0 "fix remapping"')]
+[doc('Run on dev: test, bump the version, push and open the pull request into main. Merging it makes GitHub tag, release and build the packages. Optional message: just release 0.5.0 "fix remapping"')]
 release new_version msg="":
-    pkg/release-pr.sh {{quote(new_version)}} {{quote(msg)}}
+    pkg/release.sh {{quote(new_version)}} {{quote(msg)}}
 
-[doc('Build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
+[doc('Run on main after the release: build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
 ppa *options:
     pkg/deb/release-ppa.sh {{options}}
 

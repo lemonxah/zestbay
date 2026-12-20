@@ -12,11 +12,11 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Version to build as, for nightly builds"
+        description: "Version to build as, for nightly and dev builds"
         required: true
         type: string
       ref:
-        description: "Commit to build, for nightly builds"
+        description: "Commit to build, for nightly and dev builds"
         required: true
         type: string
 
@@ -45,7 +45,7 @@ jobs:
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- pkg/
 
-      - name: Set the nightly version
+      - name: Set the build version
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
@@ -64,6 +64,7 @@ jobs:
             pkg/rpm/rpmbuild/RPMS/x86_64/zestbay-[0-9]*.rpm
             pkg/rpm/rpmbuild/RPMS/x86_64/zestins-[0-9]*.rpm
           if-no-files-found: error
+          retention-days: ${{ inputs.version != '' && 14 || 0 }}
 
   publish:
     name: Attach .rpms to release

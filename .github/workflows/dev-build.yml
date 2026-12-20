@@ -1,0 +1,58 @@
+name: Dev build
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Name the build
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: |
+          base=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          version="$base+dev.$(date -u +%Y%m%d).${GITHUB_SHA::7}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Packages for \`$version\` are under Artifacts on this page. They are deleted after 14 days." >> "$GITHUB_STEP_SUMMARY"
+
+  appimage:
+    name: AppImage
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/appimage.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+
+  deb:
+    name: Debian
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/deb.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+
+  rpm:
+    name: Fedora
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/rpm.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
