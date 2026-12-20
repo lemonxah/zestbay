@@ -62,8 +62,8 @@ impl State {
     }
 
     pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {
-        self.version = cx.ctl().get_app_version();
-        self.toolkit = cx.ctl().get_toolkit_version();
+        self.version = cx.shown.facts.version.clone();
+        self.toolkit = cx.shown.facts.toolkit.clone();
         Task::none()
     }
 
@@ -73,7 +73,7 @@ impl State {
 
     pub fn update(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         match msg {
-            Msg::Open(link) => links::open_external(&link.url()),
+            Msg::Open(link) => cx.ctl().open_outside(link.url()),
             Msg::Hover(link, true) => self.hovered = Some(link),
             Msg::Hover(link, false) => {
                 if self.hovered == Some(link) {
@@ -81,11 +81,9 @@ impl State {
                 }
             }
             Msg::ReportIssue => {
-                let version = cx.ctl().get_app_version();
-                let toolkit = cx.ctl().get_toolkit_version();
-                links::open_external(&links::bug_report_url(&version, &toolkit));
+                cx.ctl().open_outside(links::bug_report_url(&self.version, &self.toolkit));
             }
-            Msg::RequestFeature => links::open_external(&links::feature_request_url()),
+            Msg::RequestFeature => cx.ctl().open_outside(links::feature_request_url()),
         }
         Task::none()
     }

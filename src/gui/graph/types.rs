@@ -1,4 +1,9 @@
+use std::pin::Pin;
+
 use serde::Deserialize;
+
+use crate::gui::backend::shown::parse;
+use crate::ui::controller::AppController;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -176,6 +181,19 @@ pub struct PresetList {
     pub changes: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct InsertPlan {
+    pub remove: Vec<u32>,
+    pub add: Vec<(u32, u32)>,
+}
+
+impl InsertPlan {
+    pub fn read(ctl: Pin<&mut AppController>, link_id: u32, node_id: u32) -> Option<Self> {
+        parse(&ctl.insert_on_link_preview_json(link_id, node_id))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InsertPreview {
     pub link_id: u32,
@@ -195,7 +213,7 @@ pub struct PortPos {
     pub alias: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WireId {
     Link(u32),
     Block(String),

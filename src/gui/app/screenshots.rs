@@ -10,7 +10,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::{App, Message, Target};
 use crate::gui::graph_ui;
-use crate::gui::main_window::{MenuKind, Msg, Shown};
+use crate::gui::main_window::{MenuKind, Msg};
 use crate::gui::screen::Window;
 use crate::gui::screens::cpu_overlay;
 use crate::gui::widgets;
@@ -59,6 +59,7 @@ impl Studio {
         if let Target::Screen(which) = target {
             let _ = app.screen_open(which);
         }
+        app.settle();
         let mut scene = Scene {
             studio: self,
             app,
@@ -86,7 +87,7 @@ impl Scene<'_> {
 
     fn send(&mut self, message: Message) {
         let _ = self.app.update(message);
-        self.app.controller.take_signals();
+        self.app.settle();
     }
 
     fn event(&mut self, event: Event) {
@@ -112,10 +113,10 @@ impl Scene<'_> {
 
     fn settle(&mut self) {
         for _ in 0..4 {
+            self.app.settle();
             self.event(redraw());
             if self.app.windows[&self.id] == Target::Main {
                 self.send(Message::Main(Msg::Beat(Instant::now())));
-                let _ = self.app.with_main(|main, cx| main.tick(Shown::Focused, cx));
             }
         }
         let now = std::time::Instant::now();
@@ -202,17 +203,15 @@ fn render_screenshots() {
     studio.main(&LIGHT).shoot("main-light");
 
     let mut presets = studio.main(&DARK);
-    let _ = presets.app.with_main(|main, cx| {
-        cx.ctl().set_plugin_parameter(demo::MIXER, 1, 1.1);
-        main.graph.refresh_data(cx);
-        main.graph.open_preset_menu(demo::MIXER, cx);
-    });
+    presets.app.ctl().set_plugin_parameter(demo::MIXER, 1, 1.1);
+    presets.app.ctl().graph_changed();
+    let _ = presets.app.with_main(|main, cx| main.graph.open_preset_menu(demo::MIXER, cx));
     presets.shoot("presets");
 
     let mut profiles = studio.main(&DARK);
-    let _ = profiles.app.with_main(|main, cx| {
+    let _ = profiles.app.with_main(|main, _| {
         let node = main.graph.find_node_data(demo::HEADPHONES).cloned();
-        main.graph.open_node_profile_menu(&node.expect("the headphones are on the canvas"), cx);
+        main.graph.open_node_profile_menu(&node.expect("the headphones are on the canvas"));
     });
     profiles.shoot("profile-menu");
 

@@ -10,8 +10,9 @@ use iced::{mouse, window, Event, Point, Size, Subscription, Task};
 use crate::gui::Element;
 
 use crate::gui::graph::flow::FlowStyle;
+use crate::gui::backend::shown;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
-use crate::gui::theme::{CustomTheme, PALETTE_IDS, PALETTE_NAMES};
+use crate::gui::theme::{PALETTE_IDS, PALETTE_NAMES};
 use crate::gui::widgets::{MenuKey, MenuState};
 use crate::ui::controller::UiSignal;
 
@@ -86,7 +87,6 @@ pub enum Msg {
     Browse(String),
     Picked(String, folder_picker::Picked),
     Reset,
-    Tick,
 }
 
 #[derive(Default)]
@@ -103,7 +103,6 @@ pub struct State {
     new_session: String,
     themes_folder: String,
     custom_themes: Vec<(String, String)>,
-    themes_rev: i32,
     search: String,
     number_edits: HashMap<&'static str, (NumberSpec, String)>,
     slider_live: Option<(&'static str, f64)>,
@@ -124,12 +123,11 @@ impl State {
     }
 
     pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {
-        self.themes_folder = cx.ctl().themes_folder();
-        self.read_only = cx.ctl().read_only();
-        self.load_prefs(cx);
+        self.themes_folder = cx.shown.facts.themes_folder.clone();
+        self.read_only = cx.shown.facts.read_only;
+        self.follow(cx);
         self.load_sessions(cx);
         self.load_plugin_paths(cx);
-        self.load_custom_themes(cx);
         self.path_errors.clear();
         self.session_error.clear();
         self.search.clear();
@@ -137,7 +135,6 @@ impl State {
         self.number_edits.clear();
         self.slider_live = None;
         self.menu = None;
-        self.shortcut_status = cx.ctl().volume_shortcuts_status();
         Task::none()
     }
 
@@ -238,16 +235,13 @@ impl State {
             }
             Msg::DragAction(i) => {
                 if let Some(action) = DRAG_ACTIONS.get(i) {
-                    cx.ctl().set_preference("drag_action".into(), action.to_string());
-                    self.load_prefs(cx);
-                    cx.act(Action::PreferencesChanged);
+                    self.set_pref("drag_action", action.to_string(), cx);
                 }
             }
             Msg::PaletteMenu => {
                 if self.menu.is_some() {
                     self.menu = None;
                 } else {
-                    self.load_custom_themes(cx);
                     self.menu = Some(MenuState::at(self.pointer));
                 }
             }
@@ -267,10 +261,9 @@ impl State {
             }
             Msg::Pointer(p) => self.pointer = p,
             Msg::Scrolled(y) => self.scrolled = y,
-            Msg::OpenThemesFolder => open_externally(format!("file://{}", self.themes_folder)),
+            Msg::OpenThemesFolder => cx.ctl().open_outside(format!("file://{}", self.themes_folder)),
             Msg::SwitchSession(name) => {
-                self.session_error = cx.ctl().switch_session(name);
-                self.load_sessions(cx);
+                cx.ask(move |mut ctl| (ctl.as_mut().switch_session(name), shown::sessions(ctl)), Self::show_sessions);
             }
             Msg::AskDeleteSession(name) => {
                 self.session_to_delete = name;
@@ -279,20 +272,21 @@ impl State {
             Msg::ConfirmDeleteSession => {
                 self.delete_open = false;
                 let name = std::mem::take(&mut self.session_to_delete);
-                self.session_error = cx.ctl().delete_session(name);
-                self.load_sessions(cx);
+                cx.ask(move |mut ctl| (ctl.as_mut().delete_session(name), shown::sessions(ctl)), Self::show_sessions);
             }
             Msg::CancelDeleteSession => self.delete_open = false,
             Msg::NewSessionInput(text) => self.new_session = text,
             Msg::CreateSession => {
-                let err = cx.ctl().create_session(self.new_session.trim().to_string());
-                if err.is_empty() {
-                    self.new_session.clear();
-                    self.session_error = err;
-                    self.load_sessions(cx);
-                } else {
-                    self.session_error = err;
-                }
+                let name = self.new_session.trim().to_string();
+                cx.ask(
+                    move |mut ctl| (ctl.as_mut().create_session(name), shown::sessions(ctl)),
+                    |state: &mut Self, answer, cx| {
+                        if answer.0.is_empty() {
+                            state.new_session.clear();
+                        }
+                        state.show_sessions(answer, cx);
+                    },
+                );
             }
             Msg::StandardPaths(format, on) => {
                 cx.ctl().set_plugin_standard_paths(format, on);
@@ -308,9 +302,7 @@ impl State {
             }
             Msg::AddPath(format) => {
                 let path = self.path_inputs.get(&format).cloned().unwrap_or_default();
-                if self.add_plugin_path(&format, path, cx) {
-                    self.path_inputs.remove(&format);
-                }
+                self.add_plugin_path(format, path, true, cx);
             }
             Msg::Browse(format) => {
                 return folder_picker::pick("Choose a plugin folder", move |picked| {
@@ -319,7 +311,7 @@ impl State {
             }
             Msg::Picked(format, picked) => match picked {
                 Ok(Some(uri)) => {
-                    self.add_plugin_path(&format, uri, cx);
+                    self.add_plugin_path(format, uri, false, cx);
                 }
                 Ok(None) => {}
                 Err(e) => {
@@ -332,13 +324,6 @@ impl State {
                 }
             },
             Msg::Reset => self.reset_to_defaults(cx),
-            Msg::Tick => {
-                self.shortcut_status = cx.ctl().volume_shortcuts_status();
-                let rev = *cx.controller.custom_themes_rev();
-                if rev != self.themes_rev {
-                    self.load_custom_themes(cx);
-                }
-            }
         }
         Task::none()
     }
@@ -347,6 +332,11 @@ impl State {
         if matches!(signal, UiSignal::SessionChanged) {
             self.load_sessions(cx);
         }
+    }
+
+    fn show_sessions(&mut self, (error, sessions): (String, SessionInfo), _: &mut Cx) {
+        self.session_error = error;
+        self.sessions = sessions;
     }
 
     pub fn key(&mut self, key: &Key, modifiers: Modifiers, cx: &mut Cx) -> Task<Msg> {
@@ -384,7 +374,6 @@ impl State {
 
     pub fn subscription(&self) -> Subscription<Msg> {
         Subscription::batch([
-            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Msg::Tick),
             iced::event::listen_with(|event, _status, _window| match event {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Some(Msg::MouseButton(true)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Some(Msg::MouseButton(false)),
@@ -424,25 +413,25 @@ impl State {
         }
     }
 
-    pub fn load_prefs(&mut self, cx: &mut Cx) {
-        self.prefs = Cx::json(&cx.ctl().get_preferences_json());
+    pub fn follow(&mut self, cx: &mut Cx) {
+        self.load_prefs(cx);
+        self.shortcut_status = cx.shown.shortcuts_status.clone();
+        self.custom_themes = cx.shown.themes.iter().map(|t| (t.id.clone(), t.name.clone())).collect();
+    }
+
+    fn load_prefs(&mut self, cx: &mut Cx) {
+        self.prefs = (*cx.shown.prefs).clone();
         if !self.prefs.is_object() {
             self.prefs = serde_json::Value::Object(Default::default());
         }
     }
 
     fn load_plugin_paths(&mut self, cx: &mut Cx) {
-        self.plugin_paths = Cx::json(&cx.ctl().get_plugin_paths_json());
+        cx.ask(|ctl| shown::parse(&ctl.get_plugin_paths_json()), |state: &mut Self, paths, _| state.plugin_paths = paths);
     }
 
     fn load_sessions(&mut self, cx: &mut Cx) {
-        self.sessions = Cx::json(&cx.ctl().get_sessions_json());
-    }
-
-    fn load_custom_themes(&mut self, cx: &mut Cx) {
-        self.themes_rev = *cx.controller.custom_themes_rev();
-        let themes: Vec<CustomTheme> = Cx::json(&cx.ctl().get_custom_themes_json());
-        self.custom_themes = themes.into_iter().map(|t| (t.id, t.name)).collect();
+        cx.ask(shown::sessions, |state: &mut Self, sessions, _| state.sessions = sessions);
     }
 
     fn palette_ids(&self) -> Vec<String> {
@@ -462,23 +451,16 @@ impl State {
     }
 
     fn set_pref(&mut self, key: &str, value: String, cx: &mut Cx) {
-        cx.ctl().set_preference(key.to_string(), value.clone());
-        self.load_prefs(cx);
-        if key == "poll_interval_ms"
-            && let Some(ms) = model::parse_int(&value)
-        {
-            cx.act(Action::PollIntervalChanged(ms as i32));
-        }
-        cx.act(Action::PreferencesChanged);
+        self.prefs[key] = serde_json::from_str(&value).unwrap_or_else(|_| value.clone().into());
+        cx.ctl().set_preference(key.to_string(), value);
+        cx.ask(|_| (), |state: &mut Self, (), cx| state.load_prefs(cx));
     }
 
     fn set_wheel_mode(&mut self, mode: &str, cx: &mut Cx) {
         if self.pref_str("wheel_mode", "zoom") == mode {
             return;
         }
-        cx.ctl().set_preference("wheel_mode".into(), mode.to_string());
-        self.load_prefs(cx);
-        cx.act(Action::PreferencesChanged);
+        self.set_pref("wheel_mode", mode.to_string(), cx);
         cx.toast(wheel_toast(mode));
     }
 
@@ -502,31 +484,38 @@ impl State {
         self.set_pref(spec.key, (value.round() as i64).to_string(), cx);
     }
 
-    fn add_plugin_path(&mut self, format: &str, path: String, cx: &mut Cx) -> bool {
-        let err = cx.ctl().add_plugin_path(format.to_string(), path);
-        let ok = err.is_empty();
-        self.path_errors.insert(format.to_string(), err);
-        self.load_plugin_paths(cx);
-        ok
+    fn add_plugin_path(&mut self, format: String, path: String, typed: bool, cx: &mut Cx) {
+        let asked = format.clone();
+        cx.ask(
+            move |ctl| ctl.add_plugin_path(asked, path),
+            move |state: &mut Self, error, cx| {
+                if typed && error.is_empty() {
+                    state.path_inputs.remove(&format);
+                }
+                state.path_errors.insert(format, error);
+                state.load_plugin_paths(cx);
+            },
+        );
     }
 
     fn reset_to_defaults(&mut self, cx: &mut Cx) {
         let old_wheel = self.pref_str("wheel_mode", "zoom");
-        cx.ctl().reset_preferences();
-        self.load_prefs(cx);
-        self.load_plugin_paths(cx);
         self.path_errors.clear();
         self.number_edits.clear();
         self.slider_live = None;
-        cx.act(Action::PollIntervalChanged(self.pref_f64("poll_interval_ms", 100.0) as i32));
-        let wheel = self.pref_str("wheel_mode", "zoom");
-        if wheel != old_wheel {
-            cx.ctl().set_preference("wheel_mode".into(), wheel.clone());
-            cx.toast(wheel_toast(&wheel));
-        }
-        let drag = self.pref_str("drag_action", "pan");
-        cx.ctl().set_preference("drag_action".into(), drag);
-        cx.act(Action::PreferencesChanged);
+        cx.ask(
+            |ctl| ctl.reset_preferences(),
+            move |state: &mut Self, (), cx| {
+                state.load_prefs(cx);
+                state.load_plugin_paths(cx);
+                let wheel = state.pref_str("wheel_mode", "zoom");
+                if wheel != old_wheel {
+                    cx.ctl().set_preference("wheel_mode".into(), wheel.clone());
+                    cx.toast(wheel_toast(&wheel));
+                }
+                cx.ctl().set_preference("drag_action".into(), state.pref_str("drag_action", "pan"));
+            },
+        );
     }
 }
 
@@ -539,16 +528,5 @@ fn wheel_toast(mode: &str) -> &'static str {
         "Scroll wheel pans. Ctrl+scroll zooms."
     } else {
         "Scroll wheel zooms. Ctrl+scroll pans. Touchpad scrolling and sideways scrolling always pan."
-    }
-}
-
-fn open_externally(url: String) {
-    match std::process::Command::new("xdg-open").arg(&url).spawn() {
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new()
-                .name("xdg-open".into())
-                .spawn(move || child.wait());
-        }
-        Err(e) => log::warn!("Could not open {url}: {e}"),
     }
 }

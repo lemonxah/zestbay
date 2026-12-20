@@ -118,12 +118,12 @@ fn pill_width(count: &str) -> f32 {
 }
 
 pub fn widths(state: &State, vcx: &Vcx) -> Widths {
-    let enabled = *vcx.controller.patchbay_enabled();
+    let enabled = vcx.shown.status.patchbay_enabled;
     let rules_row = if enabled { 7.0 + 8.0 } else { 0.0 }
         + widgets::text_width("Rules", sans(MEDIUM), size::BUTTON)
         + 8.0
         + pill_width(&state.rule_count.to_string());
-    let tempo = super::tempo::label(&super::tempo::shown(vcx.controller));
+    let tempo = super::tempo::label(&super::tempo::shown(&vcx.shown.status));
     Widths {
         logo: LOGO_SIZE * LOGO_MARK_BOX[2] / LOGO_MARK_BOX[3],
         title: widgets::text_width("Current Session", sans(SEMIBOLD), 14.0),
@@ -144,7 +144,7 @@ fn divider<'a>(c: Colors) -> Element<'a, Msg> {
 fn rules_button<'a>(state: &State, vcx: &Vcx<'a>) -> Element<'a, Msg> {
     let c = vcx.colors;
     let mut content = row![].spacing(8).align_y(Vertical::Center);
-    if *vcx.controller.patchbay_enabled() {
+    if vcx.shown.status.patchbay_enabled {
         content = content.push(
             container(space())
                 .width(7)
@@ -267,7 +267,7 @@ fn px_item(px: u32, current: f32, on: Msg) -> MenuEntry<Msg> {
 }
 
 pub fn menu(state: &State, vcx: &Vcx, bar: &Bar, kind: MenuKind) -> Menu {
-    let ctl = vcx.controller;
+    let status = &vcx.shown.status;
     let g = &state.graph;
     let cell_y = bar.tools_y + 1.0 + view_tools::CELL_HEIGHT + MENU_GAP;
     let button_y = (dim::TOOLBAR_HEIGHT - dim::CONTROL_HEIGHT) / 2.0 + dim::CONTROL_HEIGHT + MENU_GAP;
@@ -299,11 +299,11 @@ pub fn menu(state: &State, vcx: &Vcx, bar: &Bar, kind: MenuKind) -> Menu {
             }
         }
         MenuKind::App => {
-            let enabled = *ctl.patchbay_enabled();
+            let enabled = status.patchbay_enabled;
             let entries = vec![
                 MenuItem::new("Enable rules").toggle(enabled).on(Msg::TogglePatchbay).entry(),
                 MenuItem::new("Exclusive mode")
-                    .toggle(*ctl.patchbay_exclusive())
+                    .toggle(status.patchbay_exclusive)
                     .enabled(enabled)
                     .on(Msg::TogglePatchbayExclusive)
                     .entry(),

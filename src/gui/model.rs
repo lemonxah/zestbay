@@ -2,6 +2,19 @@ use std::cmp::Ordering;
 
 use super::graph::types::PortData;
 
+pub fn pref_f32(prefs: &serde_json::Value, key: &str) -> Option<f32> {
+    prefs.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).map(|v| v as f32)
+}
+
+pub fn pref_bool(prefs: &serde_json::Value, key: &str) -> Option<bool> {
+    prefs.get(key).and_then(|v| match v {
+        serde_json::Value::Bool(b) => Some(*b),
+        serde_json::Value::String(s) => Some(s == "true"),
+        serde_json::Value::Number(n) => Some(n.as_f64().unwrap_or(0.0) != 0.0),
+        _ => None,
+    })
+}
+
 pub fn port_order(a: &PortData, b: &PortData) -> Ordering {
     let am = a.media_type != "Midi";
     let bm = b.media_type != "Midi";

@@ -8,10 +8,11 @@ use super::{style, Msg};
 use crate::gui::screen::{Cx, Vcx};
 use crate::gui::theme::{dim, radius, size, Colors};
 use crate::gui::widgets::{self, sans, MEDIUM, SANS, SEMIBOLD};
-use crate::ui::controller::AppController;
+use crate::gui::backend::shown::Status;
 
 pub const POPUP_WIDTH: f32 = 264.0;
 pub const SIGNATURES: [&str; 7] = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"];
+const BPM_RANGE: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 const FIELD_ID: &str = "main-tempo-bpm";
 
 #[derive(Debug, Clone)]
@@ -61,7 +62,7 @@ pub fn bpm_accept(text: &str) -> Option<f64> {
         return None;
     }
     let v: f64 = text.parse().ok()?;
-    (20.0..=400.0).contains(&v).then_some(v)
+    BPM_RANGE.contains(&v).then_some(v)
 }
 
 pub fn parse_signature(sig: &str) -> Option<(i32, i32)> {
@@ -77,24 +78,24 @@ pub struct Shown {
     pub unit: i32,
 }
 
-pub fn shown(ctl: &AppController) -> Shown {
-    let graph_tempo = *ctl.graph_tempo_bpm() > 0.0 && *ctl.active_plugin_count() > 0;
-    let following = *ctl.tempo_follow_graph() && graph_tempo;
+pub fn shown(status: &Status) -> Shown {
+    let graph_tempo = status.graph_tempo_bpm > 0.0 && status.active_plugin_count > 0;
+    let following = status.tempo_follow_graph && graph_tempo;
     if following {
         Shown {
             graph_tempo,
             following,
-            bpm: *ctl.graph_tempo_bpm(),
-            beats: *ctl.graph_tempo_beats_per_bar(),
-            unit: *ctl.graph_tempo_beat_unit(),
+            bpm: status.graph_tempo_bpm,
+            beats: status.graph_tempo_beats_per_bar,
+            unit: status.graph_tempo_beat_unit,
         }
     } else {
         Shown {
             graph_tempo,
             following,
-            bpm: *ctl.tempo_bpm(),
-            beats: *ctl.tempo_beats_per_bar(),
-            unit: *ctl.tempo_beat_unit(),
+            bpm: status.tempo_bpm,
+            beats: status.tempo_beats_per_bar,
+            unit: status.tempo_beat_unit,
         }
     }
 }
@@ -103,21 +104,21 @@ pub fn label(s: &Shown) -> String {
     format!("{} BPM \u{b7} {}/{}", bpm_text(s.bpm), s.beats, s.unit)
 }
 
-pub fn caption(ctl: &AppController) -> String {
-    let s = shown(ctl);
+pub fn caption(status: &Status) -> String {
+    let s = shown(status);
     if !s.graph_tempo {
         "Only used when another app sets a tempo on the PipeWire graph.".to_string()
     } else if s.following {
         format!(
             "Plugins follow {} BPM, {}/{} from the graph.",
-            bpm_text(*ctl.graph_tempo_bpm()),
-            ctl.graph_tempo_beats_per_bar(),
-            ctl.graph_tempo_beat_unit()
+            bpm_text(status.graph_tempo_bpm),
+            status.graph_tempo_beats_per_bar,
+            status.graph_tempo_beat_unit
         )
     } else {
         format!(
             "The graph has {} BPM; plugins use the tempo above instead.",
-            bpm_text(*ctl.graph_tempo_bpm())
+            bpm_text(status.graph_tempo_bpm)
         )
     }
 }
@@ -126,8 +127,8 @@ fn set_bpm(v: f64, cx: &mut Cx) {
     if !v.is_finite() {
         return;
     }
-    let beats = *cx.controller.tempo_beats_per_bar();
-    let unit = *cx.controller.tempo_beat_unit();
+    let beats = cx.shown.status.tempo_beats_per_bar;
+    let unit = cx.shown.status.tempo_beat_unit;
     cx.ctl().change_tempo(v, beats, unit);
 }
 
@@ -149,15 +150,15 @@ impl Tempo {
                 } else {
                     self.open = true;
                     self.focused = false;
-                    self.text = bpm_text(*cx.controller.tempo_bpm());
+                    self.text = bpm_text(cx.shown.status.tempo_bpm);
                 }
             }
             TempoMsg::Dismiss => self.close(),
             TempoMsg::Step(delta) => {
-                let bpm = *cx.controller.tempo_bpm();
+                let bpm = cx.shown.status.tempo_bpm;
                 set_bpm(bpm + delta, cx);
                 if self.focused {
-                    self.text = bpm_text(*cx.controller.tempo_bpm());
+                    self.text = bpm_text((bpm + delta).clamp(*BPM_RANGE.start(), *BPM_RANGE.end()));
                 }
             }
             TempoMsg::Text(t) => {
@@ -172,11 +173,11 @@ impl Tempo {
             }
             TempoMsg::Focus(on) => {
                 if on && !self.focused {
-                    self.text = bpm_text(*cx.controller.tempo_bpm());
+                    self.text = bpm_text(cx.shown.status.tempo_bpm);
                 }
                 if !on
                     && self.focused
-                    && self.text != bpm_text(*cx.controller.tempo_bpm())
+                    && self.text != bpm_text(cx.shown.status.tempo_bpm)
                     && let Some(v) = bpm_accept(&self.text)
                 {
                     set_bpm(v, cx);
@@ -188,7 +189,7 @@ impl Tempo {
             }
             TempoMsg::Signature(sig) => {
                 if let Some((beats, unit)) = parse_signature(sig) {
-                    let bpm = *cx.controller.tempo_bpm();
+                    let bpm = cx.shown.status.tempo_bpm;
                     cx.ctl().change_tempo(bpm, beats, unit);
                 }
             }
@@ -198,7 +199,7 @@ impl Tempo {
 
     pub fn button<'a>(&self, vcx: &Vcx<'a>) -> Element<'a, Msg> {
         let c = vcx.colors;
-        let s = shown(vcx.controller);
+        let s = shown(&vcx.shown.status);
         let b = widgets::button(c, label(&s))
             .trailing("chevronDown")
             .text_color(if s.following { c.accent } else { c.text_primary })
@@ -217,8 +218,8 @@ impl Tempo {
 
     pub fn popup<'a>(&'a self, vcx: &Vcx<'a>, x: f32, y: f32) -> Element<'a, Msg> {
         let c = vcx.colors;
-        let ctl = vcx.controller;
-        let shown_text = if self.focused { self.text.clone() } else { bpm_text(*ctl.tempo_bpm()) };
+        let status = &vcx.shown.status;
+        let shown_text = if self.focused { self.text.clone() } else { bpm_text(status.tempo_bpm) };
         let field = widgets::value_field(c, &shown_text)
             .id(FIELD_ID)
             .width(70)
@@ -242,7 +243,7 @@ impl Tempo {
         ]
         .spacing(6)
         .align_y(Vertical::Center);
-        let current = format!("{}/{}", ctl.tempo_beats_per_bar(), ctl.tempo_beat_unit());
+        let current = format!("{}/{}", status.tempo_beats_per_bar, status.tempo_beat_unit);
         let mut grid = column![].spacing(4);
         for chunk in SIGNATURES.chunks(4) {
             let mut line = row![].spacing(4);
@@ -276,7 +277,7 @@ impl Tempo {
                 .width(Length::Fill),
             widgets::switch(
                 c,
-                *ctl.tempo_follow_graph(),
+                status.tempo_follow_graph,
                 None,
                 Some(|on| Msg::Tempo(TempoMsg::Follow(on))),
                 true
@@ -290,7 +291,7 @@ impl Tempo {
             grid,
             widgets::divider(c, false, false),
             follow,
-            text(caption(ctl)).size(size::CAPTION).font(SANS).color(c.text_muted).width(Length::Fill),
+            text(caption(status)).size(size::CAPTION).font(SANS).color(c.text_muted).width(Length::Fill),
         ]
         .spacing(10)
         .width(Length::Fill);

@@ -11,12 +11,10 @@ use iced::{Event, Point, Size, keyboard, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use super::{App, Message, Target};
-use crate::gui::graph::history::UNDO_LIMIT;
 use crate::gui::graph::viewport::{MAX_ZOOM, MIN_ZOOM};
 use crate::gui::screen::Window;
 use crate::gui::theme::{Colors, PALETTE_IDS};
 use crate::gui::widgets;
-use crate::ui::controller::UiSignal;
 use crate::ui::controller::demo::{self, Look};
 
 const HOME_ENV: &str = "ZESTBAY_MONKEY_HOME";
@@ -113,8 +111,9 @@ impl Monkey {
             drawn: 0,
             sent: 0,
         };
-        let _ = monkey.app.start();
-        let _ = monkey.app.open_main_window();
+        monkey.app.engine().reply(Box::new(App::begin));
+        monkey.app.settle();
+        assert!(monkey.app.main_window().is_some());
         monkey
     }
 
@@ -136,7 +135,13 @@ impl Monkey {
         }
         self.note(format!("{message:?}").chars().take(300).collect());
         let _ = self.app.update(message);
-        let _ = self.app.handle_signals();
+        self.maybe_settle();
+    }
+
+    fn maybe_settle(&mut self) {
+        if self.dice.roll(3) > 0 {
+            self.app.settle();
+        }
     }
 
     fn cache(&mut self, id: window::Id) -> Cache {
@@ -314,11 +319,10 @@ impl Monkey {
 
     fn churn(&mut self) {
         let dice = &mut self.dice;
-        demo::churn(&mut self.app.controller, &mut |sides| dice.roll(sides));
-        let ((), actions) = self.app.with_main(|main, cx| main.signal(&UiSignal::GraphChanged, cx));
-        let _ = self.app.run_actions(actions);
-        let _ = self.app.screens_signal(&UiSignal::GraphChanged);
+        demo::churn(self.app.controller(), &mut |sides| dice.roll(sides));
+        self.app.ctl().graph_changed();
         self.note("churn".into());
+        self.maybe_settle();
     }
 
     fn step(&mut self) {
@@ -355,10 +359,17 @@ impl Monkey {
                 self.app.colors = colors;
                 self.app.main.set_colors(colors);
                 self.note(format!("palette {palette}"));
+                let wires = ["bezier", "straight", "stepped", "circuit"][self.dice.roll(4) as usize];
+                self.app.main.graph.set_wire_style(wires);
+                self.note(format!("wires {wires}"));
             }
             _ => {
                 let now = Instant::now();
-                self.send(Message::Poll);
+                self.app.engine().check();
+                self.app.settle();
+                let g = &self.app.main.graph;
+                let dragging = g.group_dragging || g.drag_node_id.is_some();
+                assert!(dragging || g.held.is_empty(), "{} cards are still held after every answer", g.held.len());
                 self.send(Message::Main(crate::gui::main_window::Msg::Beat(now)));
             }
         }
@@ -381,9 +392,10 @@ impl Monkey {
         for n in &g.nodes {
             assert!(g.node_positions.contains_key(&n.id), "{} has no place", n.name);
         }
-        assert!(g.undo_stack.len() <= UNDO_LIMIT, "{} undo steps", g.undo_stack.len());
         assert!(self.app.windows.len() <= SCREENS.len() + 1, "{} windows", self.app.windows.len());
-        assert_eq!(g.defer_save_depth, 0);
+        let dragging = g.group_dragging || g.drag_node_id.is_some();
+        let unanswered = g.held.values().all(|h| h.drops > 0);
+        assert!(dragging || unanswered, "a card is held but not dragged");
     }
 }
 
@@ -422,7 +434,7 @@ fn monkey() {
             reported = Instant::now();
             let g = &monkey.app.main.graph;
             eprintln!(
-                "monkey: seed {seed} {}s {steps} steps, {} events, {} draws, {} nodes, {} links, {} MB, slowest event {:?}, slowest draw {:?}, {} saved places",
+                "monkey: seed {seed} {}s {steps} steps, {} events, {} draws, {} nodes, {} links, {} MB, slowest event {:?}, slowest draw {:?}",
                 started.elapsed().as_secs(),
                 monkey.sent,
                 monkey.drawn,
@@ -430,8 +442,7 @@ fn monkey() {
                 g.links.len(),
                 memory_mb(),
                 monkey.slowest_event,
-                monkey.slowest_draw,
-                g.saved_layout.len()
+                monkey.slowest_draw
             );
             monkey.slowest_event = Duration::ZERO;
             monkey.slowest_draw = Duration::ZERO;

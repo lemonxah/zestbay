@@ -1,14 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 use iced::Point;
 
-use super::GraphView;
-use super::history::{counted, HistoryEntry};
-use super::types::NodeData;
-use super::wires::js_round;
-use crate::gui::screen::Cx;
-
-pub const SNAP_THRESHOLD: f32 = 5.0;
+use super::{Added, Ctl, Desk, SETTLE_WINDOW, View, json};
+use super::history::HistoryEntry;
+use crate::gui::backend::board::Board;
+use crate::gui::graph::history::counted;
+use crate::gui::backend::landing::Obstacle;
+use crate::gui::graph::types::{NodeData, PortData, SortedPorts};
+use crate::gui::model::port_order;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anchor {
@@ -17,71 +18,266 @@ pub struct Anchor {
     pub dir: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Axis {
-    X,
-    Y,
+pub fn gap_to(at: Point, x: f32, y: f32, w: f32, h: f32) -> f32 {
+    let dx = (x - at.x).max(at.x - x - w).max(0.0);
+    let dy = (y - at.y).max(at.y - y - h).max(0.0);
+    dx.hypot(dy)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SnapLine {
-    pub axis: Axis,
-    pub pos: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Snap {
-    pub x: f32,
-    pub y: f32,
-    pub lines: Vec<SnapLine>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Obstacle {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl GraphView {
-    pub fn place_column_gap(&self) -> f32 {
-        js_round(self.node_spacing * 2.5)
+impl Desk {
+    pub fn mark_connected_ports(&mut self) {
+        let mut set = HashSet::new();
+        for l in &self.links {
+            set.insert(l.output_port_id);
+            set.insert(l.input_port_id);
+        }
+        self.connected_ports = set;
     }
 
-    fn floor_grid(&self, v: f32) -> f32 {
-        (v / self.grid_size).floor() * self.grid_size
+    pub fn rebuild_node_layouts(&mut self) {
+        let mut sorted_map = HashMap::new();
+        let mut layouts = HashMap::new();
+        let mut heights = HashMap::new();
+        for n in &self.nodes {
+            let ports = self.ports_by_node.get(&n.id).cloned().unwrap_or_default();
+            let mut inputs: Vec<PortData> = ports.iter().filter(|p| p.direction == "Input").cloned().collect();
+            let mut outputs: Vec<PortData> = ports.iter().filter(|p| p.direction == "Output").cloned().collect();
+            inputs.sort_by(port_order);
+            outputs.sort_by(port_order);
+            let sorted = SortedPorts { inputs, outputs };
+            let lay = self.compute_node_layout(n, &sorted);
+            heights.insert(n.id, lay.height);
+            layouts.insert(n.id, lay);
+            sorted_map.insert(n.id, sorted);
+        }
+        self.sorted_ports_by_node = sorted_map;
+        self.node_layouts = layouts;
+        self.node_heights = heights;
     }
 
-    fn ceil_grid(&self, v: f32) -> f32 {
-        (v / self.grid_size).ceil() * self.grid_size
+    pub fn index_port_media_types(&mut self) {
+        let mut media = HashMap::new();
+        for ports in self.ports_by_node.values() {
+            for p in ports {
+                media.insert(p.id, p.media().to_string());
+            }
+        }
+        self.port_media_types = media;
     }
 
-    pub fn grid_down(&self, v: f32) -> f32 {
-        if self.snap_to_grid { self.floor_grid(v) } else { v }
+    pub fn forget_gone_nodes(&mut self) {
+        let live: HashSet<u32> = self.nodes.iter().map(|n| n.id).collect();
+        self.node_positions.retain(|id, _| live.contains(id));
+        self.awaiting_link_placement.retain(|id| live.contains(id));
+        self.auto_placed.retain(|id| live.contains(id));
+        self.placed_key_by_id.retain(|id, _| live.contains(id));
+        self.placed_base_by_id.retain(|id, _| live.contains(id));
+        self.appeared_at.retain(|id, _| live.contains(id));
     }
 
-    pub fn grid_up(&self, v: f32) -> f32 {
-        if self.snap_to_grid { self.ceil_grid(v) } else { v }
+    pub fn place_appeared_nodes(&mut self) -> Vec<u32> {
+        self.refresh_seq += 1;
+        let now = Instant::now();
+        let mut appeared = Vec::new();
+        let nodes = self.nodes.clone();
+        for n in &nodes {
+            let key = self.unique_key_by_id.get(&n.id).cloned().unwrap_or_default();
+            let base = n.key().to_string();
+            if self.node_positions.contains_key(&n.id) {
+                self.rekey_placed_node(n, &key, &base);
+                continue;
+            }
+            self.placed_key_by_id.insert(n.id, key.clone());
+            self.placed_base_by_id.insert(n.id, base);
+            self.appeared_at.insert(n.id, (now, self.refresh_seq));
+            appeared.push(n.id);
+            let restoring = !self.is_awaited(n) && !key.is_empty() && self.saved_layout.contains_key(&key);
+            self.place_new_node(n, &key);
+            if !restoring && n.kind == "Plugin" && !n.key().is_empty() && !self.pinned_nodes.contains(n.key()) {
+                self.pinned_nodes.insert(n.key().to_string());
+                self.unsaved.pinned = true;
+            }
+        }
+        appeared
     }
 
-    pub fn apply_density(&mut self, cx: &mut Cx) {
-        self.density_moved = 0;
-        if !self.layout_loaded {
+    pub fn rekey_placed_node(&mut self, n: &NodeData, key: &str, base: &str) {
+        let Some(placed) = self.placed_key_by_id.get(&n.id).cloned() else {
+            return;
+        };
+        if placed == key {
             return;
         }
-        self.refresh_data(cx);
-        let before: BTreeMap<u32, Point> = self
-            .nodes
-            .iter()
-            .filter_map(|n| self.node_positions.get(&n.id).map(|p| (n.id, *p)))
-            .collect();
-        self.separate_overlaps();
-        if let Some(entry) = self.record_move("re-space", &before) {
-            self.density_moved = entry.item_count();
-            self.persist_layout(cx);
+        let saved = if key.is_empty() { None } else { self.saved_layout.get(key).copied() };
+        match saved {
+            Some(s) if !self.is_added(n.id) && self.placed_base_by_id.get(&n.id).map(String::as_str) != Some(base) => {
+                self.node_positions.insert(n.id, Point::new(s[0], s[1]));
+                self.auto_placed.remove(&n.id);
+                self.awaiting_link_placement.remove(&n.id);
+            }
+            _ => self.remember_places(),
         }
-        self.request_paint();
+        self.placed_key_by_id.insert(n.id, key.to_string());
+        self.placed_base_by_id.insert(n.id, base.to_string());
+    }
+
+    pub fn place_new_node(&mut self, n: &NodeData, key: &str) {
+        if self.place_awaited(n) {
+            return;
+        }
+        let saved = if key.is_empty() { None } else { self.saved_layout.get(key).copied() };
+        if let Some(s) = saved {
+            let restored = Point::new(s[0], s[1]);
+            self.node_positions.insert(n.id, restored);
+            if !self.node_is_pinned(n)
+                && !self.is_hidden_key(n.layout_key.as_deref())
+                && self.spot_is_taken(n, restored.x, restored.y)
+            {
+                let spot = self.find_free_spot(n, restored.x, restored.y, 0).unwrap_or(restored);
+                self.node_positions.insert(n.id, spot);
+                self.remember_places();
+            }
+        } else {
+            self.auto_placed.insert(n.id);
+            if !self.place_near_peer(n) {
+                let a = self.provisional_anchor(n);
+                let spot = self.find_free_spot(n, a.x, a.y, a.dir).unwrap_or(Point::new(a.x, a.y));
+                self.node_positions.insert(n.id, spot);
+                self.remember_places();
+                if !self.node_is_pinned(n) {
+                    self.awaiting_link_placement.insert(n.id);
+                }
+            }
+        }
+    }
+
+    pub fn retry_awaiting_placement(&mut self) {
+        let mut still = BTreeSet::new();
+        let ids: Vec<u32> = self.awaiting_link_placement.iter().copied().collect();
+        for id in ids {
+            let Some(n) = self.find_node_data(id).cloned() else {
+                continue;
+            };
+            if self.node_is_pinned(&n) || !self.is_fresh(n.id) || self.node_id_is_hidden(n.id) {
+                continue;
+            }
+            if self.place_near_peer(&n) {
+                continue;
+            }
+            if !self.node_has_links(n.id) {
+                still.insert(id);
+            }
+        }
+        self.awaiting_link_placement = still;
+    }
+
+    pub fn settle_auto_placed(&mut self) {
+        let ids: Vec<u32> = self.auto_placed.iter().copied().collect();
+        for id in ids {
+            if self.awaiting_link_placement.contains(&id) {
+                continue;
+            }
+            let Some(n) = self.find_node_data(id).cloned() else {
+                continue;
+            };
+            if self.node_is_pinned(&n) || self.node_id_is_hidden(n.id) {
+                continue;
+            }
+            if !self.is_fresh(n.id) {
+                self.auto_placed.remove(&id);
+                continue;
+            }
+            if self.node_has_backward_link(id) {
+                self.auto_placed.remove(&id);
+                self.place_near_peer(&n);
+            }
+        }
+    }
+
+    pub fn calculate_node_widths(&mut self) {
+        let mut widths = HashMap::new();
+        for node in &self.nodes {
+            let base = if node.kind == "Plugin" || node.kind == "Subgraph" {
+                self.metrics.node_width_plugin
+            } else {
+                self.metrics.node_width
+            };
+            widths.insert(node.id, self.fitted_node_width(node, base));
+        }
+        self.node_widths = widths;
+    }
+
+    pub fn place_awaited(&mut self, n: &NodeData) -> bool {
+        if !self.is_awaited(n) {
+            return false;
+        }
+        let Some(asked) = self.awaited_plugins.remove(&n.name) else {
+            return false;
+        };
+        if self.hidden_nodes.remove(n.key()) {
+            self.hidden_changed();
+        }
+        let spot = self.nearest_free_spot(n, asked);
+        self.node_positions.insert(n.id, spot);
+        self.added.insert(n.id, Added { name: n.name.clone(), asked });
+        let (id, name) = (n.id, n.name.clone());
+        self.remark(move |graph, _| graph.plugin_added(id, name));
+        self.remember_places();
+        true
+    }
+
+    pub fn settle_added_nodes(&mut self) {
+        let nodes = &self.board.nodes;
+        self.added.retain(|id, a| nodes.iter().find(|n| n.id == *id).is_none_or(|n| n.name == a.name));
+        let added: Vec<(u32, Point)> = self.added.iter().map(|(id, a)| (*id, a.asked)).collect();
+        let mut moved = false;
+        for (id, asked) in added {
+            if !self.is_fresh(id) || !self.placed_key_by_id.contains_key(&id) {
+                continue;
+            }
+            let (Some(n), Some(p)) = (self.find_node_data(id).cloned(), self.node_positions.get(&id).copied()) else {
+                continue;
+            };
+            let (w, h) = (self.get_node_width(id), self.calculate_node_height(&n));
+            if !Board::spot_is_free(p.x, p.y, w, h, &self.placement_obstacles(id), 0.0) {
+                let spot = self.nearest_free_spot(&n, asked);
+                self.node_positions.insert(id, spot);
+                moved = true;
+            }
+        }
+        if moved {
+            self.remember_places();
+        }
+    }
+
+    pub fn nearest_free_spot(&self, node: &NodeData, at: Point) -> Point {
+        let w = self.get_node_width(node.id);
+        let h = self.calculate_node_height(node);
+        let gap = self.node_spacing;
+        let obstacles = self.placement_obstacles(node.id);
+        let start = self.grid_pos(at);
+        let mut xs = vec![start.x, self.grid_down(at.x - w)];
+        let mut ys = vec![start.y, self.grid_down(at.y - h)];
+        for Obstacle { x, y, w: ow, h: oh } in &obstacles {
+            xs.extend([self.grid_up(x + ow + gap), self.grid_down(x - w - gap)]);
+            ys.extend([self.grid_up(y + oh + gap), self.grid_down(y - h - gap)]);
+        }
+        let mut best = start;
+        let mut best_cost = (f32::INFINITY, f32::INFINITY);
+        for &x in &xs {
+            for &y in &ys {
+                let cost = (gap_to(at, x, y, w, h), (x - start.x).hypot(y - start.y));
+                if cost < best_cost && Board::spot_is_free(x, y, w, h, &obstacles, gap) {
+                    best_cost = cost;
+                    best = Point::new(x, y);
+                }
+            }
+        }
+        best
+    }
+
+    pub fn is_awaited(&self, n: &NodeData) -> bool {
+        n.kind == "Plugin" && self.awaited_plugins.contains_key(&n.name)
     }
 
     pub fn separate_overlaps(&mut self) {
@@ -128,10 +324,6 @@ impl GraphView {
         }
     }
 
-    pub fn node_id_is_hidden(&self, node_id: u32) -> bool {
-        self.find_node_data(node_id).is_some_and(|n| self.is_hidden_key(n.layout_key.as_deref()))
-    }
-
     pub fn node_has_backward_link(&self, node_id: u32) -> bool {
         for l in &self.links {
             if l.output_node_id != node_id && l.input_node_id != node_id {
@@ -154,14 +346,10 @@ impl GraphView {
         false
     }
 
-    pub fn node_is_pinned(&self, node: &NodeData) -> bool {
-        !node.key().is_empty() && self.pinned_nodes.contains(node.key())
-    }
-
     pub fn is_fresh(&self, node_id: u32) -> bool {
         self.appeared_at
             .get(&node_id)
-            .is_some_and(|a| a.0.elapsed().as_millis() as u64 <= self.settle_window_ms)
+            .is_some_and(|a| a.0.elapsed() <= self.settle_window.unwrap_or(SETTLE_WINDOW))
     }
 
     pub fn node_has_links(&self, node_id: u32) -> bool {
@@ -222,7 +410,7 @@ impl GraphView {
         None
     }
 
-    pub fn place_near_peer(&mut self, node: &NodeData, cx: &mut Cx) -> bool {
+    pub fn place_near_peer(&mut self, node: &NodeData) -> bool {
         if self.node_is_pinned(node) {
             return false;
         }
@@ -233,7 +421,7 @@ impl GraphView {
         let spot = self.find_free_spot(node, anchor.x, anchor.y, anchor.dir);
         self.node_positions.insert(node.id, spot.unwrap_or(Point::new(anchor.x, anchor.y)));
         self.awaiting_link_placement.remove(&node.id);
-        self.persist_layout(cx);
+        self.remember_places();
         true
     }
 
@@ -250,13 +438,6 @@ impl GraphView {
             x = if node_feeds_peer { self.floor_grid(x) } else { self.ceil_grid(x) };
         }
         Anchor { x, y: peer_pos.y, dir: if node_feeds_peer { -1 } else { 1 } }
-    }
-
-    pub fn find_node_by_layout_key(&self, key: &str) -> Option<&NodeData> {
-        if key.is_empty() {
-            return None;
-        }
-        self.nodes.iter().find(|n| n.key() == key)
     }
 
     pub fn flow_rank(kind: &str) -> i32 {
@@ -331,17 +512,7 @@ impl GraphView {
         }
     }
 
-    pub fn grid_pos(&self, p: Point) -> Point {
-        if !self.snap_to_grid {
-            return p;
-        }
-        Point::new(
-            js_round(p.x / self.grid_size) * self.grid_size,
-            js_round(p.y / self.grid_size) * self.grid_size,
-        )
-    }
-
-    pub fn align_all_to_grid(&mut self, cx: &mut Cx) {
+    pub fn align_all_to_grid(&mut self) {
         let mut moved = false;
         let ids: Vec<u32> = self
             .nodes
@@ -368,91 +539,10 @@ impl GraphView {
                 self.resolve_node_overlap(id, &BTreeSet::new());
             }
         }
-        self.persist_layout(cx);
-        self.request_paint();
+        self.remember_places();
     }
 
-    pub fn compute_snap(&self, node_id: u32, raw_x: f32, raw_y: f32, skip: &BTreeSet<u32>) -> Snap {
-        let w = self.get_node_width(node_id);
-        let h = self.find_node_data(node_id).map(|n| self.calculate_node_height(n)).unwrap_or(80.0);
-        let gap = self.snap_gap;
-        let mut bx: Option<(f32, f32)> = None;
-        let mut bdx = SNAP_THRESHOLD + 1.0;
-        let mut by: Option<(f32, f32)> = None;
-        let mut bdy = SNAP_THRESHOLD + 1.0;
-        let mut try_x = |value: f32, guide: f32| {
-            let d = (raw_x - value).abs();
-            if d < bdx {
-                bdx = d;
-                bx = Some((value, guide));
-            }
-        };
-        let mut ys: Vec<(f32, f32)> = Vec::new();
-        let vis_l = -self.pan_x / self.zoom;
-        let vis_t = -self.pan_y / self.zoom;
-        let vis_r = (self.width() - self.pan_x) / self.zoom;
-        let vis_b = (self.height() - self.pan_y) / self.zoom;
-        for other in &self.nodes {
-            if other.id == node_id || skip.contains(&other.id) || self.is_hidden_key(other.layout_key.as_deref()) {
-                continue;
-            }
-            let Some(o) = self.node_positions.get(&other.id).copied() else {
-                continue;
-            };
-            let ow = self.get_node_width(other.id);
-            let oh = self.calculate_node_height(other);
-            if o.x + ow < vis_l || o.x > vis_r || o.y + oh < vis_t || o.y > vis_b {
-                continue;
-            }
-            try_x(o.x, o.x);
-            try_x(o.x + ow + gap, o.x + ow);
-            try_x(o.x - gap - w, o.x);
-            ys.push((o.y, o.y));
-            ys.push((o.y + oh - h, o.y + oh));
-            ys.push((o.y + oh + gap, o.y + oh));
-            ys.push((o.y - gap - h, o.y));
-        }
-        for (value, guide) in ys {
-            let d = (raw_y - value).abs();
-            if d < bdy {
-                bdy = d;
-                by = Some((value, guide));
-            }
-        }
-        let mut snap = Snap { x: raw_x, y: raw_y, lines: Vec::new() };
-        if let Some((v, g)) = bx
-            && bdx <= SNAP_THRESHOLD
-        {
-            snap.x = v;
-            snap.lines.push(SnapLine { axis: Axis::X, pos: g });
-        }
-        if let Some((v, g)) = by
-            && bdy <= SNAP_THRESHOLD
-        {
-            snap.y = v;
-            snap.lines.push(SnapLine { axis: Axis::Y, pos: g });
-        }
-        snap
-    }
-
-    pub fn persist_layout(&mut self, cx: &mut Cx) {
-        for n in &self.nodes {
-            let key = self.unique_key_by_id.get(&n.id).cloned().unwrap_or_default();
-            if let Some(pos) = self.node_positions.get(&n.id)
-                && !key.is_empty()
-            {
-                self.saved_layout.insert(key, [pos.x, pos.y]);
-            }
-        }
-        let json = serde_json::to_string(&self.saved_layout).unwrap_or_else(|_| "{}".into());
-        if self.defer_save_depth > 0 {
-            self.pending_layout_json = Some(json);
-        } else {
-            cx.ctl().save_layout(json);
-        }
-    }
-
-    pub fn build_unique_layout_keys(&self) -> std::collections::HashMap<u32, String> {
+    pub fn build_unique_layout_keys(&self) -> HashMap<u32, String> {
         let mut sorted: Vec<(u32, &str)> = self
             .nodes
             .iter()
@@ -460,14 +550,24 @@ impl GraphView {
             .map(|n| (n.id, n.key()))
             .collect();
         sorted.sort_by_key(|(id, _)| *id);
-        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-        let mut result = std::collections::HashMap::new();
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        let mut result = HashMap::new();
         for (id, base) in sorted {
             let c = counts.entry(base).or_insert(0);
             result.insert(id, if *c == 0 { base.to_string() } else { format!("{base}#{c}") });
             *c += 1;
         }
         result
+    }
+
+    pub fn remember_places(&mut self) {
+        let board = &self.board;
+        for (id, key) in board.unique_key_by_id.iter().filter(|(_, key)| !key.is_empty()) {
+            if let Some(pos) = board.node_positions.get(id) {
+                self.saved_layout.insert(key.clone(), [pos.x, pos.y]);
+            }
+        }
+        self.unsaved.layout = true;
     }
 
     pub fn collect_node_sizes(&self) -> BTreeMap<String, [f32; 2]> {
@@ -486,50 +586,28 @@ impl GraphView {
             .collect()
     }
 
-    pub fn visible_node_count(&self) -> usize {
-        self.nodes.iter().filter(|n| !self.is_hidden_key(n.layout_key.as_deref())).count()
-    }
-
-    pub fn pinned_visible_count(&self) -> usize {
-        self.nodes
-            .iter()
-            .filter(|n| !self.is_hidden_key(n.layout_key.as_deref()) && self.node_is_pinned(n))
-            .count()
-    }
-
-    pub fn request_auto_layout(&mut self, include_pinned: bool, cx: &mut Cx) {
+    pub fn auto_layout(&mut self, include_pinned: bool, ctl: &mut Ctl) {
         let total = self.visible_node_count();
         if total == 0 {
-            self.show_toast("Auto layout: there are no nodes to arrange");
+            self.say("Auto layout: there are no nodes to arrange");
             return;
         }
-        if !include_pinned && self.pinned_visible_count() == total {
-            self.auto_layout_all_dialog = true;
+        let pinned = self.pinned_visible_count();
+        if !include_pinned && pinned == total {
+            self.remark(|graph, _| graph.auto_layout_all_dialog = true);
             return;
         }
-        self.run_auto_layout(include_pinned, cx);
-    }
-
-    pub fn auto_layout_all_dialog_text(&self) -> String {
-        format!(
-            "All {} nodes are pinned, and Auto layout never moves pinned nodes. Lay them out anyway? They keep their pin, at their new place. Ctrl+Z undoes it.",
-            self.visible_node_count()
-        )
-    }
-
-    pub fn run_auto_layout(&mut self, include_pinned: bool, cx: &mut Cx) {
-        let kept = if include_pinned { 0 } else { self.pinned_visible_count() };
-        let sizes = serde_json::to_string(&self.collect_node_sizes()).unwrap_or_else(|_| "{}".into());
-        let pinned = if include_pinned {
-            "{}".to_string()
-        } else {
-            serde_json::to_string(&self.collect_pinned_positions()).unwrap_or_else(|_| "{}".into())
-        };
+        let sizes = json(&self.collect_node_sizes());
+        let fixed = if include_pinned { "{}".to_string() } else { json(&self.collect_pinned_positions()) };
         let grid = if self.snap_to_grid { self.grid_size as f64 } else { 0.0 };
-        let result = cx.ctl().auto_layout(sizes, pinned, grid);
-        let Ok(positions) = serde_json::from_str::<BTreeMap<String, Vec<f32>>>(&result) else {
+        let result = ctl.as_mut().auto_layout(sizes, fixed, grid);
+        self.apply_auto_layout(&result, include_pinned, if include_pinned { 0 } else { pinned });
+    }
+
+    fn apply_auto_layout(&mut self, result: &str, include_pinned: bool, kept: usize) {
+        let Ok(positions) = serde_json::from_str::<BTreeMap<String, Vec<f32>>>(result) else {
             log::warn!("Auto layout failed: {result}");
-            self.show_toast("Auto layout failed");
+            self.say("Auto layout failed");
             return;
         };
         let mut before = BTreeMap::new();
@@ -566,31 +644,8 @@ impl GraphView {
                 counted(kept, "pinned node", "pinned nodes")
             ));
         }
-        self.show_toast(format!("{msg}."));
-        self.request_paint();
-        self.persist_layout(cx);
-    }
-
-    pub fn placement_obstacles(&self, except: u32) -> Vec<Obstacle> {
-        self.nodes
-            .iter()
-            .filter(|o| o.id != except && !self.is_hidden_key(o.layout_key.as_deref()))
-            .filter_map(|o| {
-                self.node_positions.get(&o.id).map(|p| Obstacle {
-                    x: p.x,
-                    y: p.y,
-                    w: self.get_node_width(o.id),
-                    h: self.calculate_node_height(o),
-                })
-            })
-            .collect()
-    }
-
-    pub fn spot_is_free(x: f32, y: f32, w: f32, h: f32, obstacles: &[Obstacle], gap: f32) -> bool {
-        let eps = 1e-6;
-        !obstacles.iter().any(|o| {
-            x < o.x + o.w + gap - eps && x + w + gap - eps > o.x && y < o.y + o.h + gap - eps && y + h + gap - eps > o.y
-        })
+        self.say(format!("{msg}."));
+        self.remember_places();
     }
 
     pub fn spot_is_taken(&self, node: &NodeData, x: f32, y: f32) -> bool {
@@ -604,7 +659,7 @@ impl GraphView {
     }
 
     pub fn column_slot(&self, x: f32, anchor_y: f32, w: f32, h: f32, obstacles: &[Obstacle], gap: f32) -> f32 {
-        if Self::spot_is_free(x, anchor_y, w, h, obstacles, gap) {
+        if Board::spot_is_free(x, anchor_y, w, h, obstacles, gap) {
             return anchor_y;
         }
         let mut best = None;
@@ -621,7 +676,7 @@ impl GraphView {
             }
             for cand in [below, above] {
                 let d = (cand - anchor_y).abs();
-                if d < best_d && Self::spot_is_free(x, cand, w, h, obstacles, gap) {
+                if d < best_d && Board::spot_is_free(x, cand, w, h, obstacles, gap) {
                     best_d = d;
                     best = Some(cand);
                 }
@@ -659,18 +714,14 @@ impl GraphView {
     pub fn kind_anchor(&self, node: &NodeData) -> Anchor {
         let w = self.get_node_width(node.id);
         let rank = Self::flow_rank(&node.kind);
-        if self.width() <= 0.0 || self.height() <= 0.0 {
+        let Some(View { left: vis_l, top: vis_t, right: vis_r, bottom: vis_b, zoom }) = self.view else {
             let b = self.content_bounds();
             return Anchor {
                 x: b.map_or(48.0, |b| b.left + (b.right - b.left - w) * rank as f32 / 4.0),
                 y: b.map_or(72.0, |b| b.top),
                 dir: 0,
             };
-        }
-        let vis_l = -self.pan_x / self.zoom;
-        let vis_t = -self.pan_y / self.zoom;
-        let vis_r = (self.width() - self.pan_x) / self.zoom;
-        let vis_b = (self.height() - self.pan_y) / self.zoom;
+        };
         let (cx, cy) = ((vis_l + vis_r) / 2.0, (vis_t + vis_b) / 2.0);
         let mut best: Option<Point> = None;
         let mut best_d = f32::INFINITY;
@@ -695,8 +746,30 @@ impl GraphView {
         if let Some(p) = best {
             return Anchor { x: p.x, y: p.y, dir: 0 };
         }
-        let margin = 48.0 / self.zoom;
+        let margin = 48.0 / zoom;
         let span = (vis_r - vis_l - w - 2.0 * margin).max(0.0);
-        Anchor { x: vis_l + margin + span * rank as f32 / 4.0, y: vis_t + 72.0 / self.zoom, dir: 0 }
+        Anchor { x: vis_l + margin + span * rank as f32 / 4.0, y: vis_t + 72.0 / zoom, dir: 0 }
+    }
+
+    pub fn is_added(&self, node_id: u32) -> bool {
+        self.added.contains_key(&node_id)
+    }
+
+    pub fn mark_hand_placed(&mut self, node_id: u32) {
+        self.auto_placed.remove(&node_id);
+        self.placed_key_by_id.remove(&node_id);
+        self.awaiting_link_placement.remove(&node_id);
+        self.added.remove(&node_id);
+    }
+
+    pub fn respace(&mut self) -> usize {
+        self.measure();
+        let before: BTreeMap<u32, Point> = self.node_positions.iter().map(|(id, p)| (*id, *p)).collect();
+        self.separate_overlaps();
+        let moved = self.record_move("re-space", &before).map_or(0, |entry| entry.item_count());
+        if moved > 0 {
+            self.remember_places();
+        }
+        moved
     }
 }

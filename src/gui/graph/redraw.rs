@@ -36,7 +36,7 @@ impl Cause {
             Cause::Pulse => "New node or message fading",
             Cause::Meters => "Level meters",
             Cause::Timer => "Delayed work",
-            Cause::Check => "Regular check",
+            Cause::Check => "News about the graph or the status",
             Cause::Mouse => "Mouse over the graph",
             Cause::Keyboard => "Keyboard",
             Cause::Window => "Window moved, resized or focused",
@@ -86,7 +86,7 @@ impl Report {
                 Cause::Flow => Some(format!("Moving sound redraws the window {times}. Turn it off in the top bar to stop this.")),
                 Cause::Meters => Some(format!("Level meters redraw the window {times}. They rest when the level is steady.")),
                 Cause::Pulse => Some(format!("A new node or a message is fading, {times}. This should stop within ten seconds.")),
-                Cause::Check => Some(format!("ZestBay looks for changes {times}. This should stop a few seconds after the last change.")),
+                Cause::Check => Some(format!("The graph or the status changes {times}. This should stop when nothing changes any more.")),
                 Cause::Timer => Some(format!("Delayed work redraws the window {times}. This should not last.")),
                 Cause::OtherWindow => Some(format!("Another ZestBay window redraws this one {times}. Close it to stop this.")),
                 Cause::Window => Some(format!("The desktop reports window changes {times}.")),
@@ -233,6 +233,7 @@ impl GraphView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::backend::desk::tests::Bench;
     use crate::gui::graph::types::NodeData;
     use crate::gui::theme::Colors;
 
@@ -242,11 +243,9 @@ mod tests {
         let mut g = GraphView::new(Colors::resolve("zest", true));
         g.bounds = Rectangle::with_size(size);
         let node = |id, key: &str| NodeData { id, layout_key: Some(key.into()), ready: true, ..NodeData::default() };
-        g.nodes = vec![node(1, "shown"), node(2, "docked")];
-        g.node_index = [(1, 0), (2, 1)].into_iter().collect();
-        g.rebuild_node_layouts();
-        g.node_positions.extend([(1, Point::new(50.0, 50.0)), (2, Point::new(400.0, 50.0))]);
-        g.hidden_nodes.insert("docked".into());
+        g.board = Bench::with(vec![node(1, "shown"), node(2, "docked")]).desk.board;
+        g.board.node_positions.extend([(1, Point::new(50.0, 50.0)), (2, Point::new(400.0, 50.0))]);
+        g.board.hidden_nodes.insert("docked".into());
         let now = Instant::now();
         g.redraws.turn(true, now);
         for part in [Part::Node(1), Part::Node(2), Part::Wires, Part::Meters] {

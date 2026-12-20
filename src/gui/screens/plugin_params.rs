@@ -4,6 +4,7 @@ mod logic;
 mod view;
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use iced::keyboard::{key::Named, Key, Location, Modifiers};
@@ -11,9 +12,10 @@ use iced::widget::{operation, Id};
 use iced::{window, Point, Size, Subscription, Task};
 use crate::gui::Element;
 
+use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::widgets::{MenuKey, MenuState};
-use crate::ui::controller::UiSignal;
+use crate::ui::controller::{AppController, UiSignal};
 use logic::{KeyInfo, MidiInfo, Param, VolumeInfo, MUTE_MODES};
 
 const FILTER_ID: &str = "plugin-params-filter";
@@ -96,6 +98,7 @@ pub struct State {
     bypassed: bool,
     enabled: bool,
     instance_id: Option<u64>,
+    changes: u64,
     params: Vec<Param>,
     ports: Vec<u32>,
     midi: HashMap<u32, MidiInfo>,
@@ -119,6 +122,65 @@ pub struct State {
     open: bool,
 }
 
+struct Reading {
+    node: u32,
+    name: String,
+    uri: String,
+    bypassed: bool,
+    enabled: bool,
+    instance: Option<u64>,
+    params: Vec<Param>,
+    volume: VolumeInfo,
+    keys: KeyInfo,
+    midi: HashMap<u32, MidiInfo>,
+}
+
+impl Reading {
+    fn take(mut ctl: Pin<&mut AppController>, node: u32, instance: Option<u64>) -> Option<Self> {
+        let mut read = |node| parse::<serde_json::Value>(&ctl.as_mut().get_plugin_params_json(node));
+        let has_params = |d: &serde_json::Value| d.get("parameters").is_some_and(logic::truthy_value);
+        let id_of = |d: &serde_json::Value| d.get("instanceId").and_then(|v| v.as_u64());
+        let (mut node, mut data) = (node, read(node));
+        if let Some(instance) = instance.filter(|i| !has_params(&data) || id_of(&data) != Some(*i))
+            && let Ok(moved) = u32::try_from(ctl.as_mut().plugin_node_for_instance(instance))
+            && moved != node
+        {
+            node = moved;
+            data = parse(&ctl.as_mut().get_plugin_params_json(node));
+        }
+        if !has_params(&data) {
+            return None;
+        }
+        let instance = id_of(&data).filter(|id| *id != 0);
+        let params: Vec<Param> = data
+            .get("parameters")
+            .and_then(|v| v.as_array())
+            .map(|list| list.iter().filter_map(Param::from_json).collect())
+            .unwrap_or_default();
+        let mut midi = HashMap::new();
+        let mut keys = KeyInfo::default();
+        if let Some(instance) = instance {
+            keys = KeyInfo::parse(&ctl.as_mut().get_key_bindings_json(instance));
+            for param in &params {
+                let mapping = ctl.as_mut().get_midi_mapping_for_param_json(instance, param.port_index);
+                midi.insert(param.port_index, MidiInfo::parse(&mapping));
+            }
+        }
+        Some(Self {
+            node,
+            name: logic::str_or_empty(data.get("displayName")),
+            uri: logic::str_or_empty(data.get("pluginUri")),
+            bypassed: logic::truthy(data.get("bypassed")),
+            enabled: data.get("enabled") != Some(&serde_json::Value::Bool(false)),
+            instance,
+            params,
+            volume: VolumeInfo::parse(&ctl.get_volume_info_json(node)),
+            keys,
+            midi,
+        })
+    }
+}
+
 impl Default for State {
     fn default() -> Self {
         let now = Instant::now();
@@ -129,6 +191,7 @@ impl Default for State {
             bypassed: false,
             enabled: true,
             instance_id: None,
+            changes: 0,
             params: Vec::new(),
             ports: Vec::new(),
             midi: HashMap::new(),
@@ -192,7 +255,7 @@ impl State {
             self.end_capture();
         }
         self.node_id = Some(node_id);
-        self.tray_available = cx.ctl().tray_available();
+        self.tray_available = cx.shown.facts.tray_available;
         self.load_params(cx);
     }
 
@@ -242,84 +305,49 @@ impl State {
     }
 
     fn load_params(&mut self, cx: &mut Cx) {
-        let Some(mut node) = self.node_id else {
-            return;
-        };
-        let mut data: serde_json::Value = Cx::json(&cx.ctl().get_plugin_params_json(node));
-        let has_params = |d: &serde_json::Value| d.get("parameters").is_some_and(logic::truthy_value);
-        if let Some(instance) = self.instance_id {
-            let same = data.get("instanceId").and_then(|v| v.as_u64()) == Some(instance);
-            if !has_params(&data) || !same {
-                let moved = cx.ctl().plugin_node_for_instance(instance);
-                if moved >= 0 && moved as u32 != node {
-                    node = moved as u32;
-                    self.node_id = Some(node);
-                    data = Cx::json(&cx.ctl().get_plugin_params_json(node));
-                }
-            }
-        }
-        if !has_params(&data) {
-            return;
-        }
-        self.load_volume(cx);
-        self.plugin_name = logic::str_or_empty(data.get("displayName"));
-        self.plugin_uri = logic::str_or_empty(data.get("pluginUri"));
-        self.bypassed = logic::truthy(data.get("bypassed"));
-        self.enabled = data.get("enabled") != Some(&serde_json::Value::Bool(false));
-        self.instance_id = data
-            .get("instanceId")
-            .and_then(|v| v.as_u64())
-            .filter(|id| *id != 0);
-        self.load_keys(cx);
-        let params: Vec<Param> = data
-            .get("parameters")
-            .and_then(|v| v.as_array())
-            .map(|list| list.iter().filter_map(Param::from_json).collect())
-            .unwrap_or_default();
-        let ports: Vec<u32> = params.iter().map(|p| p.port_index).collect();
-        if ports != self.ports {
-            self.params = params;
-            self.ports = ports;
-        } else {
-            for (row, fresh) in self.params.iter_mut().zip(params) {
-                if row.value != fresh.value {
-                    row.value = fresh.value;
-                }
-            }
-        }
-        self.load_midi(cx);
-    }
-
-    fn load_midi(&mut self, cx: &mut Cx) {
-        self.midi.clear();
-        let Some(instance) = self.instance_id else {
-            return;
-        };
-        for port in self.ports.clone() {
-            let json = cx.ctl().get_midi_mapping_for_param_json(instance, port);
-            self.midi.insert(port, MidiInfo::parse(&json));
-        }
-    }
-
-    fn load_volume(&mut self, cx: &mut Cx) {
         let Some(node) = self.node_id else {
             return;
         };
-        self.volume = VolumeInfo::parse(&cx.ctl().get_volume_info_json(node));
+        let (instance, changes) = (self.instance_id, self.changes);
+        cx.ask(
+            move |ctl| Reading::take(ctl, node, instance),
+            move |state: &mut Self, reading, _| {
+                if let Some(reading) = reading.filter(|_| state.node_id == Some(node)) {
+                    state.show(reading, state.changes == changes);
+                }
+            },
+        );
+    }
+
+    fn show(&mut self, reading: Reading, settled: bool) {
+        self.node_id = Some(reading.node);
+        self.plugin_name = reading.name;
+        self.plugin_uri = reading.uri;
+        self.bypassed = reading.bypassed;
+        self.enabled = reading.enabled;
+        self.instance_id = reading.instance;
+        self.midi = reading.midi;
+        if reading.keys != self.keys {
+            self.keys = reading.keys;
+        }
+        self.show_volume(reading.volume);
+        let ports: Vec<u32> = reading.params.iter().map(|p| p.port_index).collect();
+        if ports != self.ports {
+            self.params = reading.params;
+            self.ports = ports;
+        } else if settled {
+            for (row, fresh) in self.params.iter_mut().zip(reading.params) {
+                row.value = fresh.value;
+            }
+        }
+    }
+
+    fn show_volume(&mut self, volume: VolumeInfo) {
+        self.volume = volume;
         let basis = (self.volume.top, self.volume.scale.clone());
         if self.top_basis.as_ref() != Some(&basis) {
             self.top_text = self.volume.value_text(self.volume.top);
             self.top_basis = Some(basis);
-        }
-    }
-
-    fn load_keys(&mut self, cx: &mut Cx) {
-        let info = match self.instance_id {
-            Some(instance) => KeyInfo::parse(&cx.ctl().get_key_bindings_json(instance)),
-            None => KeyInfo::default(),
-        };
-        if info != self.keys {
-            self.keys = info;
         }
     }
 
@@ -331,7 +359,7 @@ impl State {
             return;
         }
         cx.ctl().set_volume_ceiling(node, text);
-        self.load_volume(cx);
+        self.load_params(cx);
     }
 
     fn finish_top_edit(&mut self, cx: &mut Cx) {
@@ -348,7 +376,7 @@ impl State {
             return;
         }
         cx.ctl().set_volume_mute(node, mode, switch_symbol);
-        self.load_volume(cx);
+        self.load_params(cx);
     }
 
     fn toggle_volume_param(&mut self, port: u32, cx: &mut Cx) {
@@ -357,13 +385,14 @@ impl State {
         };
         let target = if Some(port) == self.volume.port { -1 } else { port as i32 };
         cx.ctl().set_volume_param(node, target, String::new());
-        self.load_volume(cx);
+        self.load_params(cx);
     }
 
     fn set_param(&mut self, port: u32, value: Option<f64>, cx: &mut Cx) {
         let (Some(node), Some(value)) = (self.node_id, value) else {
             return;
         };
+        self.changes += 1;
         cx.ctl().set_plugin_parameter(node, port, value as f32);
         if let Some(row) = self.row_for_port(port) {
             self.params[row].value = Some(value);
@@ -442,7 +471,7 @@ impl State {
         };
         cx.ctl().set_key_binding(instance, port, action, trigger);
         self.end_capture();
-        self.load_keys(cx);
+        self.load_params(cx);
     }
 
     fn reject_conflict(&mut self, cx: &mut Cx) {
@@ -503,25 +532,20 @@ impl State {
             }
             Msg::OpenUri => {
                 if self.plugin_uri.starts_with("http://") || self.plugin_uri.starts_with("https://") {
-                    let _ = std::process::Command::new("xdg-open")
-                        .arg(&self.plugin_uri)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn();
+                    cx.ctl().open_outside(self.plugin_uri.clone());
                 }
             }
             Msg::TrayVolume(on) => {
                 if let Some(node) = self.node_id {
                     cx.ctl().set_tray_volume(node, on);
                 }
-                self.load_volume(cx);
+                self.load_params(cx);
             }
             Msg::MasterVolume(on) => {
                 if let Some(node) = self.node_id {
                     cx.ctl().set_master_volume(node, on);
                 }
-                self.load_volume(cx);
+                self.load_params(cx);
             }
             Msg::TopInput(text) => self.top_text = text,
             Msg::TopSubmit | Msg::TopFocus(false) => self.finish_top_edit(cx),
@@ -617,12 +641,12 @@ impl State {
             }
             Msg::RemoveKey(id) => {
                 cx.ctl().remove_key_binding(id);
-                self.load_keys(cx);
+                self.load_params(cx);
             }
             Msg::KeyMomentary(id, on) => {
                 let mode = if on { "momentary" } else { "toggle" };
                 cx.ctl().set_key_binding_mode(id, mode.to_string());
-                self.load_keys(cx);
+                self.load_params(cx);
             }
             Msg::Captured(key, location, modifiers) => {
                 if self.capture.is_some() {
@@ -665,7 +689,7 @@ impl State {
                     self.params[row].value = Some(f64::from(*value));
                 }
             }
-            UiSignal::MidiMappingAdded(_) | UiSignal::MidiMappingRemoved { .. } => self.load_midi(cx),
+            UiSignal::MidiMappingAdded(_) | UiSignal::MidiMappingRemoved { .. } => self.load_params(cx),
             UiSignal::GraphChanged if self.open => self.load_params(cx),
             _ => {}
         }

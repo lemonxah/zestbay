@@ -1,6 +1,7 @@
 mod catalog;
 pub(crate) mod list;
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use iced::alignment::{Horizontal, Vertical};
@@ -15,7 +16,7 @@ use self::catalog::{Entry, FORMATS, TEMPLATES_FORMAT};
 use crate::gui::screen::{window_settings, Action, Cx, GraphCommand, Vcx, Window};
 use crate::gui::theme::{dim, radius, size, Colors};
 use crate::gui::widgets::{self, Tone};
-use crate::ui::controller::UiSignal;
+use crate::ui::controller::{AppController, UiSignal};
 
 const WIDTH: f32 = 880.0;
 const HEIGHT: f32 = 700.0;
@@ -116,6 +117,23 @@ fn badge_width(content: &str) -> f32 {
     widgets::text_width(content, widgets::mono(widgets::MEDIUM), size::BADGE) + 12.0
 }
 
+struct Lists {
+    plugins: Vec<Entry>,
+    categories: Vec<String>,
+    templates: Vec<Entry>,
+}
+
+impl Lists {
+    fn read(mut ctl: Pin<&mut AppController>) -> Self {
+        let plugins = catalog::parse_plugins(&ctl.as_mut().get_available_plugins_json());
+        Self {
+            categories: catalog::categories(&plugins),
+            plugins,
+            templates: catalog::parse_templates(&ctl.list_subgraph_templates_json()),
+        }
+    }
+}
+
 impl State {
     pub fn settings() -> window::Settings {
         window_settings(Size::new(WIDTH, HEIGHT), Size::new(560.0, 400.0))
@@ -155,15 +173,22 @@ impl State {
         )
     }
 
-    fn load_templates(&mut self, cx: &mut Cx) {
-        self.templates = catalog::parse_templates(&cx.ctl().list_subgraph_templates_json());
+    fn load_plugins(&mut self, keep_filters: bool, cx: &mut Cx) {
+        cx.ctl().ask(Lists::read, move |state: &mut Self, lists, _| {
+            if keep_filters {
+                state.show_keeping_filters(lists);
+            } else {
+                state.show(lists);
+            }
+            state.scroll_task()
+        });
     }
 
-    fn load_plugins(&mut self, cx: &mut Cx) {
-        self.plugins = catalog::parse_plugins(&cx.ctl().get_available_plugins_json());
-        self.categories = catalog::categories(&self.plugins);
+    fn show(&mut self, lists: Lists) {
+        self.plugins = lists.plugins;
+        self.categories = lists.categories;
+        self.templates = lists.templates;
         self.category = "All".into();
-        self.load_templates(cx);
         self.filter();
     }
 
@@ -177,10 +202,10 @@ impl State {
         self.offset = 0.0;
     }
 
-    fn reload_keeping_filters(&mut self, cx: &mut Cx) {
+    fn show_keeping_filters(&mut self, lists: Lists) {
         let category = self.category.clone();
         let current = self.current.and_then(|i| self.entry(i)).cloned();
-        self.load_plugins(cx);
+        self.show(lists);
         if self.categories.contains(&category) && category != self.category {
             self.category = category;
             self.filter();
@@ -225,13 +250,8 @@ impl State {
         if entry.uri.is_empty() {
             return;
         }
-        let added_name = cx.ctl().add_plugin(entry.uri);
         self.added = true;
-        if !added_name.is_empty() {
-            cx.act(Action::Graph(GraphCommand::PluginAdded {
-                display_name: added_name,
-            }));
-        }
+        cx.act(Action::Graph(GraphCommand::AddPlugin(entry.uri)));
         cx.act(Action::Close(Window::PluginBrowser));
     }
 
@@ -240,10 +260,10 @@ impl State {
         self.search.clear();
         self.menu_open = false;
         self.viewport = None;
-        self.load_plugins(cx);
+        self.load_plugins(false, cx);
         cx.ctl().rescan_plugins_if_stale();
-        self.was_scanning = *cx.controller.plugins_scanning();
-        self.was_rescanning = *cx.controller.plugins_rescanning();
+        self.was_scanning = cx.shown.status.plugins_scanning;
+        self.was_rescanning = cx.shown.status.plugins_rescanning;
         self.pending_focus = 2;
         Task::batch([operation::focus(search_id()), self.scroll_task()])
     }
@@ -313,9 +333,15 @@ impl State {
             }
             Msg::DeleteTemplate(file) => {
                 cx.ctl().delete_subgraph_template(file);
-                self.load_templates(cx);
-                self.filter();
-                self.scroll_task()
+                cx.ctl().ask(
+                    |ctl| catalog::parse_templates(&ctl.list_subgraph_templates_json()),
+                    |state: &mut Self, templates, _| {
+                        state.templates = templates;
+                        state.filter();
+                        state.scroll_task()
+                    },
+                );
+                Task::none()
             }
             Msg::Scrolled(viewport) => {
                 self.offset = viewport.absolute_offset().y;
@@ -324,16 +350,14 @@ impl State {
             }
             Msg::Tick => {
                 let mut tasks = Vec::new();
-                let scanning = *cx.controller.plugins_scanning();
+                let scanning = cx.shown.status.plugins_scanning;
                 if self.was_scanning && !scanning {
-                    self.load_plugins(cx);
-                    tasks.push(self.scroll_task());
+                    self.load_plugins(false, cx);
                 }
                 self.was_scanning = scanning;
-                let rescanning = *cx.controller.plugins_rescanning();
+                let rescanning = cx.shown.status.plugins_rescanning;
                 if self.was_rescanning && !rescanning {
-                    self.reload_keeping_filters(cx);
-                    tasks.push(self.scroll_task());
+                    self.load_plugins(true, cx);
                 }
                 self.was_rescanning = rescanning;
                 if self.pending_focus > 0 {
@@ -382,7 +406,7 @@ impl State {
 
     fn toolbar<'a>(&'a self, vcx: &Vcx<'a>) -> Element<'a, Msg> {
         let c = vcx.colors;
-        let ctl = vcx.controller;
+        let status = &vcx.shown.status;
         let showing = self.showing_templates();
         let current = FORMATS.iter().position(|f| *f == self.format).unwrap_or(0);
         let total = if showing { self.templates.len() } else { self.plugins.len() };
@@ -399,10 +423,10 @@ impl State {
         .align_y(Vertical::Center)
         .height(dim::CONTROL_HEIGHT);
         if !showing {
-            let busy = *ctl.plugins_scanning() || *ctl.plugins_rescanning();
+            let busy = status.plugins_scanning || status.plugins_rescanning;
             let mut rescan = widgets::button(
                 c,
-                catalog::rescan_label(*ctl.plugins_rescanning(), *ctl.plugin_rescan_progress()),
+                catalog::rescan_label(status.plugins_rescanning, status.plugin_rescan_progress),
             )
             .on_press_maybe((!busy).then_some(Msg::Rescan));
             if !busy {
@@ -538,7 +562,7 @@ impl State {
             let message = catalog::empty_text(
                 showing,
                 self.templates.len(),
-                *vcx.controller.plugins_scanning(),
+                vcx.shown.status.plugins_scanning,
                 self.plugins.len(),
             );
             return container(

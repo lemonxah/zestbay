@@ -336,10 +336,10 @@ impl State {
     }
 
     fn plugin_folders_section<'a>(&'a self, c: Colors, vcx: &Vcx<'a>, layout: &Layout) -> Section<'a> {
-        let intro = if *vcx.controller.plugins_rescanning() {
+        let intro = if vcx.shown.status.plugins_rescanning {
             format!(
                 "Rescanning plugins\u{2026} {}%",
-                (*vcx.controller.plugin_rescan_progress() * 100.0).floor() as i64
+                (vcx.shown.status.plugin_rescan_progress * 100.0).floor() as i64
             )
         } else {
             "Folders are searched in this order: command line, your folders, the format's environment variable, then the standard locations. Subfolders are included.".to_string()

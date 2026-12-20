@@ -4,7 +4,7 @@ use iced::Point;
 
 use super::GraphView;
 use super::types::NodeData;
-use super::wires::js_round;
+use crate::gui::backend::routing::js_round;
 
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 3.0;
@@ -53,34 +53,6 @@ impl GraphView {
 
     pub fn to_screen(&self, cx: f32, cy: f32) -> Point {
         Point::new(cx * self.zoom + self.pan_x, cy * self.zoom + self.pan_y)
-    }
-
-    fn bounds_of<'a>(&self, nodes: impl Iterator<Item = &'a NodeData>) -> Option<Bounds> {
-        let mut b: Option<Bounds> = None;
-        for node in nodes {
-            if self.is_hidden_key(node.layout_key.as_deref()) {
-                continue;
-            }
-            let Some(pos) = self.node_positions.get(&node.id) else {
-                continue;
-            };
-            let r = pos.x + self.get_node_width(node.id);
-            let btm = pos.y + self.calculate_node_height(node);
-            b = Some(match b {
-                None => Bounds { left: pos.x, top: pos.y, right: r, bottom: btm },
-                Some(b) => Bounds {
-                    left: b.left.min(pos.x),
-                    top: b.top.min(pos.y),
-                    right: b.right.max(r),
-                    bottom: b.bottom.max(btm),
-                },
-            });
-        }
-        b
-    }
-
-    pub fn content_bounds(&self) -> Option<Bounds> {
-        self.bounds_of(self.nodes.iter())
     }
 
     fn pan_limits(&self) -> Option<[(f32, f32); 2]> {

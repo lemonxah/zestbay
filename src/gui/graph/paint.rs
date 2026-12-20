@@ -14,6 +14,7 @@ use super::nodes::{node_title, port_font, subgraph_count_tag, tag_font, title_fo
 use super::pen::Pen;
 use super::types::{BlockGeom, Button, FooterKey, NodeData, NodeLayout, PortData, PortPos, VolKind, WireId};
 use super::wires::WirePaint;
+use crate::gui::backend::landing::Axis;
 use super::GraphView;
 use crate::gui::theme::{radius, size, tint};
 use crate::gui::{glyphs, widgets};
@@ -182,18 +183,12 @@ impl GraphView {
     }
 
     pub(crate) fn compute_frame(&mut self) {
-        if self.widths_dirty {
-            self.calculate_node_widths();
-            self.widths_dirty = false;
-        }
         let mut positions = self.compute_port_positions();
         let mut frames = BTreeMap::new();
         let mut ids = Vec::new();
         let mut redirect = HashMap::new();
         let mut bypass = HashSet::new();
         self.place_docked_meters(&mut positions, &mut frames, &mut ids, &mut redirect, &mut bypass);
-        self.wire_lanes = self.compute_wire_lanes(&positions);
-        self.update_wire_routes(&positions);
         self.block_geom = self.compute_block_geom();
         self.port_positions = positions;
         self.meter_frames = self.compute_meter_frames();
@@ -204,6 +199,8 @@ impl GraphView {
             self.dock_bar_ids = ids;
         }
         self.drag_wires = self.compute_drag_wires();
+        self.plan_routes();
+        self.plan_ground();
         let truncated: HashMap<u32, bool> = self
             .nodes
             .iter()
@@ -219,6 +216,9 @@ impl GraphView {
     pub(super) fn follow_view(&mut self) {
         self.meter_frames = self.compute_meter_frames();
         self.drag_wires = self.compute_drag_wires();
+        if !self.drag_wires.is_empty() {
+            self.plan_routes();
+        }
         self.update_scroll_bars();
     }
 
@@ -344,7 +344,7 @@ impl GraphView {
         }
     }
 
-    fn compute_block_geom(&mut self) -> Vec<BlockGeom> {
+    fn compute_block_geom(&self) -> Vec<BlockGeom> {
         let mut out = Vec::new();
         let pairs = self.blocked_pairs.clone();
         for bp in pairs {
@@ -363,7 +363,6 @@ impl GraphView {
             let x2 = tp.x;
             let y2 = tp.y + 17.0;
             let wid = WireId::Block(bp.key());
-            self.route_extra_wire(wid.clone(), x1, y1, x2, y2);
             let mid = self.wire_midpoint(x1, y1, x2, y2, Some(&wid));
             out.push(BlockGeom { x1, y1, x2, y2, mx: mid.x, my: mid.y, pair: bp });
         }
@@ -406,26 +405,26 @@ impl GraphView {
         mt
     }
 
-    fn compute_drag_wires(&mut self) -> Vec<DragWire> {
+    fn compute_drag_wires(&self) -> Vec<DragWire> {
         let Some(from_port) = self.connect_from_port_id else {
             return Vec::new();
         };
-        let fan_out = !self.connect_blocking && self.shift_held && self.connect_all_count > 1;
+        let fan_out = !self.connect_blocking && self.shift_held && self.reach.sources.len() > 1;
         let dir = self.connect_from_dir.clone();
         let mouse = self.to_canvas(self.connect_mouse.x, self.connect_mouse.y);
         let mut out = Vec::new();
         if fan_out {
             let mut wires: Vec<(Point, Point, u32, bool)> = Vec::new();
-            if !self.connect_all_pairs.is_empty() {
-                for pair in &self.connect_all_pairs {
+            if !self.aim.pairs.is_empty() {
+                for pair in &self.aim.pairs {
                     if let (Some(a), Some(b)) = (self.port_positions.get(&pair.from), self.port_positions.get(&pair.to)) {
                         wires.push((Point::new(a.cx, a.cy), Point::new(b.cx, b.cy), pair.from, pair.blocked));
                     }
                 }
             } else {
-                for src in self.connect_all_sources(from_port, &dir) {
-                    if let Some(a) = self.port_positions.get(&src.id) {
-                        wires.push((Point::new(a.cx, a.cy), mouse, src.id, false));
+                for src in &self.reach.sources {
+                    if let Some(a) = self.port_positions.get(src) {
+                        wires.push((Point::new(a.cx, a.cy), mouse, *src, false));
                     }
                 }
             }
@@ -437,7 +436,6 @@ impl GraphView {
                 };
                 let wid = WireId::Drag(i);
                 let (from, to) = if dir == "Input" { (b, a) } else { (a, b) };
-                self.route_extra_wire(wid.clone(), from.x, from.y, to.x, to.y);
                 out.push(DragWire { from, to, color, wid, marker: None });
             }
             return out;
@@ -445,7 +443,7 @@ impl GraphView {
         let Some(start) = self.port_positions.get(&from_port).copied() else {
             return out;
         };
-        let blocked = self.connect_blocking || self.connect_target_blocked;
+        let blocked = self.connect_blocking || self.aim.blocked;
         let color = if blocked {
             self.colors.text_destructive
         } else {
@@ -454,7 +452,6 @@ impl GraphView {
         let a = Point::new(start.cx, start.cy);
         let (from, to) = if dir == "Input" { (mouse, a) } else { (a, mouse) };
         let wid = WireId::Drag(0);
-        self.route_extra_wire(wid.clone(), from.x, from.y, to.x, to.y);
         out.push(DragWire { from, to, color, wid, marker: if blocked { Some(mouse) } else { None } });
         out
     }
@@ -718,7 +715,7 @@ impl GraphView {
             f.fill(&left_strip_path(nx, ny, nh, m.radius_card, 3.0), fade(cc, alpha));
         }
         self.paint_header(f, node, cat.color, cat.glyph, nx, ny, nw, alpha, is_default);
-        self.paint_ports(f, node, &lay, nx, ny, nw, is_meter, selected, alpha);
+        self.paint_ports(f, &lay, nx, ny, nw, is_meter, selected, alpha);
         if let Some(tr) = self.toggle_row_rect(node, &lay, nx, ny) {
             self.paint_toggle_row(f, node, &lay, nx, nw, tr, alpha);
         }
@@ -861,7 +858,7 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_ports(&self, f: &mut Pen, node: &NodeData, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
+    fn paint_ports(&self, f: &mut Pen, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let row_h = m.node_port_row;
@@ -871,7 +868,7 @@ impl GraphView {
         let mut meter_channel = 0;
         for (i, pin) in lay.inputs.iter().enumerate() {
             let py = ny + ports_top + i as f32 * row_h + row_h / 2.0;
-            let meter_row = is_meter && super::meters::is_audio_row(pin);
+            let meter_row = is_meter && crate::gui::backend::board::is_audio_row(pin);
             if meter_row {
                 meter_channel += 1;
             }
@@ -881,7 +878,7 @@ impl GraphView {
                 let mb = self.meter_bar_rect(nw, i);
                 f.fill(&round_rect(nx + mb.x, ny + mb.y, mb.width, mb.height, mb.height / 2.0), fade(c.meter_track, alpha));
             }
-            self.paint_pin(f, pin, node.id, nx, py, selected, alpha);
+            self.paint_pin(f, pin, nx, py, selected, alpha);
         }
         for (o, pout) in lay.outputs.iter().enumerate() {
             let py = ny + ports_top + o as f32 * row_h + row_h / 2.0;
@@ -889,12 +886,12 @@ impl GraphView {
                 let label = js_elide(&pout.name, port_font(), m.size_mono, label_w);
                 f.put_text(&label, Point::new(nx + nw - m.node_pad_x, py), port_font(), m.size_mono, fade(c.text_secondary, alpha), Alignment::Right);
             }
-            self.paint_pin(f, pout, node.id, nx + nw, py, selected, alpha);
+            self.paint_pin(f, pout, nx + nw, py, selected, alpha);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_pin(&self, f: &mut Pen, port: &PortData, node_id: u32, cx: f32, cy: f32, node_selected: bool, alpha: f32) {
+    fn paint_pin(&self, f: &mut Pen, port: &PortData, cx: f32, cy: f32, node_selected: bool, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let connected = self.connected_ports.contains(&port.id);
@@ -904,7 +901,7 @@ impl GraphView {
         }
         let r = if self.hovered_port_id == Some(port.id) { m.node_pin_hover / 2.0 } else { m.node_pin / 2.0 };
         let at = Point::new(cx, cy);
-        if self.connect_from_port_id.is_some() && self.is_valid_drop_target(port, node_id) {
+        if self.connect_from_port_id.is_some() && self.reach.targets.contains(&port.id) {
             f.fill(&circle(at, r + 4.0), fade(c.accent_ring, alpha));
         }
         if connected {
@@ -1173,7 +1170,7 @@ impl GraphView {
         } else if kind != VolKind::Hw && self.volume_in_db(node) {
             self.volume_db_text(vol, node)
         } else {
-            format!("{}%", super::wires::js_round(vol * 100.0) as i64)
+            format!("{}%", crate::gui::backend::routing::js_round(vol * 100.0) as i64)
         };
         let col = if muted { c.text_disabled } else { c.text_secondary };
         f.put_text(&text, Point::new(vr.text.x, vr.text.y + 0.5), widgets::MONO, size::BADGE, fade(col, alpha), Alignment::Right);
@@ -1224,8 +1221,8 @@ impl GraphView {
                 let dash = [4.0 / self.zoom, 4.0 / self.zoom];
                 for sl in &self.active_snap_lines {
                     let line = match sl.axis {
-                        super::placement::Axis::X => Path::line(Point::new(sl.pos, v.y), Point::new(sl.pos, v.y + v.height)),
-                        super::placement::Axis::Y => Path::line(Point::new(v.x, sl.pos), Point::new(v.x + v.width, sl.pos)),
+                        Axis::X => Path::line(Point::new(sl.pos, v.y), Point::new(sl.pos, v.y + v.height)),
+                        Axis::Y => Path::line(Point::new(v.x, sl.pos), Point::new(v.x + v.width, sl.pos)),
                     };
                     let s = Stroke {
                         line_cap: LineCap::Butt,

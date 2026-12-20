@@ -229,7 +229,7 @@ fn accept(state: &mut State, graph: &mut GraphView, cx: &mut Cx) {
     match dialog {
         Dialog::PresetSave { node_id, name, .. } => {
             cx.ctl().save_plugin_preset(node_id, name.trim().to_string());
-            graph.preset_changed(cx);
+            cx.ctl().presets_changed();
         }
         Dialog::Template { name } => {
             cx.ctl().save_subgraph_template(graph.template_subgraph_id.clone(), name.trim().to_string());
@@ -244,20 +244,13 @@ fn accept(state: &mut State, graph: &mut GraphView, cx: &mut Cx) {
         }
         Dialog::RenamePort { port_id, name } => {
             cx.ctl().rename_port(port_id, name.trim().to_string());
-            graph.preset_changed(cx);
+            cx.ctl().presets_changed();
         }
         Dialog::Subgraph(form) => {
             let cfg = form.config().to_string();
             if form.create {
-                let ids = serde_json::to_string(&form.node_ids).unwrap_or_else(|_| "[]".into());
-                let new_id = cx.ctl().create_subgraph(ids, cfg);
-                if !new_id.is_empty()
-                    && let Some(anchor) = graph.group_anchor
-                {
-                    graph.saved_layout.insert(format!("Subgraph:{new_id}"), [anchor.x, anchor.y]);
-                    let json = serde_json::to_string(&graph.saved_layout).unwrap_or_else(|_| "{}".into());
-                    cx.ctl().save_layout(json);
-                }
+                let anchor = graph.group_anchor;
+                cx.ctl().desk(move |desk, ctl| desk.create_subgraph(&form.node_ids, cfg, anchor, ctl));
                 graph.clear_selection();
             } else {
                 cx.ctl().update_subgraph(form.subgraph_id, cfg);
@@ -297,7 +290,7 @@ pub(super) fn update(state: &mut State, msg: DialogMsg, graph: &mut GraphView, c
         DialogMsg::UpdateSelected => {
             if let Some(Dialog::PresetSave { node_id, selected, .. }) = state.dialog.take() {
                 cx.ctl().save_plugin_preset(node_id, selected);
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
                 state.focus = None;
             }
         }
@@ -489,7 +482,7 @@ pub(super) fn view<'a>(dialog: &'a Dialog, graph: &'a GraphView, vcx: &Vcx<'a>) 
         }
         Dialog::DeleteSelection => {
             let mut col = column![].spacing(6).width(Length::Fill);
-            for line in graph.delete_plan_lines() {
+            for line in graph.delete_plan.iter().flat_map(|plan| &plan.lines) {
                 col = col.push(body_text(c, format!("\u{2022}  {line}")));
             }
             col = col.push(

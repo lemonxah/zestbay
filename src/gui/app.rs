@@ -1,5 +1,4 @@
 use std::collections::{HashMap, VecDeque};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -11,16 +10,19 @@ use iced::{Point, Size, Subscription, Task, Theme, window};
 use crate::gui::Element;
 
 use super::graph::redraw::Cause;
-use super::main_window::{self, Shown};
-use super::screen::{Action, Cx, Vcx, Window, window_icon};
+use super::main_window::{self, Sight};
+use super::backend::engine::Watch;
+use super::backend::shown::Shown;
+use super::backend::{Backend, Item};
+use super::graph::GraphView;
+use super::screen::{Action, Cx, Place, Vcx, Window, window_icon};
 use super::screens::{
     about, cpu_overlay, extensions, midi_mappings, plugin_browser, plugin_manager, plugin_params, preferences,
     rule_editor,
 };
-use super::theme::{Colors, CustomTheme};
+use super::theme::Colors;
 use super::widgets;
-use crate::ui::controller::{AppController, UiSignal};
-use crate::wake;
+use crate::ui::controller::UiSignal;
 
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 
@@ -28,12 +30,13 @@ static WAKE: Mutex<Option<mpsc::Sender<Message>>> = Mutex::new(None);
 
 fn wake() {
     if let Some(sender) = WAKE.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-        let _ = sender.try_send(Message::Poll);
+        let _ = sender.try_send(Message::News);
     }
 }
 
 fn wakes() -> impl Stream<Item = Message> {
-    let (sender, receiver) = mpsc::channel(1);
+    let (mut sender, receiver) = mpsc::channel(1);
+    let _ = sender.try_send(Message::News);
     *WAKE.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
     receiver
 }
@@ -42,7 +45,8 @@ macro_rules! screens {
     ($(($variant:ident, $field:ident, $module:ident)),* $(,)?) => {
         #[derive(Debug, Clone)]
         pub enum Message {
-            Poll,
+            News,
+            SaveGeometry,
             WindowEvent(window::Id, window::Event),
             Key(window::Id, Key, Modifiers),
             Main(main_window::Msg),
@@ -53,6 +57,17 @@ macro_rules! screens {
         pub struct Screens {
             $(pub $field: $module::State,)*
         }
+
+        $(
+            impl Place for $module::State {
+                type Msg = $module::Msg;
+
+                fn visit(app: &mut App, act: impl FnOnce(&mut Self, &mut Cx) -> Task<Self::Msg>) -> Task<Message> {
+                    let (task, actions) = app.with_cx(|screens, cx| act(&mut screens.$field, cx));
+                    Task::batch([task.map(Message::$variant), app.run_actions(actions)])
+                }
+            }
+        )*
 
         impl App {
             fn screen_settings(which: Window) -> window::Settings {
@@ -134,6 +149,27 @@ screens! {
     (About, about, about),
 }
 
+impl Place for main_window::State {
+    type Msg = main_window::Msg;
+
+    fn visit(app: &mut App, act: impl FnOnce(&mut Self, &mut Cx) -> Task<Self::Msg>) -> Task<Message> {
+        let (task, actions) = app.with_main(|main, cx| {
+            let task = act(main, cx);
+            main.settle(cx);
+            task
+        });
+        Task::batch([task.map(Message::Main), app.run_actions(actions)])
+    }
+}
+
+impl Place for GraphView {
+    type Msg = main_window::Msg;
+
+    fn visit(app: &mut App, act: impl FnOnce(&mut Self, &mut Cx) -> Task<Self::Msg>) -> Task<Message> {
+        main_window::State::visit(app, |main, cx| act(&mut main.graph, cx))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
     Main,
@@ -147,8 +183,24 @@ struct Geometry {
     dirty_at: Option<Instant>,
 }
 
+impl Geometry {
+    fn saved(saved: &serde_json::Value) -> Self {
+        let get = |k: &str| saved.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
+        let size = get("width").zip(get("height")).filter(|(w, h)| *w > 0.0 && *h > 0.0);
+        Self {
+            position: get("x").zip(get("y")).map(|(x, y)| Point::new(x, y)),
+            size: size.map(|(w, h)| Size::new(w, h)),
+            dirty_at: None,
+        }
+    }
+}
+
 pub struct App {
-    controller: AppController,
+    backend: Backend,
+    shown: Shown,
+    started: bool,
+    quitting: bool,
+    watch: Watch,
     windows: HashMap<window::Id, Target>,
     sizes: HashMap<window::Id, Size>,
     main: main_window::State,
@@ -156,19 +208,21 @@ pub struct App {
     colors: Colors,
     palette: String,
     theme_mode: String,
-    custom_themes: Vec<CustomTheme>,
-    themes_rev: i32,
-    colors_dark: Option<bool>,
-    poll_every: Duration,
     focused: Option<window::Id>,
     geometry: Geometry,
+    #[cfg(test)]
+    bench: Option<super::backend::Inline>,
 }
 
 impl App {
-    fn with_controller(controller: AppController) -> Self {
+    fn new(backend: Backend) -> Self {
         let colors = Colors::resolve("zest", true);
         Self {
-            controller,
+            backend,
+            shown: Shown::default(),
+            started: false,
+            quitting: false,
+            watch: Watch::default(),
             windows: HashMap::new(),
             sizes: HashMap::new(),
             main: main_window::State::new(colors),
@@ -176,45 +230,39 @@ impl App {
             colors,
             palette: "zest".into(),
             theme_mode: "system".into(),
-            custom_themes: Vec::new(),
-            themes_rev: 0,
-            colors_dark: None,
-            poll_every: Duration::from_millis(100),
             focused: None,
             geometry: Geometry::default(),
+            #[cfg(test)]
+            bench: None,
         }
     }
 
+    pub fn boot() -> (Self, Task<Message>) {
+        (Self::new(Backend::start(wake)), Task::none())
+    }
+
     fn start(&mut self) -> Task<Message> {
-        let interval = self.ctl().get_poll_interval_ms().max(16) as u64;
-        self.poll_every = Duration::from_millis(interval);
-        self.load_custom_themes();
+        self.started = true;
+        self.geometry = Geometry::saved(&self.shown.facts.geometry);
         self.load_look();
         let ((), actions) = self.with_main(|main, cx| main.boot(cx));
         self.run_actions(actions)
     }
 
-    pub fn boot() -> (Self, Task<Message>) {
-        let mut app = Self::with_controller(AppController::default());
-        app.controller.set_waker(Arc::new(wake));
-        app.ctl().init();
-        let mut tasks = vec![app.start()];
-        if app.ctl().start_hidden() {
-            app.ctl().set_window_visible(false);
-        } else {
-            tasks.push(app.open_main_window());
+    pub fn begin(&mut self) -> Task<Message> {
+        let started = self.start();
+        if self.shown.facts.start_hidden {
+            self.backend.set_window_visible(false);
+            return started;
         }
-        (app, Task::batch(tasks))
-    }
-
-    fn ctl(&mut self) -> Pin<&mut AppController> {
-        Pin::new(&mut self.controller)
+        Task::batch([started, self.open_main_window()])
     }
 
     fn with_cx<R>(&mut self, f: impl FnOnce(&mut Screens, &mut Cx) -> R) -> (R, Vec<Action>) {
         let mut actions = Vec::new();
         let mut cx = Cx {
-            controller: &mut self.controller,
+            backend: &self.backend,
+            shown: &self.shown,
             colors: self.colors,
             actions: &mut actions,
         };
@@ -225,7 +273,8 @@ impl App {
     fn with_main<R>(&mut self, f: impl FnOnce(&mut main_window::State, &mut Cx) -> R) -> (R, Vec<Action>) {
         let mut actions = Vec::new();
         let mut cx = Cx {
-            controller: &mut self.controller,
+            backend: &self.backend,
+            shown: &self.shown,
             colors: self.colors,
             actions: &mut actions,
         };
@@ -233,32 +282,30 @@ impl App {
         (result, actions)
     }
 
-    fn load_custom_themes(&mut self) {
-        self.themes_rev = *self.controller.custom_themes_rev();
-        let json = self.ctl().get_custom_themes_json();
-        self.custom_themes = serde_json::from_str(&json).unwrap_or_default();
+    fn load_look(&mut self) {
+        let get = |k: &str, d: &str| self.shown.prefs.get(k).and_then(|v| v.as_str()).unwrap_or(d).to_string();
+        (self.palette, self.theme_mode) = (get("palette", "zest"), get("theme", "system"));
+        self.refresh_colors();
     }
 
-    fn load_look(&mut self) {
-        let prefs: serde_json::Value = serde_json::from_str(&self.ctl().get_preferences_json()).unwrap_or_default();
-        let get = |k: &str, d: &str| prefs.get(k).and_then(|v| v.as_str()).unwrap_or(d).to_string();
-        self.palette = get("palette", "zest");
-        self.theme_mode = get("theme", "system");
-        self.refresh_colors();
+    fn preferences_changed(&mut self) -> Task<Message> {
+        self.load_look();
+        let reopened = self.follow_renderer_choice();
+        let ((), actions) = self.with_main(|main, cx| main.apply_preferences(cx));
+        let ((), _) = self.with_cx(|screens, cx| screens.preferences.follow(cx));
+        Task::batch([reopened, self.run_actions(actions)])
     }
 
     fn dark(&self) -> bool {
         match self.theme_mode.as_str() {
             "dark" => true,
             "light" => false,
-            _ => *self.controller.desktop_color_scheme() != 2,
+            _ => self.shown.status.desktop_color_scheme != 2,
         }
     }
 
     fn refresh_colors(&mut self) {
-        let dark = self.dark();
-        self.colors_dark = Some(dark);
-        let colors = Colors::resolve_with(&self.palette, dark, &self.custom_themes);
+        let colors = Colors::resolve_with(&self.palette, self.dark(), &self.shown.themes);
         if colors != self.colors {
             self.colors = colors;
             self.main.set_colors(colors);
@@ -272,18 +319,12 @@ impl App {
             .map(|(id, _)| *id)
     }
 
-    fn main_shown(&self) -> Shown {
+    fn main_shown(&self) -> Sight {
         match self.main_window() {
-            None => Shown::Hidden,
-            Some(id) if self.focused == Some(id) => Shown::Focused,
-            Some(_) => Shown::Background,
+            None => Sight::Hidden,
+            Some(id) if self.focused == Some(id) => Sight::Focused,
+            Some(_) => Sight::Background,
         }
-    }
-
-    fn needs_steady_polls(&self) -> bool {
-        *self.controller.plugins_scanning()
-            || *self.controller.plugins_rescanning()
-            || self.is_open(Window::PluginParams)
     }
 
     fn window_of(&self, which: Window) -> Option<window::Id> {
@@ -298,13 +339,11 @@ impl App {
     }
 
     fn follow_renderer_choice(&mut self) -> Task<Message> {
-        let prefs: serde_json::Value = serde_json::from_str(&self.ctl().get_preferences_json()).unwrap_or_default();
-        let cpu = prefs["renderer"] == "cpu";
+        let cpu = self.shown.prefs["renderer"] == "cpu";
         if !crate::renderer::switch(cpu) {
             return Task::none();
         }
         self.main.graph.flow_allowed = !cpu;
-        let ((), _) = self.with_cx(|screens, cx| screens.preferences.load_prefs(cx));
         self.reopen_windows()
     }
 
@@ -333,20 +372,11 @@ impl App {
 
     fn open_main_window(&mut self) -> Task<Message> {
         if let Some(id) = self.main_window() {
-            self.ctl().set_window_visible(true);
+            self.backend.set_window_visible(true);
             return window::gain_focus(id);
         }
-        let saved: serde_json::Value =
-            serde_json::from_str(&self.ctl().get_window_geometry_json()).unwrap_or_default();
-        let get = |k: &str| saved.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
-        let size = match (get("width"), get("height")) {
-            (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Size::new(w, h),
-            _ => Size::new(1280.0, 800.0),
-        };
-        let position = match (get("x"), get("y")) {
-            (Some(x), Some(y)) => window::Position::Specific(Point::new(x, y)),
-            _ => window::Position::Centered,
-        };
+        let size = self.geometry.size.unwrap_or(Size::new(1280.0, 800.0));
+        let position = self.geometry.position.map_or(window::Position::Centered, window::Position::Specific);
         let settings = window::Settings {
             size,
             position,
@@ -363,12 +393,12 @@ impl App {
         self.windows.insert(id, Target::Main);
         self.sizes.insert(id, size);
         self.geometry.size = Some(size);
-        self.ctl().set_window_visible(true);
+        self.backend.set_window_visible(true);
         open.discard()
     }
 
     fn close_main_window(&mut self) -> Task<Message> {
-        self.ctl().set_window_visible(false);
+        self.backend.set_window_visible(false);
         match self.main_window() {
             Some(id) => {
                 self.windows.remove(&id);
@@ -417,14 +447,7 @@ impl App {
                 }
                 Action::Close(which) => tasks.push(self.close_screen(which)),
                 Action::Toast(text) => self.main.toast(text),
-                Action::PreferencesChanged => {
-                    self.load_look();
-                    tasks.push(self.follow_renderer_choice());
-                    let ((), more) = self.with_main(|main, cx| main.apply_preferences(cx));
-                    queue.extend(more);
-                }
                 Action::ReopenWindows => tasks.push(self.reopen_windows()),
-                Action::PollIntervalChanged(ms) => self.poll_every = Duration::from_millis(ms.max(16) as u64),
                 Action::Graph(command) => {
                     let ((), more) = self.with_main(|main, cx| main.graph_command(command, cx));
                     queue.extend(more);
@@ -433,63 +456,124 @@ impl App {
                     let ((), more) = self.with_cx(|screens, cx| screens.rule_editor.confirm_snapshot(cx));
                     queue.extend(more);
                 }
-                Action::Quit => {
-                    self.ctl().request_quit();
-                    tasks.push(iced::exit());
-                }
-                other @ Action::RulesEdited => {
-                    let ((), more) = self.with_main(|main, cx| main.action(&other, cx));
-                    queue.extend(more);
-                }
+                Action::Quit => tasks.push(self.quit()),
             }
         }
         Task::batch(tasks)
     }
 
-    fn handle_signals(&mut self) -> Task<Message> {
-        let mut tasks = Vec::new();
-        for signal in self.controller.take_signals() {
-            match &signal {
-                UiSignal::ShowWindowRequested => tasks.push(self.open_main_window()),
-                UiSignal::HideWindowRequested => tasks.push(self.close_main_window()),
-                UiSignal::TrayActionRequested(action) => {
-                    tasks.push(self.open_main_window());
-                    match action.as_str() {
-                        "rules" => tasks.push(self.open_screen(Window::Rules)),
-                        "preferences" => tasks.push(self.open_screen(Window::Preferences)),
-                        _ => {}
-                    }
-                }
-                UiSignal::MidiLearnStarted {
-                    instance_id,
-                    port_index,
-                } => self.screens.plugin_params.midi_learn_state(*instance_id, *port_index),
-                UiSignal::MidiLearnCancelled | UiSignal::MidiMappingAdded(_) => {
-                    self.screens.plugin_params.clear_midi_learn_state()
-                }
-                UiSignal::MidiMappingConflict {
-                    source_json,
-                    existing_label,
-                } => self
-                    .screens
-                    .plugin_params
-                    .show_conflict(source_json.clone(), existing_label.clone()),
-                _ => {}
-            }
-            let ((), actions) = self.with_main(|main, cx| main.signal(&signal, cx));
-            tasks.push(self.run_actions(actions));
-            tasks.push(self.screens_signal(&signal));
+    fn quit(&mut self) -> Task<Message> {
+        if std::mem::replace(&mut self.quitting, true) {
+            return Task::none();
         }
-        if self.controller.take_properties_changed() {
-            let new_themes = self.themes_rev != *self.controller.custom_themes_rev();
-            if new_themes {
-                self.load_custom_themes();
-            }
-            if new_themes || self.colors_dark != Some(self.dark()) {
-                self.refresh_colors();
-            }
+        self.save_geometry();
+        let ((), _) = self.with_main(|main, cx| main.on_close(cx));
+        self.backend.request_quit();
+        Task::batch(self.windows.drain().map(|(id, _)| window::close(id)))
+    }
+
+    fn hear(&mut self) -> Task<Message> {
+        let news = self.backend.news();
+        let mut tasks = Vec::new();
+        let before = news.shown.map(|shown| std::mem::replace(&mut self.shown, shown));
+        let redraw = news.board.is_some() || news.landing.is_some() || news.routes.is_some();
+        if let Some(board) = news.board {
+            let ((), actions) = self.with_main(|main, cx| main.graph.adopt(*board, cx));
+            tasks.push(self.run_actions(actions));
+        }
+        if let Some(landing) = news.landing {
+            let ((), actions) = self.with_main(|main, cx| main.graph.show_landing(landing, cx));
+            tasks.push(self.run_actions(actions));
+        }
+        if let Some(routes) = news.routes {
+            self.main.graph.show_routes(routes);
+        }
+        if let Some(before) = before.filter(|_| self.started) {
+            tasks.push(self.follow(&before));
+        }
+        for item in news.items {
+            tasks.push(match item {
+                Item::Reply(reply) => reply(self),
+                Item::Signal(signal) => self.signal(&signal),
+            });
+        }
+        if redraw {
+            let ((), actions) = self.with_main(|main, cx| main.settle(cx));
+            tasks.push(self.run_actions(actions));
         }
         Task::batch(tasks)
+    }
+
+    fn follow(&mut self, before: &Shown) -> Task<Message> {
+        let mut tasks = Vec::new();
+        let new_themes = !Arc::ptr_eq(&before.themes, &self.shown.themes);
+        if !Arc::ptr_eq(&before.prefs, &self.shown.prefs) {
+            tasks.push(self.preferences_changed());
+        }
+        if new_themes || before.status.desktop_color_scheme != self.shown.status.desktop_color_scheme {
+            self.refresh_colors();
+        }
+        if new_themes || before.shortcuts_status != self.shown.shortcuts_status {
+            let ((), _) = self.with_cx(|screens, cx| screens.preferences.follow(cx));
+        }
+        let ((), actions) = self.with_main(|main, cx| main.follow(before, cx));
+        tasks.push(self.run_actions(actions));
+        if self.is_open(Window::PluginBrowser) && before.status != self.shown.status {
+            tasks.push(self.screen_update(Message::PluginBrowser(plugin_browser::Msg::Tick)));
+        }
+        Task::batch(tasks)
+    }
+
+    fn signal(&mut self, signal: &UiSignal) -> Task<Message> {
+        let mut tasks = Vec::new();
+        match signal {
+            UiSignal::ShowWindowRequested => tasks.push(self.open_main_window()),
+            UiSignal::HideWindowRequested => tasks.push(self.close_main_window()),
+            UiSignal::TrayActionRequested(action) => {
+                tasks.push(self.open_main_window());
+                match action.as_str() {
+                    "rules" => tasks.push(self.open_screen(Window::Rules)),
+                    "preferences" => tasks.push(self.open_screen(Window::Preferences)),
+                    _ => {}
+                }
+            }
+            UiSignal::MidiLearnStarted { instance_id, port_index } => {
+                self.screens.plugin_params.midi_learn_state(*instance_id, *port_index)
+            }
+            UiSignal::MidiLearnCancelled | UiSignal::MidiMappingAdded(_) => {
+                self.screens.plugin_params.clear_midi_learn_state()
+            }
+            UiSignal::MidiMappingConflict { source_json, existing_label } => {
+                self.screens.plugin_params.show_conflict(source_json.clone(), existing_label.clone())
+            }
+            _ => {}
+        }
+        let ((), actions) = self.with_main(|main, cx| main.signal(signal, cx));
+        tasks.push(self.run_actions(actions));
+        tasks.push(self.screens_signal(signal));
+        if *signal == UiSignal::SessionChanging {
+            self.backend.session_may_change();
+        }
+        Task::batch(tasks)
+    }
+
+    fn follow_watch(&mut self) {
+        let visible = self.main_shown() != Sight::Hidden;
+        let watch = Watch {
+            flow: visible && self.main.graph.flow_wanted(),
+            meters: visible && self.main.graph.meters_active(),
+            parameters: self.is_open(Window::PluginParams),
+        };
+        if watch != self.watch {
+            self.watch = watch;
+            self.backend.watch(watch);
+        }
+    }
+
+    fn follow_plans(&mut self) {
+        for ask in self.main.graph.take_asks() {
+            self.backend.plan(ask);
+        }
     }
 
     fn flush_geometry(&mut self) {
@@ -510,13 +594,16 @@ impl App {
                 json.insert("height".into(), serde_json::json!(s.height));
             }
             let text = serde_json::Value::Object(json).to_string();
-            self.ctl().save_window_geometry(text);
+            self.backend.save_window_geometry(text);
         }
     }
 
     fn cause(&self, message: &Message) -> Cause {
         match message {
-            Message::Poll => Cause::Check,
+            Message::News if self.backend.news_is_live_only() => self.main.live_cause(),
+            Message::News if self.backend.news_is_plan_only() => Cause::Mouse,
+            Message::News => Cause::Check,
+            Message::SaveGeometry => Cause::Timer,
             Message::WindowEvent(..) => Cause::Window,
             Message::Key(..) => Cause::Keyboard,
             Message::Main(m) => self.main.cause(m),
@@ -528,22 +615,18 @@ impl App {
         if self.main.graph.redraws.on() {
             self.main.graph.redraws.asked(self.cause(&message), Instant::now());
         }
+        let task = self.handle(message);
+        self.follow_watch();
+        self.follow_plans();
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Poll => {
-                self.ctl().poll_events();
-                if self.controller.has_signals() || self.needs_steady_polls() {
-                    wake::linger();
-                }
-                let task = self.handle_signals();
-                let shown = self.main_shown();
-                let ((), actions) = self.with_main(|main, cx| main.tick(shown, cx));
+            Message::News => self.hear(),
+            Message::SaveGeometry => {
                 self.flush_geometry();
-                let browser = if self.is_open(Window::PluginBrowser) {
-                    self.screen_update(Message::PluginBrowser(plugin_browser::Msg::Tick))
-                } else {
-                    Task::none()
-                };
-                Task::batch([task, self.run_actions(actions), browser])
+                Task::none()
             }
             Message::WindowEvent(id, event) => self.window_event(id, event),
             Message::Key(id, key, modifiers) => match self.windows.get(&id).copied() {
@@ -579,7 +662,7 @@ impl App {
         }
         match (target, event) {
             (Target::Main, window::Event::CloseRequested) => {
-                if self.ctl().close_to_tray() {
+                if self.shown.close_to_tray {
                     let ((), actions) = self.with_main(|main, cx| main.on_close(cx));
                     Task::batch([self.run_actions(actions), self.close_main_window()])
                 } else {
@@ -608,7 +691,6 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
-            iced::time::every(self.poll_every).filter_map(|_| wake::due().then_some(Message::Poll)),
             Subscription::run(wakes),
             window::events().map(|(id, e)| Message::WindowEvent(id, e)),
             iced::event::listen_with(|event, status, id| match (event, status) {
@@ -622,6 +704,9 @@ impl App {
                 .subscription(self.main_shown())
                 .map(Message::Main),
         ];
+        if self.geometry.dirty_at.is_some() {
+            subs.push(iced::time::every(SAVE_AFTER).map(|_| Message::SaveGeometry));
+        }
         subs.extend(self.screen_subscriptions());
         Subscription::batch(subs)
     }
@@ -629,10 +714,8 @@ impl App {
     pub fn title(&self, id: window::Id) -> String {
         match self.windows.get(&id) {
             Some(Target::Screen(which)) => self.screen_title(*which),
-            _ => match crate::session::current_name() {
-                Some(name) if !name.is_empty() => format!("ZestBay \u{2014} {name}"),
-                _ => "ZestBay".into(),
-            },
+            _ if self.shown.session_name.is_empty() => "ZestBay".into(),
+            _ => format!("ZestBay \u{2014} {}", self.shown.session_name),
         }
     }
 
@@ -643,7 +726,7 @@ impl App {
     pub fn view(&self, id: window::Id) -> Element<'_, Message> {
         let vcx = Vcx {
             colors: self.colors,
-            controller: &self.controller,
+            shown: &self.shown,
             size: self.sizes.get(&id).copied().unwrap_or(Size::new(800.0, 600.0)),
         };
         let content = match self.windows.get(&id) {
@@ -660,6 +743,9 @@ impl App {
         widgets::paced(content)
     }
 }
+
+#[cfg(test)]
+pub mod bench;
 
 #[cfg(test)]
 mod monkey;

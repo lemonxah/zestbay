@@ -26,7 +26,7 @@ pub(super) fn update(state: &mut State, msg: ToolMsg, graph: &mut GraphView, cx:
     match msg {
         ToolMsg::AutoLayout => {
             let all = graph.shift_held;
-            graph.request_auto_layout(all, cx);
+            graph.auto_layout(all, cx);
         }
         ToolMsg::Help => graph.show_shortcuts = true,
         ToolMsg::ToggleMixer => {

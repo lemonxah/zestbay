@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use iced::{Point, Rectangle};
 
 use super::types::{
-    BlockGeom, BlockedPair, Button, ButtonHit, FooterButton, FooterKey, InsertPreview, LinkSig, NodeData, NodeLayout,
-    PresetInfo, PresetList, PresetRects, ProfileRects, VolKind, VolumeRects, WireId, in_rect,
+    BlockGeom, Button, ButtonHit, FooterButton, FooterKey, InsertPlan, InsertPreview, LinkSig, NodeData, NodeLayout,
+    PresetList, PresetRects, ProfileRects, VolKind, VolumeRects, WireId, in_rect,
 };
 use super::{ContextRequest, GraphView, LINK_HIT_PX};
+use crate::gui::backend::shown::parse;
 use crate::gui::screen::Cx;
 
 pub struct WireHit {
@@ -19,8 +20,8 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rectangle {
 }
 
 impl GraphView {
-    pub fn refresh_blocked(&mut self, cx: &mut Cx) {
-        self.blocked_pairs = Cx::json::<Vec<BlockedPair>>(&cx.ctl().get_blocked_pairs_json());
+    pub fn follow_blocked(&mut self, cx: &mut Cx) {
+        self.blocked_pairs = cx.shown.rules.blocked.clone();
         self.prune_selected_blocks();
         self.request_paint();
     }
@@ -67,34 +68,35 @@ impl GraphView {
         WireHit { link: lh.map(|(id, _)| id), block: None }
     }
 
-    pub fn update_insert_preview(&mut self, node_id: Option<u32>, cx: &mut Cx) {
-        let node = node_id.and_then(|id| self.find_node_data(id));
-        let link_id = match (node, node_id) {
-            (Some(n), Some(id)) if n.kind == "Plugin" => self.find_link_under_node(id),
-            _ => None,
-        };
-        let (Some(link_id), Some(node_id)) = (link_id, node_id) else {
-            self.insert_preview = None;
+    pub fn preview_insert(&mut self, asked: Option<(u32, u32)>, cx: &mut Cx) {
+        let Some((link_id, node_id)) = asked else {
+            self.clear_insert_preview();
             return;
         };
-        if self.insert_preview.as_ref().is_some_and(|p| p.link_id == link_id && p.node_id == node_id) {
+        if self.insert_asked == asked {
             return;
         }
-        #[derive(serde::Deserialize, Default)]
-        struct Plan {
-            #[serde(default)]
-            remove: Vec<u32>,
-            #[serde(default)]
-            add: Vec<(u32, u32)>,
-        }
-        let json = cx.ctl().insert_on_link_preview_json(link_id, node_id);
-        let plan: Option<Plan> = if json.is_empty() { None } else { serde_json::from_str::<Option<Plan>>(&json).ok().flatten() };
-        self.insert_preview = plan.map(|p| InsertPreview {
-            link_id,
-            node_id,
-            remove: p.remove.into_iter().collect(),
-            add: p.add,
-        });
+        self.insert_asked = asked;
+        self.insert_preview = None;
+        cx.ask(
+            move |ctl| InsertPlan::read(ctl, link_id, node_id),
+            move |graph: &mut Self, plan, _| {
+                if graph.insert_asked == asked {
+                    graph.insert_preview = plan.map(|p| InsertPreview {
+                        link_id,
+                        node_id,
+                        remove: p.remove.into_iter().collect(),
+                        add: p.add,
+                    });
+                    graph.request_paint();
+                }
+            },
+        );
+    }
+
+    pub fn clear_insert_preview(&mut self) {
+        self.insert_preview = None;
+        self.insert_asked = None;
     }
 
     pub fn covered_above(&self, cx: f32, cy: f32, z: i64) -> bool {
@@ -201,14 +203,6 @@ impl GraphView {
         self.context_request = Some(ContextRequest::Port { node_id, port_id, at: self.window_point(self.pointer) });
     }
 
-    pub fn get_port_direction(&self, port_id: u32) -> String {
-        self.port_by_id(port_id).map(|p| p.direction.clone()).unwrap_or_default()
-    }
-
-    pub fn get_port_node_id(&self, port_id: u32) -> Option<u32> {
-        self.port_owner.get(&port_id).copied()
-    }
-
     pub fn find_node_at(&self, sx: f32, sy: f32) -> Option<u32> {
         let c = self.to_canvas(sx, sy);
         for n in self.nodes.iter().rev() {
@@ -226,9 +220,9 @@ impl GraphView {
         None
     }
 
-    pub fn refresh_preset_info(&mut self, cx: &mut Cx) {
-        let map: BTreeMap<String, PresetInfo> = Cx::json(&cx.ctl().get_plugin_presets_all_json());
-        self.preset_info = map.into_iter().filter_map(|(k, v)| k.parse::<u32>().ok().map(|id| (id, v))).collect();
+    pub fn follow_presets(&mut self, cx: &mut Cx) {
+        self.preset_info = (*cx.shown.presets).clone();
+        self.request_paint();
     }
 
     pub fn preset_rects(&self, n: &NodeData, nx: f32, ny: f32, nh: f32) -> PresetRects {
@@ -292,7 +286,13 @@ impl GraphView {
     }
 
     pub fn open_preset_menu(&mut self, node_id: u32, cx: &mut Cx) {
-        let info: PresetList = Cx::json(&cx.ctl().get_plugin_presets_json(node_id));
+        cx.ask(
+            move |ctl| parse::<PresetList>(&ctl.get_plugin_presets_json(node_id)),
+            move |graph: &mut Self, info, _| graph.show_preset_menu(node_id, info),
+        );
+    }
+
+    fn show_preset_menu(&mut self, node_id: u32, info: PresetList) {
         self.preset_menu_node_id = Some(node_id);
         self.preset_menu_names = info.presets;
         self.preset_menu_selected = info.selected;
@@ -310,15 +310,14 @@ impl GraphView {
     }
 
     pub fn open_preset_save(&mut self, node_id: u32, cx: &mut Cx) {
-        let info: PresetList = Cx::json(&cx.ctl().get_plugin_presets_json(node_id));
-        self.preset_save_node_id = Some(node_id);
-        self.preset_save_names = info.presets;
-        self.context_request = Some(ContextRequest::PresetSave { node_id, selected_name: info.selected });
-    }
-
-    pub fn preset_changed(&mut self, cx: &mut Cx) {
-        self.refresh_preset_info(cx);
-        self.request_paint();
+        cx.ask(
+            move |ctl| parse::<PresetList>(&ctl.get_plugin_presets_json(node_id)),
+            move |graph: &mut Self, info, _| {
+                graph.preset_save_node_id = Some(node_id);
+                graph.preset_save_names = info.presets;
+                graph.context_request = Some(ContextRequest::PresetSave { node_id, selected_name: info.selected });
+            },
+        );
     }
 
     pub fn footer_buttons(&self, n: &NodeData, nx: f32, ny: f32, nh: f32) -> Vec<FooterButton> {
@@ -375,18 +374,6 @@ impl GraphView {
             return true;
         }
         self.hovered_node_id == Some(node.id) && self.has_unconnected_ports(node)
-    }
-
-    pub fn toggle_pinned(&mut self, node: &NodeData, cx: &mut Cx) {
-        let key = node.key();
-        if key.is_empty() {
-            return;
-        }
-        if !self.pinned_nodes.remove(key) {
-            self.pinned_nodes.insert(key.to_string());
-        }
-        self.persist_pinned(cx);
-        self.request_paint();
     }
 
     pub fn toggle_row_rect(&self, n: &NodeData, lay: &NodeLayout, nx: f32, ny: f32) -> Option<Rectangle> {
@@ -504,46 +491,6 @@ impl GraphView {
 
     pub fn find_link_at(&self, sx: f32, sy: f32) -> Option<u32> {
         self.link_hit(sx, sy).map(|(id, _)| id)
-    }
-
-    pub fn find_link_under_node(&self, node_id: u32) -> Option<u32> {
-        let pos = *self.node_positions.get(&node_id)?;
-        let node = self.find_node_data(node_id)?;
-        let nw = self.get_node_width(node_id);
-        let nh = self.calculate_node_height(node);
-        let (nx, ny) = (pos.x, pos.y);
-        let mut best = None;
-        let mut best_dist = f32::INFINITY;
-        for link in &self.links {
-            if link.output_node_id == node_id || link.input_node_id == node_id {
-                continue;
-            }
-            if self.port_media_types.get(&link.output_port_id).map(String::as_str) != Some("Audio")
-                || self.port_media_types.get(&link.input_port_id).map(String::as_str) != Some("Audio")
-            {
-                continue;
-            }
-            let (Some(a), Some(b)) = (self.port_positions.get(&link.output_port_id), self.port_positions.get(&link.input_port_id)) else {
-                continue;
-            };
-            if self.is_snap_internal(a, b) || a.node_id == node_id || b.node_id == node_id {
-                continue;
-            }
-            for s in self.wire_samples(a.cx, a.cy, b.cx, b.cy, Some(&WireId::Link(link.id)), 8.0) {
-                let (bx, by) = (s[0], s[1]);
-                if bx >= nx && bx <= nx + nw && by >= ny && by <= ny + nh {
-                    let dx = bx - (nx + nw / 2.0);
-                    let dy = by - (ny + nh / 2.0);
-                    let d = dx * dx + dy * dy;
-                    if d < best_dist {
-                        best_dist = d;
-                        best = Some(link.id);
-                    }
-                    break;
-                }
-            }
-        }
-        best
     }
 
     #[allow(clippy::too_many_arguments)]

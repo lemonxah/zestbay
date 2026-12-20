@@ -1,5 +1,3 @@
-use std::process::{Command, Stdio};
-
 pub const SOURCE_URL: &str = "https://github.com/lemonxah/zestbay";
 pub const WEBSITE_URL: &str = "https://zestworx.com/zestbay";
 
@@ -36,23 +34,6 @@ pub fn feature_request_url() -> String {
         encode_uri_component("Feature request: "),
         encode_uri_component(body)
     )
-}
-
-pub fn open_external(url: &str) {
-    let spawned = Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    match spawned {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        Err(e) => log::warn!("Failed to open {url}: {e}"),
-    }
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use iced::widget::{canvas, column, container, rich_text, row, space, span, text}
 use iced::{window, Length, Padding, Point, Size, Subscription, Task};
 use crate::gui::Element;
 
+use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size, Colors};
 use crate::gui::widgets::{self, MONO, SANS, SEMIBOLD};
@@ -146,12 +147,14 @@ impl State {
     }
 
     fn refresh(&mut self, cx: &mut Cx) {
-        let now = now_ms();
-        let all: Vec<CpuRow> = Cx::json::<Vec<serde_json::Value>>(&cx.ctl().get_plugin_cpu_json())
-            .iter()
-            .map(CpuRow::from_json)
-            .collect();
-        let out = self.history.refresh(now, cx.controller.cpu_history(), all, CPU_SAMPLE.as_millis() as i32);
+        cx.ask(
+            |ctl| parse::<Vec<serde_json::Value>>(&ctl.get_plugin_cpu_json()).iter().map(CpuRow::from_json).collect(),
+            Self::show_usage,
+        );
+    }
+
+    fn show_usage(&mut self, all: Vec<CpuRow>, cx: &mut Cx) {
+        let out = self.history.refresh(now_ms(), &cx.shown.cpu_history, all, CPU_SAMPLE.as_millis() as i32);
         self.last_rows = out.rows;
         self.last_meters = out.meters;
         self.build_rows();
@@ -223,7 +226,7 @@ impl State {
 
     pub fn view<'a>(&'a self, vcx: &Vcx<'a>) -> Element<'a, Msg> {
         let c = vcx.colors;
-        let cpu = vcx.controller.cpu_usage().clone();
+        let cpu = vcx.shown.status.cpu_usage.clone();
         let hero_font = widgets::sans(SEMIBOLD);
         let hero_w = widgets::text_width("Process CPU", SANS, size::CAPTION)
             .max(widgets::text_width(&cpu, hero_font, size::HERO))

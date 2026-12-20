@@ -73,6 +73,7 @@ impl Desk {
         app.sizes.insert(id, WINDOW);
         let _ = app.screen_open(Window::Preferences);
         app.ctl().set_plugins_scanning(true);
+        app.settle();
         Self { app, id, renderer: renderer(), cache: Some(Cache::new()) }
     }
 
@@ -114,8 +115,12 @@ impl Desk {
     }
 
     fn send(&mut self, msg: Msg) {
-        let _ = self.app.update(Message::Preferences(msg));
-        self.app.controller.take_signals();
+        self.update(Message::Preferences(msg));
+    }
+
+    fn update(&mut self, message: Message) {
+        let _ = self.app.update(message);
+        self.app.settle();
     }
 
     fn prefs(&mut self) -> Value {
@@ -133,6 +138,7 @@ impl Desk {
     }
 
     fn check_applied(&mut self, p: &Value, after: &str) {
+        let poll_every = self.app.engine().poll_every().as_millis() as u64;
         let g = &self.app.main.graph;
         let used = json!({
             "grid_size_px": g.grid_size as u64,
@@ -152,7 +158,7 @@ impl Desk {
             "volume_step_db": g.volume_step_db,
             "theme": self.app.theme_mode,
             "palette": self.app.palette,
-            "poll_interval_ms": self.app.poll_every.as_millis() as u64,
+            "poll_interval_ms": poll_every,
             "align_latency": crate::plugin::ALIGN_LATENCY.load(Ordering::Relaxed),
             "guard_quantum": crate::pipewire::GUARD_QUANTUM.load(Ordering::Relaxed),
             "passive_plugins": crate::plugin::PASSIVE_EFFECTS.load(Ordering::Relaxed),
@@ -290,7 +296,7 @@ fn check_renderer_switch(desk: &mut Desk) {
     let toggle = || Message::Main(main_window::Msg::ToggleRenderer);
     for (message, cpu) in [(pick(0), false), (pick(1), true), (pick(1), true), (pick(0), false), (toggle(), true), (toggle(), false)] {
         let (before, was_on_cpu) = (shown(desk), crate::renderer::on_cpu());
-        let _ = desk.app.update(message);
+        desk.update(message);
         let after = shown(desk);
         let reopened = was_on_cpu != cpu;
         assert_eq!(crate::renderer::on_cpu(), cpu);
@@ -300,14 +306,9 @@ fn check_renderer_switch(desk: &mut Desk) {
         assert_eq!(desk.app.main.graph.flow, !cpu);
         assert_eq!(desk.prefs()["flow"], true);
     }
-    let polls_with_new_node = [false, true].map(|new_node| {
-        desk.app.main.graph.cue_running = new_node;
-        desk.app.needs_steady_polls()
-    });
-    assert_eq!(polls_with_new_node[0], polls_with_new_node[1], "a new node keeps ZestBay checking for changes");
     let drawn_by = |d: &mut Desk, software| {
         let before = shown(d);
-        let _ = d.app.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
+        d.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
         assert_eq!(before, shown(d));
         assert_eq!([crate::renderer::on_cpu(), crate::renderer::fell_back()], [software; 2]);
         assert_eq!(d.app.main.graph.flow, !software);
@@ -318,7 +319,7 @@ fn check_renderer_switch(desk: &mut Desk) {
     }
     assert!(desk.app.main.graph.toast.is_some());
     for next in ["cpu", "gpu"] {
-        let _ = desk.app.update(toggle());
+        desk.update(toggle());
         assert_eq!(desk.prefs()["renderer"], next);
         assert!(!crate::renderer::fell_back());
         assert_eq!(desk.app.main.graph.flow, next == "gpu");
@@ -328,7 +329,7 @@ fn check_renderer_switch(desk: &mut Desk) {
     crate::renderer::watch(&format!("Selected: {pretend}"));
     let before = shown(desk);
     for software in [false, false, true] {
-        let _ = desk.app.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
+        desk.update(Message::Main(main_window::Msg::Graph(GraphEvent::DrawnBy { software })));
         assert!(crate::renderer::fell_back() && crate::renderer::on_cpu() && !desk.app.main.graph.flow);
         assert_eq!(desk.prefs()["renderer"], "gpu");
     }

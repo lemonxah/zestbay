@@ -150,12 +150,12 @@ fn renderer_switch<'a>(c: Colors) -> Element<'a, Msg> {
     widgets::with_tooltip(c, chip, tip)
 }
 
-pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
+pub fn view<'a>(vcx: &Vcx<'a>) -> Element<'a, Msg> {
     let c = vcx.colors;
-    let ctl = vcx.controller;
-    let scanning = *ctl.plugins_scanning();
-    let progress = *ctl.plugin_scan_progress();
-    let mut items = row![status_text(c, format!("{} nodes \u{b7} {} links", ctl.node_count(), ctl.link_count()))]
+    let status = &vcx.shown.status;
+    let scanning = status.plugins_scanning;
+    let progress = status.plugin_scan_progress;
+    let mut items = row![status_text(c, format!("{} nodes \u{b7} {} links", status.node_count, status.link_count))]
         .spacing(16)
         .align_y(Vertical::Center);
     let note = if crate::renderer::gpu_missing() { FALLBACK_NOTE_W } else { 0.0 };
@@ -195,10 +195,10 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
         }
         items = items.push(scan);
     }
-    let spark: Element<'a, Msg> = Element::new(Sparkline { data: cpu_history, color: c.cat_hardware });
+    let spark: Element<'a, Msg> = Element::new(Sparkline { data: vcx.shown.cpu_history.as_slice(), color: c.cat_hardware });
     let cpu = button(
         container(
-            row![spark, status_text(c, format!("CPU {}", ctl.cpu_usage()))]
+            row![spark, status_text(c, format!("CPU {}", status.cpu_usage))]
                 .spacing(8)
                 .align_y(Vertical::Center),
         )
@@ -210,8 +210,8 @@ pub fn view<'a>(vcx: &Vcx<'a>, cpu_history: &'a [f64]) -> Element<'a, Msg> {
     .style(style::chip(Color::TRANSPARENT, c.hover_overlay, None, radius::SMALL))
     .on_press(Msg::OpenWindow(Window::CpuOverlay));
     items = items.push(row![cpu, renderer_switch(c)].spacing(8).align_y(Vertical::Center));
-    let enabled = *ctl.patchbay_enabled();
-    let exclusive = *ctl.patchbay_exclusive();
+    let enabled = status.patchbay_enabled;
+    let exclusive = status.patchbay_exclusive;
     let accent_or_muted = if enabled { c.accent } else { c.text_muted };
     let rules = button(
         container(

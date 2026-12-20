@@ -9,9 +9,8 @@ use iced::{Color, Point, Rectangle, Size, Transformation};
 
 use super::paint::circle;
 use super::types::WireId;
-use super::wires::Pt;
+use crate::gui::backend::routing::Pt;
 use super::GraphView;
-use crate::gui::screen::Cx;
 use crate::gui::theme::tint;
 
 const DOT_SPEED: f64 = 70.0;
@@ -179,10 +178,6 @@ fn strands(style: FlowStyle, tone: Tone, d: f32, total: f32, secs: f64, seed: f6
 }
 
 impl GraphView {
-    pub fn poll_flow(&mut self, cx: &mut Cx) {
-        self.set_flowing(cx.ctl().flowing_links());
-    }
-
     pub fn set_flowing(&mut self, flowing: HashSet<u32>) {
         if flowing != self.flowing {
             self.flowing = flowing;
@@ -512,11 +507,11 @@ mod tests {
         assert_eq!(path.tone_at([-40.0, 100.0]).glow, ends[0]);
 
         let port = |node_id| PortPos { cx: 0.0, cy: 0.0, node_id, z: 0, label_x0: None, label_x1: 0.0, alias: false };
-        g.nodes = serde_json::from_value(serde_json::json!([
+        g.board.nodes = serde_json::from_value(serde_json::json!([
             { "id": 1, "type": "StreamOutput" }, { "id": 2, "type": "Plugin" }
         ]))
         .expect("plain nodes");
-        g.node_index = [(1, 0), (2, 1)].into();
+        g.board.node_index = [(1, 0), (2, 1)].into();
         assert!(g.wire_gradient(7, &port(1), &port(2), "Audio").is_none());
         g.gradient_wires = true;
         let (from, to) = g.wire_gradient(7, &port(1), &port(2), "Audio").expect("a gradient");

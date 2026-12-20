@@ -47,6 +47,7 @@ pub struct State {
     plugins: Vec<ActivePlugin>,
     selected_stable_id: String,
     confirm_since: Option<Instant>,
+    changes: u64,
     param_offset: f32,
     param_viewport: Option<f32>,
 }
@@ -147,8 +148,18 @@ impl State {
         operation::scroll_to(params_id(), AbsoluteOffset { x: None, y: Some(0.0) })
     }
 
-    fn load_plugins(&mut self, cx: &mut Cx) -> Task<Msg> {
-        self.plugins = model::parse(&cx.ctl().get_active_plugins_json());
+    fn load_plugins(&mut self, cx: &mut Cx) {
+        let changes = self.changes;
+        cx.ctl().ask(
+            |ctl| model::parse(&ctl.get_active_plugins_json()),
+            move |state: &mut Self, plugins, _| {
+                if state.changes == changes { state.show_plugins(plugins) } else { Task::none() }
+            },
+        );
+    }
+
+    fn show_plugins(&mut self, plugins: Vec<ActivePlugin>) -> Task<Msg> {
+        self.plugins = plugins;
         if !self.selected_stable_id.is_empty() && self.selected_index().is_none() {
             return self.set_selected(String::new());
         }
@@ -157,10 +168,9 @@ impl State {
 
     pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {
         let reset = self.set_selected(String::new());
-        let load = self.load_plugins(cx);
+        self.load_plugins(cx);
         Task::batch([
             reset,
-            load,
             operation::scroll_to(plugins_id(), AbsoluteOffset { x: None, y: Some(0.0) }),
         ])
     }
@@ -177,7 +187,8 @@ impl State {
                     return Task::none();
                 };
                 cx.ctl().start_plugin(sid);
-                self.load_plugins(cx)
+                self.load_plugins(cx);
+                Task::none()
             }
             Msg::ResetParams => {
                 if let Some(sid) = self.selected().map(|p| p.stable_id.clone()) {
@@ -195,9 +206,8 @@ impl State {
                 }
                 self.confirm_since = None;
                 cx.ctl().remove_plugin_by_stable_id(sid);
-                let reset = self.set_selected(String::new());
-                let load = self.load_plugins(cx);
-                Task::batch([reset, load])
+                self.load_plugins(cx);
+                self.set_selected(String::new())
             }
             Msg::ResetParam(index) => {
                 let Some(i) = self.selected_index() else {
@@ -209,6 +219,7 @@ impl State {
                 {
                     cx.ctl().set_plugin_param_by_stable_id(sid, port, default as f32);
                     param.value = Some(default);
+                    self.changes += 1;
                 }
                 Task::none()
             }
@@ -222,10 +233,14 @@ impl State {
                 {
                     cx.ctl().set_plugin_param_by_stable_id(sid, port, value);
                     param.value = Some(value as f64);
+                    self.changes += 1;
                 }
                 Task::none()
             }
-            Msg::Refresh => self.load_plugins(cx),
+            Msg::Refresh => {
+                self.load_plugins(cx);
+                Task::none()
+            }
             Msg::ConfirmTick => {
                 if self.confirm_since.is_some_and(|t| t.elapsed() >= CONFIRM_FOR) {
                     self.confirm_since = None;

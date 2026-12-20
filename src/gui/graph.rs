@@ -9,7 +9,6 @@ pub mod meters;
 pub mod nodes;
 pub mod paint;
 pub mod pen;
-pub mod placement;
 pub mod redraw;
 pub mod selection;
 pub mod subgraphs;
@@ -19,7 +18,8 @@ pub mod widget;
 pub mod wires;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Deref;
 use std::time::{Duration, Instant};
 
 use iced::keyboard::Modifiers;
@@ -31,21 +31,22 @@ use pen::Ink;
 
 use self::added::AddedNode;
 use self::flow::FlowStyle;
-use self::history::HistoryEntry;
 use self::input::{Buttons, WheelBurst};
-use self::meters::{DockFrame, MeterFrame, MeterJob, SnapPreview};
+use self::meters::{DockFrame, MeterFrame};
 use self::nodes::{LocalMute, LocalVolume, VolumePending};
-use self::placement::SnapLine;
-use self::selection::DeletePlan;
 use self::subgraphs::{PathEntry, SubgraphDialogRequest, Viewport};
 use self::types::{
-    AudioDevice, BlockGeom, BlockedPair, Button, DeviceProfile, InsertPreview, LinkData, LinkSig, NodeData,
-    NodeLayout, PortData, PortPos, PresetInfo, SortedPorts, VolKind, WireId,
+    BlockGeom, BlockedPair, Button, DeviceProfile, InsertPreview, LinkSig, NodeData, PortPos, PresetInfo, VolKind,
 };
 use self::viewport::{Cue, EdgeMarker, ScrollBar, CUE_TICK};
-use self::wires::{Obstacle, Route};
 use super::screen::Cx;
-use super::theme::{Colors, Metrics};
+use super::theme::Colors;
+use super::backend::board::Board;
+use super::backend::landing::{Aim, Drag, Reach, SnapLine, SnapPreview};
+use super::backend::planner::Ground;
+use super::backend::routing::{Job, Routes};
+use super::backend::desk::Delete;
+use super::backend::desk::{ProfileSwitch, View};
 
 pub use self::input::GraphEvent;
 
@@ -53,15 +54,6 @@ pub const LINK_HIT_PX: f32 = 10.0;
 pub const TOAST_SHOW: Duration = Duration::from_millis(3500);
 pub const TOAST_FADE: Duration = Duration::from_millis(150);
 pub const VIEWPORT_SAVE: Duration = Duration::from_millis(500);
-pub const PROFILE_CHECK: Duration = Duration::from_millis(3000);
-pub const DEVICE_RESET: Duration = Duration::from_millis(800);
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ConnectPair {
-    pub from: u32,
-    pub to: u32,
-    pub blocked: bool,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tip {
@@ -76,12 +68,10 @@ pub struct Toast {
     pub at: Instant,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProfileSwitch {
-    pub id: u32,
-    pub index: i32,
-    pub name: String,
-    pub label: String,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    pub place: Point,
+    pub drops: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,8 +90,10 @@ pub enum ContextRequest {
 }
 
 pub struct GraphView {
+    pub board: Board,
+    pub held: BTreeMap<u32, Held>,
+    pub told_view: Option<View>,
     pub colors: Colors,
-    pub metrics: Metrics,
     pub bounds: Rectangle,
 
     pub zoom: f32,
@@ -113,70 +105,30 @@ pub struct GraphView {
     pub viewport_save_at: Option<Instant>,
     pub fit_later: bool,
 
-    pub nodes: Vec<NodeData>,
-    pub links: Vec<LinkData>,
-    pub node_index: HashMap<u32, usize>,
-    pub ports_by_node: HashMap<u32, Vec<PortData>>,
-    pub sorted_ports_by_node: HashMap<u32, SortedPorts>,
-    pub port_owner: HashMap<u32, u32>,
-    pub port_media_types: HashMap<u32, String>,
-    pub connected_ports: HashSet<u32>,
-    pub node_layouts: HashMap<u32, NodeLayout>,
-    pub node_heights: HashMap<u32, f32>,
-    pub node_widths: HashMap<u32, f32>,
-    pub widths_dirty: bool,
-    pub expanded_nodes: HashSet<String>,
-    pub unique_key_by_id: HashMap<u32, String>,
     pub blocked_pairs: Vec<BlockedPair>,
     pub block_geom: Vec<BlockGeom>,
-    pub audio_devices: Vec<AudioDevice>,
     pub preset_info: HashMap<u32, PresetInfo>,
-    pub default_node_key: String,
     pub search_text: String,
 
-    pub node_positions: HashMap<u32, Point>,
     pub port_positions: BTreeMap<u32, PortPos>,
-    pub saved_layout: BTreeMap<String, [f32; 2]>,
-    pub layout_loaded: bool,
-    pub hidden_nodes: BTreeSet<String>,
-    pub hidden_loaded: bool,
-    pub pinned_nodes: BTreeSet<String>,
-    pub pinned_loaded: bool,
-    pub node_styles: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    pub node_styles_loaded: bool,
     pub mixer_open: bool,
 
     pub drag_node_id: Option<u32>,
-    pub drag_offset: Point,
-    pub drag_start_pos: Option<Point>,
-    pub awaiting_link_placement: BTreeSet<u32>,
-    pub auto_placed: BTreeSet<u32>,
-    pub placed_key_by_id: HashMap<u32, String>,
-    pub placed_base_by_id: HashMap<u32, String>,
-    pub appeared_at: HashMap<u32, (Instant, u64)>,
-    pub refresh_seq: u64,
-    pub settle_window_ms: u64,
-    pub node_spacing: f32,
-    pub card_row: f32,
-    pub density_moved: usize,
-    pub snap_gap: f32,
-    pub snap_to_grid: bool,
-    pub grid_size: f32,
-    pub node_max_width: f32,
+    pub drag: Drag,
+    drag_turn: u64,
+    drag_changed: bool,
+    ground: Ground,
+    ground_changed: bool,
     pub active_snap_lines: Vec<SnapLine>,
-    pub defer_save_depth: u32,
-    pub pending_layout_json: Option<String>,
-    pub pending_pinned_json: Option<String>,
 
     pub connect_from_port_id: Option<u32>,
     pub connect_from_dir: String,
     pub connect_blocking: bool,
     pub connect_press: Point,
     pub connect_mouse: Point,
-    pub connect_all_count: usize,
-    pub connect_all_pairs: Vec<ConnectPair>,
+    pub reach: Reach,
+    pub aim: Aim,
     pub connect_hover_port_id: Option<u32>,
-    pub connect_target_blocked: bool,
 
     pub volume_drag_node_id: Option<u32>,
     pub volume_drag_kind: VolKind,
@@ -201,8 +153,6 @@ pub struct GraphView {
     pub select_base_nodes: BTreeMap<u32, String>,
     pub select_base_links: BTreeMap<u32, LinkSig>,
     pub group_dragging: bool,
-    pub group_drag_origin: Point,
-    pub group_drag_start: BTreeMap<u32, Point>,
 
     pub wheel_mode: String,
     pub wheel_burst: Option<WheelBurst>,
@@ -242,10 +192,10 @@ pub struct GraphView {
     pub context_block: Option<BlockGeom>,
     pub context_canvas_pos: Option<Point>,
     pub pending_plugin_position: Option<Point>,
-    pub awaited_plugins: HashMap<String, Point>,
     pub added_nodes: BTreeMap<u32, AddedNode>,
     pub template_subgraph_id: String,
     pub insert_preview: Option<InsertPreview>,
+    pub insert_asked: Option<(u32, u32)>,
 
     pub preset_menu_node_id: Option<u32>,
     pub preset_menu_names: Vec<String>,
@@ -259,40 +209,26 @@ pub struct GraphView {
     pub profile_menu_name: String,
     pub profile_menu_profiles: Vec<DeviceProfile>,
     pub profile_menu_current: i32,
-    pub profile_switch: Option<ProfileSwitch>,
-    pub profile_check_at: Option<Instant>,
-    pub device_reset: Option<(u32, i32)>,
-    pub device_reset_at: Option<Instant>,
 
-    pub current_subgraph: String,
     pub current_subgraph_name: String,
     pub subgraph_path: Vec<PathEntry>,
     pub main_viewport: Option<Viewport>,
     pub fit_after_refresh: bool,
     pub group_anchor: Option<Point>,
 
-    pub meter_node_ids: Vec<u32>,
     pub meter_frames: BTreeMap<u32, MeterFrame>,
     pub meter_levels: HashMap<u32, Vec<f32>>,
-    pub docked_meters: BTreeMap<String, String>,
     pub dock_bar_ids: Vec<String>,
     pub dock_bar_frames: BTreeMap<String, DockFrame>,
     pub snap_redirect: HashMap<u32, u32>,
     pub bypass_links: HashSet<u32>,
-    pub snap_seen_anchored: HashSet<String>,
-    pub snap_suspended: HashSet<String>,
-    pub snap_unanchored_since: HashMap<String, Instant>,
-    pub removed_meter_keys: HashMap<String, Instant>,
     pub snap_preview: Option<SnapPreview>,
-    pub pending_meter_attach: Vec<MeterJob>,
-    pub meter_key_alias: HashMap<String, String>,
-    pub orphan_at: Option<Instant>,
 
     pub wire_style: String,
     pub gradient_wires: bool,
-    pub wire_lanes: HashMap<u32, f32>,
-    pub wire_routes: HashMap<WireId, Route>,
-    pub wire_obstacle_cache: Vec<Obstacle>,
+    pub routes: Routes,
+    pub route_job: Option<Job>,
+    pub asked_routes: Option<Job>,
     pub drag_wires: Vec<paint::DragWire>,
     pub flow_paths: Vec<flow::FlowPath>,
 
@@ -303,11 +239,7 @@ pub struct GraphView {
     pub cue_tick_at: Option<Instant>,
     pub edge_markers: Vec<EdgeMarker>,
 
-    pub undo_stack: Vec<HistoryEntry>,
-    pub redo_stack: Vec<HistoryEntry>,
-    pub nudge_entry: Option<HistoryEntry>,
-    pub nudge_at: Option<Instant>,
-    pub delete_plan: Option<DeletePlan>,
+    pub delete_plan: Option<Delete>,
 
     pub h_scroll: ScrollBar,
     pub v_scroll: ScrollBar,
@@ -331,14 +263,22 @@ pub struct GraphView {
     pan_left: Vector,
 }
 
+impl Deref for GraphView {
+    type Target = Board;
+
+    fn deref(&self) -> &Board {
+        &self.board
+    }
+}
+
 impl GraphView {
     pub fn new(colors: Colors) -> Self {
-        let card_row = 22.0;
-        let node_max_width = 320.0;
         let now = Instant::now();
         Self {
+            board: Board::default(),
+            held: BTreeMap::new(),
+            told_view: None,
             colors,
-            metrics: Metrics::new(card_row, node_max_width),
             bounds: Rectangle::default(),
             zoom: 1.0,
             pan_x: 0.0,
@@ -348,67 +288,27 @@ impl GraphView {
             viewport_snapshot: (0.0, 0.0, 1.0),
             viewport_save_at: None,
             fit_later: false,
-            nodes: Vec::new(),
-            links: Vec::new(),
-            node_index: HashMap::new(),
-            ports_by_node: HashMap::new(),
-            sorted_ports_by_node: HashMap::new(),
-            port_owner: HashMap::new(),
-            port_media_types: HashMap::new(),
-            connected_ports: HashSet::new(),
-            node_layouts: HashMap::new(),
-            node_heights: HashMap::new(),
-            node_widths: HashMap::new(),
-            widths_dirty: true,
-            expanded_nodes: HashSet::new(),
-            unique_key_by_id: HashMap::new(),
             blocked_pairs: Vec::new(),
             block_geom: Vec::new(),
-            audio_devices: Vec::new(),
             preset_info: HashMap::new(),
-            default_node_key: String::new(),
             search_text: String::new(),
-            node_positions: HashMap::new(),
             port_positions: BTreeMap::new(),
-            saved_layout: BTreeMap::new(),
-            layout_loaded: false,
-            hidden_nodes: BTreeSet::new(),
-            hidden_loaded: false,
-            pinned_nodes: BTreeSet::new(),
-            pinned_loaded: false,
-            node_styles: BTreeMap::new(),
-            node_styles_loaded: false,
             mixer_open: false,
             drag_node_id: None,
-            drag_offset: Point::ORIGIN,
-            drag_start_pos: None,
-            awaiting_link_placement: BTreeSet::new(),
-            auto_placed: BTreeSet::new(),
-            placed_key_by_id: HashMap::new(),
-            placed_base_by_id: HashMap::new(),
-            appeared_at: HashMap::new(),
-            refresh_seq: 0,
-            settle_window_ms: 8000,
-            node_spacing: 20.0,
-            card_row,
-            density_moved: 0,
-            snap_gap: 10.0,
-            snap_to_grid: true,
-            grid_size: 24.0,
-            node_max_width,
+            drag: Drag::default(),
+            drag_turn: 0,
+            drag_changed: false,
+            ground: Ground::default(),
+            ground_changed: false,
             active_snap_lines: Vec::new(),
-            defer_save_depth: 0,
-            pending_layout_json: None,
-            pending_pinned_json: None,
             connect_from_port_id: None,
             connect_from_dir: String::new(),
             connect_blocking: false,
             connect_press: Point::ORIGIN,
             connect_mouse: Point::ORIGIN,
-            connect_all_count: 0,
-            connect_all_pairs: Vec::new(),
+            reach: Reach::default(),
+            aim: Aim::default(),
             connect_hover_port_id: None,
-            connect_target_blocked: false,
             volume_drag_node_id: None,
             volume_drag_kind: VolKind::Pw,
             local_volume: HashMap::new(),
@@ -431,8 +331,6 @@ impl GraphView {
             select_base_nodes: BTreeMap::new(),
             select_base_links: BTreeMap::new(),
             group_dragging: false,
-            group_drag_origin: Point::ORIGIN,
-            group_drag_start: BTreeMap::new(),
             wheel_mode: "zoom".into(),
             wheel_burst: None,
             drag_action: "pan".into(),
@@ -469,10 +367,10 @@ impl GraphView {
             context_block: None,
             context_canvas_pos: None,
             pending_plugin_position: None,
-            awaited_plugins: HashMap::new(),
             added_nodes: BTreeMap::new(),
             template_subgraph_id: String::new(),
             insert_preview: None,
+            insert_asked: None,
             preset_menu_node_id: None,
             preset_menu_names: Vec::new(),
             preset_menu_selected: String::new(),
@@ -484,37 +382,23 @@ impl GraphView {
             profile_menu_name: String::new(),
             profile_menu_profiles: Vec::new(),
             profile_menu_current: -1,
-            profile_switch: None,
-            profile_check_at: None,
-            device_reset: None,
-            device_reset_at: None,
-            current_subgraph: String::new(),
             current_subgraph_name: String::new(),
             subgraph_path: Vec::new(),
             main_viewport: None,
             fit_after_refresh: false,
             group_anchor: None,
-            meter_node_ids: Vec::new(),
             meter_frames: BTreeMap::new(),
             meter_levels: HashMap::new(),
-            docked_meters: BTreeMap::new(),
             dock_bar_ids: Vec::new(),
             dock_bar_frames: BTreeMap::new(),
             snap_redirect: HashMap::new(),
             bypass_links: HashSet::new(),
-            snap_seen_anchored: HashSet::new(),
-            snap_suspended: HashSet::new(),
-            snap_unanchored_since: HashMap::new(),
-            removed_meter_keys: HashMap::new(),
             snap_preview: None,
-            pending_meter_attach: Vec::new(),
-            meter_key_alias: HashMap::new(),
-            orphan_at: None,
             wire_style: "bezier".into(),
             gradient_wires: false,
-            wire_lanes: HashMap::new(),
-            wire_routes: HashMap::new(),
-            wire_obstacle_cache: Vec::new(),
+            routes: Routes::default(),
+            route_job: None,
+            asked_routes: None,
             drag_wires: Vec::new(),
             flow_paths: Vec::new(),
             node_cues: BTreeMap::new(),
@@ -523,10 +407,6 @@ impl GraphView {
             cue_running: false,
             cue_tick_at: None,
             edge_markers: Vec::new(),
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
-            nudge_entry: None,
-            nudge_at: None,
             delete_plan: None,
             h_scroll: ScrollBar { size: 1.0, range_len: 1.0, ..ScrollBar::default() },
             v_scroll: ScrollBar { size: 1.0, range_len: 1.0, ..ScrollBar::default() },
@@ -609,50 +489,6 @@ impl GraphView {
 
     pub fn set_colors(&mut self, colors: Colors) {
         self.colors = colors;
-        self.widths_dirty = true;
-        self.request_paint();
-    }
-
-    pub fn set_card_row(&mut self, card_row: f32, cx: &mut Cx) {
-        let card_row = card_row.round();
-        if card_row == self.card_row {
-            return;
-        }
-        self.card_row = card_row;
-        self.metrics = Metrics::new(card_row, self.node_max_width);
-        self.apply_density(cx);
-    }
-
-    pub fn set_node_max_width(&mut self, width: f32, cx: &mut Cx) {
-        let width = width.round();
-        if width == self.node_max_width {
-            return;
-        }
-        self.node_max_width = width;
-        self.metrics = Metrics::new(self.card_row, width);
-        self.widths_dirty = true;
-        self.apply_density(cx);
-        self.request_paint();
-    }
-
-    pub fn set_snap_to_grid(&mut self, on: bool, cx: &mut Cx) {
-        if on == self.snap_to_grid {
-            return;
-        }
-        self.snap_to_grid = on;
-        if on {
-            self.align_all_to_grid(cx);
-        }
-    }
-
-    pub fn set_grid_size(&mut self, px: f32, cx: &mut Cx) {
-        if px == self.grid_size {
-            return;
-        }
-        self.grid_size = px;
-        if self.snap_to_grid {
-            self.align_all_to_grid(cx);
-        }
         self.request_paint();
     }
 
@@ -681,17 +517,14 @@ impl GraphView {
 
     pub fn set_snap_to_grid_pref(&mut self, on: bool, cx: &mut Cx) {
         cx.ctl().set_preference("snap_to_grid".into(), on.to_string());
-        self.set_snap_to_grid(on, cx);
     }
 
     pub fn set_grid_size_pref(&mut self, px: f32, cx: &mut Cx) {
         cx.ctl().set_preference("grid_size_px".into(), format_px(px));
-        self.set_grid_size(px, cx);
     }
 
     pub fn set_node_spacing_pref(&mut self, px: f32, cx: &mut Cx) {
         cx.ctl().set_preference("node_spacing_px".into(), format_px(px));
-        self.node_spacing = px;
         self.show_toast(format!(
             "Graph density: {} ({} px between nodes). It applies to new nodes and to Auto layout; use Re-space now to apply it to the whole graph.",
             density_name(px),
@@ -700,19 +533,12 @@ impl GraphView {
     }
 
     pub fn set_card_row_pref(&mut self, px: f32, cx: &mut Cx) {
+        cx.ctl().desk(move |desk, _| desk.pick_card_size(px, card_name(px), &format_px(px)));
         cx.ctl().set_preference("card_row_px".into(), format_px(px));
-        self.set_card_row(px, cx);
-        let moved = self.density_moved;
-        let tail = if moved > 0 {
-            format!("; {moved} {} moved apart (Ctrl+Z undoes)", if moved == 1 { "node" } else { "nodes" })
-        } else {
-            String::new()
-        };
-        self.show_toast(format!(
-            "Card density: {} ({} px rows). Cards resized{tail}. Use Re-space now or Auto layout to tidy the rest.",
-            card_name(px),
-            format_px(px)
-        ));
+    }
+
+    pub fn auto_layout(&mut self, include_pinned: bool, cx: &mut Cx) {
+        cx.ctl().desk(move |desk, ctl| desk.auto_layout(include_pinned, ctl));
     }
 
     pub fn add_plugin_at_center(&mut self, cx: &mut Cx) {
@@ -788,8 +614,7 @@ impl GraphView {
             .is_some_and(|n| n.kind == "Sink" || n.kind == "Duplex" || n.kind == "Plugin")
     }
 
-    pub fn prepare_profile_menu(&mut self, device_id: u32, cx: &mut Cx) -> bool {
-        self.refresh_audio_devices(cx);
+    pub fn prepare_profile_menu(&mut self, device_id: u32) -> bool {
         let Some(dev) = self.audio_devices.iter().find(|d| d.id == device_id).cloned() else {
             return false;
         };
@@ -800,14 +625,14 @@ impl GraphView {
         true
     }
 
-    pub fn open_node_profile_menu(&mut self, n: &NodeData, cx: &mut Cx) {
+    pub fn open_node_profile_menu(&mut self, n: &NodeData) {
         let Some(pos) = self.node_positions.get(&n.id).copied() else {
             return;
         };
         let Some(device_id) = n.device_id else {
             return;
         };
-        if !self.prepare_profile_menu(device_id, cx) {
+        if !self.prepare_profile_menu(device_id) {
             return;
         }
         let b = self.profile_rect(n, pos.x, pos.y, self.calculate_node_height(n)).b;
@@ -819,47 +644,13 @@ impl GraphView {
         if profile.index == self.profile_menu_current {
             return;
         }
-        cx.ctl().set_device_profile(device_id, profile.index);
-        self.profile_switch = Some(ProfileSwitch {
+        let switch = ProfileSwitch {
             id: device_id,
             index: profile.index,
             name: self.profile_menu_name.clone(),
             label: profile.description.clone(),
-        });
-        self.profile_check_at = Some(Instant::now() + PROFILE_CHECK);
-        let text = format!("Switching {} to {}\u{2026}", self.profile_menu_name, profile.description);
-        self.show_toast(text);
-    }
-
-    fn profile_check(&mut self, cx: &mut Cx) {
-        let Some(s) = self.profile_switch.take() else {
-            return;
         };
-        self.refresh_audio_devices(cx);
-        let ok = self.audio_devices.iter().any(|d| d.id == s.id && d.current == Some(s.index));
-        if ok {
-            self.show_toast(format!("{} is now on {}.", s.name, s.label));
-        } else {
-            self.show_toast(format!(
-                "{} did not switch to {}. The device may not support it while in use; try Reset device or Restart PipeWire.",
-                s.name, s.label
-            ));
-        }
-        self.refresh_data(cx);
-    }
-
-    pub fn reset_device(&mut self, device_id: u32, cx: &mut Cx) {
-        let Some(off) = self.profile_menu_profiles.iter().find(|p| p.name == "off").cloned() else {
-            return;
-        };
-        if self.profile_menu_current < 0 || self.profile_menu_current == off.index {
-            return;
-        }
-        self.device_reset = Some((device_id, self.profile_menu_current));
-        cx.ctl().set_device_profile(device_id, off.index);
-        self.device_reset_at = Some(Instant::now() + DEVICE_RESET);
-        let text = format!("Resetting {}\u{2026}", self.profile_menu_name);
-        self.show_toast(text);
+        cx.ctl().desk(move |desk, ctl| desk.switch_profile(switch, ctl));
     }
 
     pub fn toggle_mixer(&mut self) {
@@ -868,11 +659,25 @@ impl GraphView {
 
     fn save_viewport_now(&mut self, cx: &mut Cx) {
         self.viewport_save_at = None;
+        self.save_view_of(&self.current_subgraph, cx);
+        self.tell_view(cx);
+    }
+
+    fn save_view_of(&self, subgraph: &str, cx: &mut Cx) {
         let vp = serde_json::json!({ "panX": self.pan_x, "panY": self.pan_y, "zoom": self.zoom }).to_string();
-        if self.current_subgraph.is_empty() {
+        if subgraph.is_empty() {
             cx.ctl().save_viewport(vp);
         } else {
-            cx.ctl().save_subgraph_view_state(self.current_subgraph.clone(), vp);
+            cx.ctl().save_subgraph_view_state(subgraph.to_string(), vp);
+        }
+    }
+
+    fn tell_view(&mut self, cx: &mut Cx) {
+        let (low, high) = (self.to_canvas(0.0, 0.0), self.to_canvas(self.width(), self.height()));
+        let view = View { left: low.x, top: low.y, right: high.x, bottom: high.y, zoom: self.zoom };
+        if self.width() > 0.0 && self.height() > 0.0 && self.told_view != Some(view) {
+            self.told_view = Some(view);
+            cx.ctl().desk(move |desk, _| desk.look_from(view));
         }
     }
 
@@ -880,6 +685,7 @@ impl GraphView {
         if self.viewport_save_at.is_some() {
             self.save_viewport_now(cx);
         }
+        cx.ctl().desk(|desk, _| desk.settle_nudge());
     }
 
     pub fn flush_viewport_save(&mut self, cx: &mut Cx) {
@@ -963,12 +769,8 @@ impl GraphView {
         [
             self.viewport_save_at,
             self.volume_flush_at,
-            self.nudge_at,
-            self.orphan_at,
             self.cue_quiet_at,
             self.name_tip_at,
-            self.profile_check_at,
-            self.device_reset_at,
             toast,
             cues.then(|| self.cue_tick_at.unwrap_or(now)),
             self.pin_tip.as_ref().map(|t| t.since).filter(|since| *since > now),
@@ -1002,13 +804,6 @@ impl GraphView {
         if Self::due(&mut self.volume_flush_at, now) {
             self.flush_volume(cx);
         }
-        if Self::due(&mut self.nudge_at, now) {
-            self.nudge_entry = None;
-            self.persist_layout(cx);
-        }
-        if Self::due(&mut self.orphan_at, now) {
-            self.suspend_orphaned_snaps();
-        }
         if Self::due(&mut self.cue_quiet_at, now) {
             self.cue_quiet = false;
         }
@@ -1021,14 +816,6 @@ impl GraphView {
         }
         if Self::due(&mut self.name_tip_at, now) {
             self.show_name_tip();
-        }
-        if Self::due(&mut self.profile_check_at, now) {
-            self.profile_check(cx);
-        }
-        if Self::due(&mut self.device_reset_at, now)
-            && let Some((id, index)) = self.device_reset.take()
-        {
-            cx.ctl().set_device_profile(id, index);
         }
         if self.toast.as_ref().is_some_and(|t| now.duration_since(t.at) >= TOAST_SHOW + TOAST_FADE) {
             self.toast = None;

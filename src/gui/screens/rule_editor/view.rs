@@ -16,7 +16,7 @@ const ARROW_SIZE: f32 = 14.0;
 pub fn view<'a>(state: &'a State, vcx: &Vcx<'a>) -> Element<'a, Msg> {
     let c = vcx.colors;
     let filtered = model::filter_indices(&state.rules, &state.filter);
-    let enabled = *vcx.controller.patchbay_enabled();
+    let enabled = vcx.shown.status.patchbay_enabled;
 
     let header = widgets::dialog_header(
         c,

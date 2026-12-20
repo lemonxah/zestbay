@@ -1,6 +1,6 @@
 mod controls;
 mod dialogs;
-mod menus;
+pub mod menus;
 mod mixer;
 mod tools;
 
@@ -13,8 +13,10 @@ use iced::widget::{mouse_area, operation};
 use iced::{Point, Subscription, Task};
 use crate::gui::Element;
 
+use super::backend::shown::parse;
 use super::graph::types::VolKind;
 use super::graph::{ContextRequest, GraphView};
+use super::main_window;
 use super::screen::{Cx, Vcx};
 use super::theme::dim;
 use super::widgets::{self, MenuState};
@@ -125,9 +127,12 @@ impl State {
     pub fn context(&mut self, request: ContextRequest, graph: &mut GraphView, cx: &mut Cx) {
         match request {
             ContextRequest::Node { at, .. } => {
-                self.extension_items = Cx::json(&cx.ctl().extension_node_menu_json());
-                self.tray = Cx::json(&cx.ctl().tray_icon_options_json());
-                self.tray_available = cx.ctl().tray_available();
+                cx.ask(
+                    |ctl| parse(&ctl.extension_node_menu_json()),
+                    |main: &mut main_window::State, items, _| main.ui.extension_items = items,
+                );
+                self.tray = cx.shown.facts.tray_options.clone();
+                self.tray_available = cx.shown.facts.tray_available;
                 self.open_menu(MenuKind::Node, at, graph);
             }
             ContextRequest::Port { at, .. } => self.open_menu(MenuKind::Port, at, graph),
@@ -138,7 +143,6 @@ impl State {
                 graph.context_block = block;
             }
             ContextRequest::Canvas { at } => {
-                graph.refresh_audio_devices(cx);
                 self.open_menu(MenuKind::Canvas, at, graph);
             }
             ContextRequest::Profile { at, .. } => self.open_menu(MenuKind::Profile, at, graph),

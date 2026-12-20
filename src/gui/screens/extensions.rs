@@ -1,14 +1,14 @@
 mod model;
 mod view;
 
-use std::process::{Command, Stdio};
+use std::pin::Pin;
 
 use iced::keyboard::{key, Key, Modifiers};
 use iced::{window, Size, Subscription, Task};
 use crate::gui::Element;
 
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
-use crate::ui::controller::UiSignal;
+use crate::ui::controller::{AppController, UiSignal};
 
 use model::{Catalog, Ext};
 
@@ -49,10 +49,10 @@ impl State {
         self.visible = true;
         self.action_error.clear();
         self.query.clear();
-        self.folder = cx.ctl().extensions_folder();
+        self.folder = cx.shown.facts.extensions_folder.clone();
         cx.ctl().refresh_extension_catalog(false);
         self.reload(cx);
-        self.page = if self.installed.is_empty() { 1 } else { 0 };
+        cx.ask(|_| (), |state: &mut Self, (), _| state.page = usize::from(state.installed.is_empty()));
         Task::none()
     }
 
@@ -72,25 +72,20 @@ impl State {
                 self.load_catalog(cx);
             }
             Msg::Install(id) => {
-                self.action_error = cx.ctl().install_extension(id);
-                self.reload(cx);
+                self.act(move |ctl| ctl.install_extension(id), cx);
             }
             Msg::Uninstall(id) => {
-                self.action_error = cx.ctl().uninstall_extension(id);
-                self.reload(cx);
+                self.act(move |ctl| ctl.uninstall_extension(id), cx);
             }
             Msg::SetEnabled(id, on) => {
-                self.action_error = cx.ctl().set_extension_enabled(id, on);
-                self.reload(cx);
+                self.act(move |ctl| ctl.set_extension_enabled(id, on), cx);
             }
             Msg::Restart(id) => {
-                self.action_error = cx.ctl().restart_extension(id);
-                self.reload(cx);
+                self.act(move |ctl| ctl.restart_extension(id), cx);
             }
-            Msg::OpenUrl(url) => open_external(&url),
+            Msg::OpenUrl(url) => cx.ctl().open_outside(url),
             Msg::OpenFolder => {
-                let folder = cx.ctl().extensions_folder();
-                open_external(&format!("file://{folder}"));
+                cx.ctl().open_outside(format!("file://{}", self.folder));
             }
         }
         Task::none()
@@ -117,35 +112,28 @@ impl State {
         view::view(self, vcx)
     }
 
+    fn act(&mut self, action: impl FnOnce(Pin<&mut AppController>) -> String + Send + 'static, cx: &mut Cx) {
+        cx.ask(action, |state: &mut Self, error, _| state.action_error = error);
+        self.reload(cx);
+    }
+
     fn load_installed(&mut self, cx: &mut Cx) {
-        let json = cx.ctl().get_extensions_json();
-        self.installed = model::parse_installed(&json);
+        cx.ask(
+            |ctl| model::parse_installed(&ctl.get_extensions_json()),
+            |state: &mut Self, installed, _| state.installed = installed,
+        );
     }
 
     fn load_catalog(&mut self, cx: &mut Cx) {
-        let json = cx.ctl().extension_catalog_json(self.query.clone());
-        self.catalog = Catalog::parse(&json);
+        let query = self.query.clone();
+        cx.ask(
+            move |ctl| Catalog::parse(&ctl.extension_catalog_json(query)),
+            |state: &mut Self, catalog, _| state.catalog = catalog,
+        );
     }
 
     fn reload(&mut self, cx: &mut Cx) {
         self.load_installed(cx);
         self.load_catalog(cx);
-    }
-}
-
-fn open_external(url: &str) {
-    match Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        Err(e) => log::warn!("Could not open {url}: {e}"),
     }
 }

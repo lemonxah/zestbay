@@ -6,6 +6,7 @@ use crate::gui::Element;
 use serde_json::Value;
 
 use super::plugin_params::hooks::focus_watch;
+use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size};
 use crate::gui::widgets::{self, Tone, MEDIUM, MONO, SANS};
@@ -137,7 +138,7 @@ impl State {
     }
 
     fn load(&mut self, cx: &mut Cx) {
-        self.mappings = serde_json::from_str::<Vec<Value>>(&cx.ctl().get_midi_mappings_json()).unwrap_or_default();
+        cx.ask(|ctl| parse(&ctl.get_midi_mappings_json()), |state: &mut Self, mappings, _| state.mappings = mappings);
     }
 
     pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {

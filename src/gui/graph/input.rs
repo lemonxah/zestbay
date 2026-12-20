@@ -4,6 +4,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::mouse::{self, ScrollDelta};
 use iced::{Point, Rectangle};
 
+use crate::gui::backend::landing::{Aim, Reach};
 use super::types::{BlockGeom, Button, VolKind};
 use super::{GraphView, Tip};
 use crate::gui::screen::Cx;
@@ -121,6 +122,8 @@ impl GraphView {
             GraphEvent::Bounds(b) => {
                 if b != self.bounds {
                     self.bounds = b;
+                    self.fit_view_if_needed();
+                    self.tell_view(cx);
                     self.request_paint();
                 }
             }
@@ -174,7 +177,7 @@ impl GraphView {
     fn shift_changed(&mut self, cx: &mut Cx) {
         self.update_cursor();
         if self.connect_from_port_id.is_some() {
-            self.refresh_connect_all(cx);
+            self.refresh_connect_target(cx);
             self.request_paint();
         }
     }
@@ -436,7 +439,7 @@ impl GraphView {
             return true;
         }
         if ch == "l" && !repeat && plain {
-            self.request_auto_layout(shift, cx);
+            self.auto_layout(shift, cx);
             return true;
         }
         if ctrl && ch == "a" {
@@ -445,14 +448,14 @@ impl GraphView {
         }
         if ctrl && ch == "z" {
             if shift {
-                self.redo(cx);
+                cx.ctl().desk(|desk, ctl| desk.redo(ctl));
             } else {
-                self.undo(cx);
+                cx.ctl().desk(|desk, ctl| desk.undo(ctl));
             }
             return true;
         }
         if ctrl && ch == "y" {
-            self.redo(cx);
+            cx.ctl().desk(|desk, ctl| desk.redo(ctl));
             return true;
         }
         let (w, h) = (self.width(), self.height());
@@ -499,11 +502,10 @@ impl GraphView {
     pub fn end_connect(&mut self) {
         self.connect_from_port_id = None;
         self.connect_from_dir.clear();
-        self.connect_all_count = 0;
-        self.connect_all_pairs.clear();
         self.connect_blocking = false;
         self.connect_hover_port_id = None;
-        self.connect_target_blocked = false;
+        self.reach = Reach::default();
+        self.aim = Aim::default();
         self.request_paint();
     }
 
@@ -578,7 +580,7 @@ impl GraphView {
 
     fn right_pressed(&mut self, pos: Point, cx: &mut Cx) {
         if let Some(port) = self.find_port_at(pos.x, pos.y) {
-            self.start_block_drag(port, pos);
+            self.start_block_drag(port, pos, cx);
             return;
         }
         if let Some(port) = self.find_port_label_at(pos.x, pos.y) {
@@ -609,7 +611,7 @@ impl GraphView {
             return;
         }
         if let Some(port) = self.find_port_at(pos.x, pos.y) {
-            self.start_connect_drag(port, pos);
+            self.start_connect_drag(port, pos, cx);
             return;
         }
         if let Some(node) = self.find_node_at(pos.x, pos.y) {
@@ -644,12 +646,8 @@ impl GraphView {
             self.pan_with_grab(pos);
             return;
         }
-        if self.group_dragging && self.buttons.left {
-            self.drag_group(pos);
-            return;
-        }
-        if self.drag_node_id.is_some() && self.buttons.left {
-            self.drag_node(pos, cx);
+        if self.is_dragging_cards() && self.buttons.left {
+            self.drag_cards(pos);
             return;
         }
         if self.connect_from_port_id.is_some() {
@@ -699,28 +697,15 @@ impl GraphView {
             self.space_panning = false;
             self.update_cursor();
         }
-        if self.connect_from_port_id.is_some() && self.modifiers.shift() && self.connect_all_count > 1 {
-            self.finish_connect_all(pos, cx);
-        } else if self.connect_from_port_id.is_some() {
+        if self.connect_from_port_id.is_some() {
             self.finish_connect(pos, cx);
         }
-        if self.group_dragging {
-            self.finish_group_drag(cx);
+        if self.group_dragging || self.drag_node_id.is_some() {
+            self.finish_drag(cx);
         }
-        let meter_drop = self.drag_node_id.is_some()
-            && self.snap_preview.as_ref().is_some_and(|s| Some(s.meter_id) == self.drag_node_id);
-        if meter_drop {
-            self.drop_meter_on_snap(cx);
-        } else if self.drag_node_id.is_some() {
-            self.drop_node(cx);
-        }
-        self.drag_node_id = None;
-        self.drag_start_pos = None;
-        self.snap_preview = None;
         if self.select_dragging {
             self.finish_rubber_band();
         }
-        self.request_paint();
         if self.buttons.none() {
             self.update_hover(pos.x, pos.y);
         }

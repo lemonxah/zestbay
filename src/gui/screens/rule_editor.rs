@@ -6,6 +6,7 @@ use iced::widget::operation;
 use iced::{window, Size, Subscription, Task};
 use crate::gui::Element;
 
+use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::ui::controller::UiSignal;
 
@@ -104,9 +105,8 @@ impl State {
         cx.act(Action::Open(Window::Rules));
     }
 
-    pub fn on_close(&mut self, cx: &mut Cx) {
+    pub fn on_close(&mut self, _cx: &mut Cx) {
         self.visible = false;
-        cx.act(Action::RulesEdited);
     }
 
     pub fn update(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
@@ -114,7 +114,6 @@ impl State {
             Msg::Filter(text) => self.filter = text,
             Msg::TogglePatchbay(on) => {
                 cx.ctl().toggle_patchbay(on);
-                cx.act(Action::RulesEdited);
             }
             Msg::ToggleRule(id) => {
                 if !id.is_empty() {
@@ -204,20 +203,22 @@ impl State {
     }
 
     fn load_rules(&mut self, cx: &mut Cx) {
-        let rules = cx.ctl().get_rules_json();
-        self.rules = Cx::json(&rules);
-        let names = cx.ctl().get_node_names_json();
-        self.node_names = Cx::json(&names);
+        cx.ask(
+            |mut ctl| (parse(&ctl.as_mut().get_rules_json()), parse(&ctl.get_node_names_json())),
+            |state: &mut Self, (rules, node_names), _| {
+                state.rules = rules;
+                state.node_names = node_names;
+            },
+        );
     }
 
     fn load_backups(&mut self, cx: &mut Cx) {
-        let backups = cx.ctl().list_rule_backups_json();
-        self.backups = Cx::json(&backups);
+        cx.ask(|ctl| parse(&ctl.list_rule_backups_json()), |state: &mut Self, backups, _| state.backups = backups);
     }
 
     fn rules_edited(&mut self, cx: &mut Cx) {
         self.load_rules(cx);
-        cx.act(Action::RulesEdited);
+        cx.ctl().rules_edited();
     }
 
     fn push(&mut self, dialog: Dialog) {

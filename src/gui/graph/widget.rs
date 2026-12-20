@@ -420,7 +420,7 @@ where
     if let Some(tip) = graph.name_tip.as_ref().and_then(|t| tip_layer(graph, t, now)) {
         layers.push(tip);
     }
-    if graph.connect_from_port_id.is_some() && !graph.connect_blocking && graph.connect_all_count > 1 {
+    if graph.connect_from_port_id.is_some() && !graph.connect_blocking && graph.reach.sources.len() > 1 {
         let label = graph.connect_all_text();
         let (w, h) = tip_size(&label);
         let x = (graph.connect_mouse.x + 16.0).min(graph.width() - w - 8.0).max(8.0);
@@ -441,6 +441,10 @@ mod tests {
     use iced_runtime::user_interface::{Cache, UserInterface};
 
     use super::*;
+    use crate::gui::backend::landing::Landing;
+    use crate::gui::screen::with_cx;
+    use crate::gui::backend::desk::tests::{Bench, plugin};
+    use crate::gui::backend::shown::Graph;
     use crate::gui::graph::types::{LinkData, PortData};
     use crate::gui::theme::Colors;
 
@@ -449,14 +453,11 @@ mod tests {
     fn three_cards() -> GraphView {
         let mut g = GraphView::new(Colors::resolve("zest", true));
         g.bounds = Rectangle::with_size(VIEW);
-        g.layout_loaded = true;
-        g.defer_save_depth = 1;
+        let mut graph = Graph::default();
         let names = ["A card with a name that is far too long to fit on it", "Middle", "Right"];
         for (i, name) in names.into_iter().enumerate() {
             let id = i as u32 + 1;
-            g.nodes.push(NodeData { id, name: name.into(), kind: "Plugin".into(), layout_key: Some(format!("k{id}")), ready: true, ..NodeData::default() });
-            g.node_index.insert(id, i);
-            g.node_positions.insert(id, Point::new(20.0 + 290.0 * i as f32, 40.0));
+            graph.nodes.push(plugin(id, name, &format!("k{id}")));
             let port = |port: u32, direction: &str| PortData {
                 id: id * 10 + port,
                 name: format!("{direction} {port}"),
@@ -465,19 +466,17 @@ mod tests {
                 media_type: "Audio".into(),
                 ..PortData::default()
             };
-            let ports = vec![port(0, "Input"), port(1, "Input"), port(5, "Output"), port(6, "Output")];
-            g.port_owner.extend(ports.iter().map(|p| (p.id, id)));
-            g.ports_by_node.insert(id, ports);
+            graph.ports.insert(id, vec![port(0, "Input"), port(1, "Input"), port(5, "Output"), port(6, "Output")]);
         }
         for (id, from, to) in [(1, 1, 2), (2, 2, 3)] {
             let (output_port_id, input_port_id) = (from * 10 + 5, to * 10);
-            g.links.push(LinkData { id, output_node_id: from, output_port_id, input_node_id: to, input_port_id, active: Some(true) });
-            g.connected_ports.extend([output_port_id, input_port_id]);
+            graph.links.push(LinkData { id, output_node_id: from, output_port_id, input_node_id: to, input_port_id, active: Some(true) });
         }
-        g.rebuild_node_layouts();
-        g.index_port_media_types();
-        g.unique_key_by_id = g.build_unique_layout_keys();
-        g.calculate_node_widths();
+        let mut backend = Bench::new();
+        backend.show_graph(graph);
+        backend.desk.node_positions.extend((0..3).map(|i| (i + 1, Point::new(20.0 + 290.0 * i as f32, 40.0))));
+        backend.desk.pinned_nodes.clear();
+        g.board = backend.desk.board;
         g.request_paint();
         g.prepare();
         g
@@ -562,9 +561,10 @@ mod tests {
         let now = Instant::now();
         picture(&g, &mut renderer, now);
         g.redraws.turn(true, Instant::now());
-        g.group_drag_start = [(2, g.node_positions[&2])].into();
+        g.drag_node_id = Some(2);
         for step in 1..4 {
-            g.drag_group(Point::new(9.0 * step as f32, 5.0));
+            let places = [(2, Point::new(9.0 * step as f32, 5.0))].into();
+            with_cx(|cx| g.show_landing(Landing { places, ..Landing::default() }, cx));
             g.prepare();
             picture(&g, &mut renderer, now);
         }

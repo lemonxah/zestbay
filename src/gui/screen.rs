@@ -1,8 +1,11 @@
 use std::pin::Pin;
 use std::sync::OnceLock;
 
-use iced::{Size, window};
+use iced::{Size, Task, window};
 
+use super::app::{App, Message};
+use super::backend::Backend;
+use super::backend::shown::Shown;
 use super::theme::Colors;
 use crate::ui::controller::AppController;
 
@@ -21,8 +24,8 @@ pub enum Window {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GraphCommand {
-    PluginAdded { display_name: String },
     PluginBrowserCancelled,
+    AddPlugin(String),
     InsertTemplate(String),
 }
 
@@ -32,24 +35,33 @@ pub enum Action {
     OpenPluginParams(u32),
     Close(Window),
     Toast(String),
-    PreferencesChanged,
     ReopenWindows,
-    PollIntervalChanged(i32),
-    RulesEdited,
     ConfirmSnapshot,
     Graph(GraphCommand),
     Quit,
 }
 
 pub struct Cx<'a> {
-    pub controller: &'a mut AppController,
+    pub backend: &'a Backend,
+    pub shown: &'a Shown,
     pub colors: Colors,
     pub actions: &'a mut Vec<Action>,
 }
 
 impl Cx<'_> {
-    pub fn ctl(&mut self) -> Pin<&mut AppController> {
-        Pin::new(&mut *self.controller)
+    pub fn ctl(&self) -> &Backend {
+        self.backend
+    }
+
+    pub fn ask<P: Place, R: Send + 'static>(
+        &self,
+        query: impl FnOnce(Pin<&mut AppController>) -> R + Send + 'static,
+        then: impl FnOnce(&mut P, R, &mut Cx) + Send + 'static,
+    ) {
+        self.backend.ask(query, move |place: &mut P, answer, cx| {
+            then(place, answer, cx);
+            Task::none()
+        });
     }
 
     pub fn act(&mut self, action: Action) {
@@ -59,15 +71,17 @@ impl Cx<'_> {
     pub fn toast(&mut self, message: impl Into<String>) {
         self.actions.push(Action::Toast(message.into()));
     }
+}
 
-    pub fn json<T: serde::de::DeserializeOwned + Default>(text: &str) -> T {
-        serde_json::from_str(text).unwrap_or_default()
-    }
+pub trait Place: Sized + 'static {
+    type Msg: 'static;
+
+    fn visit(app: &mut App, act: impl FnOnce(&mut Self, &mut Cx) -> Task<Self::Msg>) -> Task<Message>;
 }
 
 pub struct Vcx<'a> {
     pub colors: Colors,
-    pub controller: &'a AppController,
+    pub shown: &'a Shown,
     pub size: Size,
 }
 
@@ -89,4 +103,15 @@ pub fn window_settings(size: Size, min_size: Size) -> window::Settings {
         },
         ..Default::default()
     }
+}
+
+#[cfg(test)]
+pub fn with_cx<R>(f: impl FnOnce(&mut Cx) -> R) -> R {
+    let mut actions = Vec::new();
+    f(&mut Cx {
+        backend: &Backend::nowhere(),
+        shown: &Shown::default(),
+        colors: Colors::resolve("zest", true),
+        actions: &mut actions,
+    })
 }

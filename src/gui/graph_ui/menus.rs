@@ -3,7 +3,6 @@ use serde::Deserialize;
 
 use super::dialogs::Dialog;
 use super::{Focus, MenuKind, Msg, State};
-use crate::gui::graph::history::HistoryEntry;
 use crate::gui::graph::types::NodeData;
 use crate::gui::graph::GraphView;
 use crate::gui::screen::Cx;
@@ -410,8 +409,8 @@ fn block_entries(graph: &GraphView) -> Vec<MenuEntry<Msg>> {
 
 fn canvas_entries(graph: &GraphView) -> Vec<MenuEntry<Msg>> {
     let mut e = Vec::new();
-    let undo = graph.undo_stack.last().map(|h| format!("Undo {}", h.label())).unwrap_or_else(|| "Undo".into());
-    let redo = graph.redo_stack.last().map(|h| format!("Redo {}", h.label())).unwrap_or_else(|| "Redo".into());
+    let undo = graph.undo.as_ref().map(|what| format!("Undo {what}")).unwrap_or_else(|| "Undo".into());
+    let redo = graph.redo.as_ref().map(|what| format!("Redo {what}")).unwrap_or_else(|| "Redo".into());
     e.push(item(undo, Act::Undo).hint("Ctrl+Z").enabled(graph.can_undo()).entry());
     e.push(item(redo, Act::Redo).hint("Ctrl+Shift+Z").enabled(graph.can_redo()).entry());
     e.push(MenuEntry::Separator);
@@ -561,7 +560,8 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::MeterPorts(outputs) => {
             if let Some(n) = &node {
-                graph.add_meters_to(n, outputs, cx);
+                let id = n.id;
+                cx.ctl().desk(move |desk, ctl| desk.add_meters_to(id, outputs, ctl));
             }
         }
         Act::HwHidden => {
@@ -603,10 +603,7 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         Act::Hide => {
             if let Some(n) = node.as_ref().filter(|n| !n.key().is_empty()) {
                 let key = n.key().to_string();
-                graph.hidden_nodes.insert(key.clone());
-                graph.persist_hidden(cx);
-                graph.push_undo(HistoryEntry::Hide { label: "hide 1 node".into(), keys: vec![key] });
-                graph.request_paint();
+                cx.ctl().desk(move |desk, _| desk.hide(vec![key]));
             }
         }
         Act::Pin => {
@@ -628,14 +625,7 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         Act::ToggleDefault => {
             if let Some(n) = &node {
                 let key = n.key().to_string();
-                if key == graph.default_node_key && !graph.default_node_key.is_empty() {
-                    graph.default_node_key.clear();
-                    cx.ctl().set_default_node(String::new());
-                } else if !key.is_empty() {
-                    graph.default_node_key = key.clone();
-                    cx.ctl().set_default_node(key);
-                }
-                graph.request_paint();
+                cx.ctl().desk(move |desk, ctl| desk.toggle_default_node(&key, ctl));
             }
         }
         Act::GroupNode => graph.group_into_subgraph(node_id, cx),
@@ -645,20 +635,14 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::SnapMeter(side) => {
             if let Some(n) = &node {
-                graph.snap_meter(n, side, cx);
+                let id = n.id;
+                cx.ctl().desk(move |desk, ctl| desk.snap_meter(id, side, ctl));
             }
         }
         Act::UnsnapMeter => {
             if let Some(n) = &node {
                 let key = n.key().to_string();
-                let prev = graph.docked_meters.get(&key).cloned().unwrap_or_default();
-                graph.set_meter_snapped(&key, "", cx);
-                graph.push_undo(HistoryEntry::Snap {
-                    label: "unsnap meter".into(),
-                    key,
-                    side: String::new(),
-                    prev_side: prev,
-                });
+                cx.ctl().desk(move |desk, ctl| desk.unsnap_meters(&[key], ctl));
             }
         }
         Act::OpenUi => {
@@ -668,10 +652,7 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::RemovePlugin => {
             if let Some(id) = node_id {
-                if let Some(n) = &node {
-                    graph.forget_meter_when_gone(n);
-                }
-                cx.ctl().remove_plugin(id);
+                cx.ctl().desk(move |desk, ctl| desk.remove_plugin(id, ctl));
             }
         }
         Act::Ungroup => cx.ctl().ungroup_subgraph(sg_id),
@@ -710,12 +691,12 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::DisconnectPort => {
             let attached = graph.context_port_id.map(|p| graph.visible_links_of_port(p)).unwrap_or_default();
-            graph.disconnect_links(&attached, cx);
+            graph.disconnect_links(attached, cx);
             graph.request_paint();
         }
         Act::DisconnectLinks => {
             let ids = graph.context_link_ids.clone();
-            graph.disconnect_links(&ids, cx);
+            graph.disconnect_links(ids, cx);
             graph.selected_links.clear();
             graph.request_paint();
         }
@@ -728,8 +709,8 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
                 cx.ctl().remove_rule(rule);
             }
         }
-        Act::Undo => graph.undo(cx),
-        Act::Redo => graph.redo(cx),
+        Act::Undo => cx.ctl().desk(|desk, ctl| desk.undo(ctl)),
+        Act::Redo => cx.ctl().desk(|desk, ctl| desk.redo(ctl)),
         Act::SelectAll => graph.select_all(),
         Act::DeleteSelectedLinks => graph.delete_selected_links(cx),
         Act::BlockSelectedLinks => graph.block_selected_links(cx),
@@ -740,26 +721,20 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
             graph.open_plugin_browser(cx);
         }
         Act::DeviceProfiles(device_id) => {
-            if graph.prepare_profile_menu(device_id, cx) {
+            if graph.prepare_profile_menu(device_id) {
                 let at = state.pointer;
                 state.open_menu(MenuKind::Profile, at, graph);
             }
         }
         Act::AddMeter(n) => graph.add_meter(n, cx),
-        Act::UnsnapAll => graph.unsnap_all_meters(cx),
+        Act::UnsnapAll => cx.ctl().desk(|desk, ctl| desk.unsnap_all_meters(ctl)),
         Act::GroupSelected => graph.group_into_subgraph(None, cx),
         Act::NewSubgraph => graph.new_empty_subgraph(cx),
         Act::AddVdev => graph.open_vdev_editor("", cx),
-        Act::UnhideAll => {
-            graph.snap_suspended.clear();
-            graph.snap_unanchored_since.clear();
-            graph.hidden_nodes.clear();
-            graph.persist_hidden(cx);
-            graph.request_paint();
-        }
+        Act::UnhideAll => cx.ctl().desk(|desk, _| desk.unhide_all()),
         Act::Fit => graph.fit_to_view(),
         Act::ResetZoom => graph.reset_zoom(),
-        Act::AutoLayout(all) => graph.request_auto_layout(all, cx),
+        Act::AutoLayout(all) => graph.auto_layout(all, cx),
         Act::Profile(index) => {
             if let (Some(device_id), Some(p)) = (
                 graph.profile_menu_device_id,
@@ -770,37 +745,37 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::ResetDevice => {
             if let Some(device_id) = graph.profile_menu_device_id {
-                graph.reset_device(device_id, cx);
+                cx.ctl().desk(move |desk, ctl| desk.reset_device(device_id, ctl));
             }
         }
         Act::ApplyPreset(name) => {
             if let Some(id) = graph.preset_menu_node_id {
                 cx.ctl().apply_plugin_preset(id, name);
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
             }
         }
         Act::NewPreset => {
             if let Some(id) = graph.preset_menu_node_id {
                 cx.ctl().start_new_plugin_preset(id);
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
             }
         }
         Act::SetDefaultPreset => {
             if let Some(id) = graph.preset_menu_node_id {
                 cx.ctl().set_default_plugin_preset(id, graph.preset_menu_selected.clone());
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
             }
         }
         Act::ClearDefaultPreset => {
             if let Some(id) = graph.preset_menu_node_id {
                 cx.ctl().set_default_plugin_preset(id, String::new());
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
             }
         }
         Act::DeletePreset => {
             if let Some(id) = graph.preset_menu_node_id {
                 cx.ctl().delete_plugin_preset(id, graph.preset_menu_selected.clone());
-                graph.preset_changed(cx);
+                cx.ctl().presets_changed();
             }
         }
         Act::Nothing => {}

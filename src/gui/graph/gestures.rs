@@ -1,10 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use iced::Point;
+use iced::{Point, Rectangle};
 
-use super::history::HistoryEntry;
-use super::types::{BlockGeom, Button, ButtonHit, LinkSig};
+use super::types::{BlockGeom, Button, ButtonHit, LinkSig, NodeData};
 use super::{ContextRequest, GraphView};
+use super::types::WireId;
+use crate::gui::backend::landing::{Aim, Drag, Drawn, Landing, Reach};
+use crate::gui::backend::planner::{Ask, Ground};
 use crate::gui::screen::{Action, Cx};
 
 impl GraphView {
@@ -56,7 +59,7 @@ impl GraphView {
         match hit.button {
             Button::Profile => {
                 if let Some(n) = node {
-                    self.open_node_profile_menu(&n, cx);
+                    self.open_node_profile_menu(&n);
                 }
             }
             Button::Mute(kind) => {
@@ -74,7 +77,8 @@ impl GraphView {
             }
             Button::Toggle => {
                 if let Some(n) = node {
-                    self.toggle_expanded(&n);
+                    let key = n.key().to_string();
+                    cx.ctl().desk(move |desk, _| desk.toggle_expanded(&key));
                 }
             }
             Button::Pin => {
@@ -139,22 +143,29 @@ impl GraphView {
         }
     }
 
-    pub fn start_block_drag(&mut self, port: u32, pos: Point) {
+    fn start_connect(&mut self, port: u32, pos: Point, cx: &mut Cx) {
         self.connect_from_port_id = Some(port);
         self.connect_from_dir = self.get_port_direction(port);
-        self.connect_blocking = true;
-        self.connect_press = pos;
         self.connect_mouse = pos;
+        self.reach = Reach::default();
+        self.aim = Aim::default();
+        cx.ctl().ask_desk(move |desk, _| desk.reach(port), move |graph, reach, _| {
+            if graph.connect_from_port_id == Some(port) {
+                graph.reach = reach;
+                graph.request_paint();
+            }
+        });
     }
 
-    pub fn start_connect_drag(&mut self, port: u32, pos: Point) {
+    pub fn start_block_drag(&mut self, port: u32, pos: Point, cx: &mut Cx) {
+        self.start_connect(port, pos, cx);
+        self.connect_blocking = true;
+        self.connect_press = pos;
+    }
+
+    pub fn start_connect_drag(&mut self, port: u32, pos: Point, cx: &mut Cx) {
         self.pin_tip = None;
-        self.connect_from_port_id = Some(port);
-        self.connect_from_dir = self.get_port_direction(port);
-        self.connect_mouse = pos;
-        let dir = self.connect_from_dir.clone();
-        self.connect_all_count = self.connect_all_sources(port, &dir).len();
-        self.connect_all_pairs.clear();
+        self.start_connect(port, pos, cx);
     }
 
     pub fn drag_connection(&mut self, pos: Point, cx: &mut Cx) {
@@ -171,14 +182,7 @@ impl GraphView {
             let hover = self.find_port_at(pos.x, pos.y);
             if hover != self.connect_hover_port_id {
                 self.connect_hover_port_id = hover;
-                self.connect_target_blocked = match (hover, self.connect_from_port_id) {
-                    (Some(h), Some(from)) if self.get_port_direction(h) != self.connect_from_dir => {
-                        let dir = self.connect_from_dir.clone();
-                        !self.blocked_reason_for(from, &dir, h, cx).is_empty()
-                    }
-                    _ => false,
-                };
-                self.refresh_connect_all(cx);
+                self.refresh_connect_target(cx);
             }
         }
         self.request_paint();
@@ -187,82 +191,20 @@ impl GraphView {
     pub fn finish_block_drag(&mut self, pos: Point, cx: &mut Cx) {
         let moved = (pos.x - self.connect_press.x).abs() > 4.0 || (pos.y - self.connect_press.y).abs() > 4.0;
         let from = self.connect_from_port_id;
-        let dir = std::mem::take(&mut self.connect_from_dir);
-        self.connect_from_port_id = None;
-        self.connect_blocking = false;
-        self.request_paint();
-        let Some(from) = from else {
-            return;
-        };
-        if !moved {
-            self.open_port_menu(from);
-            return;
+        self.end_connect();
+        match (from, self.find_port_at(pos.x, pos.y)) {
+            (Some(from), _) if !moved => self.open_port_menu(from),
+            (Some(from), Some(to)) => cx.ctl().desk(move |desk, ctl| desk.block_between(from, to, ctl)),
+            _ => {}
         }
-        if let Some(to) = self.find_port_at(pos.x, pos.y)
-            && to != from
-            && self.get_port_direction(to) != dir
-            && self.get_port_node_id(to) != self.get_port_node_id(from)
-        {
-            if dir == "Output" {
-                cx.ctl().block_ports(from, to);
-            } else {
-                cx.ctl().block_ports(to, from);
-            }
-        }
-    }
-
-    fn reset_connect(&mut self) {
-        self.connect_from_port_id = None;
-        self.connect_from_dir.clear();
-        self.connect_hover_port_id = None;
-        self.connect_target_blocked = false;
-        self.connect_all_count = 0;
-        self.connect_all_pairs.clear();
-        self.request_paint();
-    }
-
-    pub fn finish_connect_all(&mut self, pos: Point, cx: &mut Cx) {
-        self.connect_hover_port_id = self.find_port_at(pos.x, pos.y);
-        self.shift_held = true;
-        self.refresh_connect_all(cx);
-        let pairs = self.connect_all_pairs.clone();
-        let dir = self.connect_from_dir.clone();
-        self.connect_all(&pairs, &dir, cx);
-        self.reset_connect();
     }
 
     pub fn finish_connect(&mut self, pos: Point, cx: &mut Cx) {
-        if let (Some(target), Some(origin)) = (self.find_port_at(pos.x, pos.y), self.connect_from_port_id)
-            && target != origin
-        {
-            let target_dir = self.get_port_direction(target);
-            let from_port = self.snap_target_port(origin);
-            let to_port = self.snap_target_port(target);
-            let from_node = self.get_port_node_id(from_port);
-            let to_node = self.get_port_node_id(to_port);
-            let dir = self.connect_from_dir.clone();
-            if target_dir != dir && from_node != to_node && from_port != to_port {
-                let why = self.blocked_reason_for(from_port, &dir, to_port, cx);
-                let output = dir == "Output";
-                let out_p = if output { from_port } else { to_port };
-                let in_p = if output { to_port } else { from_port };
-                let orig_out = if output { origin } else { target };
-                let orig_in = if output { target } else { origin };
-                let skipping = if out_p != orig_out || in_p != orig_in {
-                    self.find_link_by_ports(orig_out, orig_in).cloned()
-                } else {
-                    None
-                };
-                if !why.is_empty() {
-                    self.show_toast(format!("Blocked by rule {why}. Remove the block to connect."));
-                } else if let Some(old) = skipping {
-                    self.connect_replacing(out_p, in_p, &old, cx);
-                } else {
-                    self.connect_ports(out_p, in_p, cx);
-                }
-            }
+        if let (Some(drop), Some(from)) = (self.find_port_at(pos.x, pos.y), self.connect_from_port_id) {
+            let all = self.modifiers.shift();
+            cx.ctl().desk(move |desk, ctl| desk.join(from, drop, all, ctl));
         }
-        self.reset_connect();
+        self.end_connect();
     }
 
     pub fn press_node(&mut self, node_id: u32, pos: Point) {
@@ -276,10 +218,10 @@ impl GraphView {
         } else {
             self.start_node_drag(node_id, pos);
         }
-        self.request_paint();
     }
 
     pub fn toggle_node_selected(&mut self, node_id: u32, selected: bool) {
+        let before = self.selected_nodes.clone();
         if selected {
             self.selected_nodes.remove(&node_id);
         } else {
@@ -288,149 +230,133 @@ impl GraphView {
         }
         self.selected_links.clear();
         self.selected_blocks.clear();
-        self.request_paint();
+        self.selection_changed(&before);
+    }
+
+    fn start_drag(&mut self, ids: Vec<u32>, pos: Point) {
+        for id in &ids {
+            self.hold(*id);
+        }
+        let from = self.to_canvas(pos.x, pos.y);
+        let cards = ids.into_iter().filter_map(|id| Some((id, *self.node_positions.get(&id)?))).collect();
+        self.drag_turn += 1;
+        self.drag_changed = false;
+        self.drag = Drag { turn: self.drag_turn, cards, from, pointer: from, ..Drag::default() };
+        self.ground = Ground { turn: self.drag_turn, ..Ground::default() };
+        self.let_go();
+        self.renew_ground();
+        self.plan_ground();
     }
 
     pub fn start_group_drag(&mut self, pos: Point) {
         self.group_dragging = true;
-        for id in self.selected_node_ids() {
-            self.mark_hand_placed(id);
-            self.node_used(id);
+        self.drag_node_id = None;
+        let ids = self.selected_node_ids();
+        for id in &ids {
+            self.node_used(*id);
         }
-        self.group_drag_origin = self.to_canvas(pos.x, pos.y);
-        self.group_drag_start = self
-            .selected_nodes
-            .keys()
-            .filter_map(|id| self.node_positions.get(id).map(|p| (*id, *p)))
-            .collect();
+        self.start_drag(ids, pos);
     }
 
     pub fn start_node_drag(&mut self, node_id: u32, pos: Point) {
         let key = self.find_node_data(node_id).map(|n| n.key().to_string()).unwrap_or_default();
-        self.selected_nodes = BTreeMap::from([(node_id, key)]);
+        let before = std::mem::replace(&mut self.selected_nodes, BTreeMap::from([(node_id, key)]));
+        let wires = !self.selected_links.is_empty() || !self.selected_blocks.is_empty();
         self.selected_links.clear();
         self.selected_blocks.clear();
+        if wires || before != self.selected_nodes {
+            self.selection_changed(&before);
+        }
         self.drag_node_id = Some(node_id);
-        self.mark_hand_placed(node_id);
-        let c = self.to_canvas(pos.x, pos.y);
-        let p = self.node_positions.get(&node_id).copied().unwrap_or(Point::ORIGIN);
-        self.drag_offset = Point::new(c.x - p.x, c.y - p.y);
-        self.drag_start_pos = Some(p);
+        self.group_dragging = false;
+        self.start_drag(vec![node_id], pos);
     }
 
-    pub fn drag_group(&mut self, pos: Point) {
-        let c = self.to_canvas(pos.x, pos.y);
-        let dx = c.x - self.group_drag_origin.x;
-        let dy = c.y - self.group_drag_origin.y;
-        let mut adj = (0.0, 0.0);
-        self.active_snap_lines.clear();
-        if let Some((ref_id, start)) = self.group_drag_start.iter().next().map(|(id, p)| (*id, *p)) {
-            let raw = Point::new(start.x + dx, start.y + dy);
-            if self.snap_to_grid {
-                let g = self.grid_pos(raw);
-                adj = (g.x - raw.x, g.y - raw.y);
-            } else if self.modifiers.shift() {
-                let skip: BTreeSet<u32> = self.selected_nodes.keys().copied().collect();
-                let snap = self.compute_snap(ref_id, raw.x, raw.y, &skip);
-                adj = (snap.x - raw.x, snap.y - raw.y);
-                self.active_snap_lines = snap.lines;
-            }
-        }
-        let starts: Vec<(u32, Point)> = self.group_drag_start.iter().map(|(id, p)| (*id, *p)).collect();
-        for (id, p) in starts {
-            self.node_positions.insert(id, Point::new(p.x + dx + adj.0, p.y + dy + adj.1));
-        }
-        self.cards_moved();
+    pub fn is_dragging_cards(&self) -> bool {
+        self.group_dragging || self.drag_node_id.is_some()
     }
 
-    pub fn drag_node(&mut self, pos: Point, cx: &mut Cx) {
-        let Some(id) = self.drag_node_id else {
+    pub(super) fn renew_ground(&mut self) {
+        self.ground.board = Arc::new(self.board.clone());
+        self.ground_changed = true;
+    }
+
+    pub(super) fn plan_ground(&mut self) {
+        if self.drag.cards.is_empty() {
             return;
-        };
-        let c = self.to_canvas(pos.x, pos.y);
-        let raw = Point::new(c.x - self.drag_offset.x, c.y - self.drag_offset.y);
-        if self.snap_to_grid {
-            let g = self.grid_pos(raw);
-            self.node_positions.insert(id, g);
-            self.active_snap_lines.clear();
-        } else if self.modifiers.shift() {
-            let snap = self.compute_snap(id, raw.x, raw.y, &BTreeSet::new());
-            self.node_positions.insert(id, Point::new(snap.x, snap.y));
-            self.active_snap_lines = snap.lines;
-        } else {
-            self.node_positions.insert(id, raw);
-            self.active_snap_lines.clear();
         }
-        self.update_insert_preview(Some(id), cx);
-        let docking = self.snap_preview.is_some();
-        self.snap_preview = match self.find_node_data(id).cloned() {
-            Some(m) if self.is_meter_node(&m) => self.meter_snap_candidate(&m, pos.x, pos.y),
-            _ => None,
-        };
-        if self.snap_preview.is_some() {
-            self.insert_preview = None;
+        let in_hand = |id| self.drag.cards.contains_key(id);
+        let drawn = self.links.iter().filter(|l| !in_hand(&l.output_node_id) && !in_hand(&l.input_node_id));
+        let wires: Vec<Drawn> = drawn
+            .filter_map(|link| {
+                let (a, b) = (self.port_positions.get(&link.output_port_id)?, self.port_positions.get(&link.input_port_id)?);
+                let line = || self.wire_polyline(a.cx, a.cy, b.cx, b.cy, Some(&WireId::Link(link.id)));
+                (!self.is_snap_internal(a, b)).then(|| Drawn { link: link.id, cards: [a.node_id, b.node_id], line: line() })
+            })
+            .collect();
+        if *self.ground.wires != wires {
+            self.ground.wires = Arc::new(wires);
+            self.ground_changed = true;
         }
-        if docking || self.snap_preview.is_some() {
+    }
+
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        let ground = std::mem::take(&mut self.ground_changed).then(|| Ask::Ground(self.ground.clone()));
+        let drag = std::mem::take(&mut self.drag_changed).then(|| Ask::Drag(self.drag.clone()));
+        let job = self.route_job.take().filter(|job| self.asked_routes.as_ref() != Some(job));
+        if job.is_some() {
+            self.asked_routes.clone_from(&job);
+        }
+        ground.into_iter().chain(drag).chain(job.map(Ask::Routes)).collect()
+    }
+
+    pub fn drag_cards(&mut self, pos: Point) {
+        let corner = self.to_canvas(0.0, 0.0);
+        self.drag.pointer = self.to_canvas(pos.x, pos.y);
+        self.drag.guides = self.modifiers.shift();
+        self.drag.seen = Rectangle { x: corner.x, y: corner.y, width: self.width() / self.zoom, height: self.height() / self.zoom };
+        self.drag.moved = true;
+        self.drag_changed = true;
+    }
+
+    pub fn show_landing(&mut self, landing: Landing, cx: &mut Cx) {
+        if !self.is_dragging_cards() || landing.turn != self.drag.turn {
+            return;
+        }
+        let docking = self.snap_preview.is_some() || landing.meter.is_some();
+        self.board.node_positions.extend(landing.places);
+        self.active_snap_lines = landing.lines;
+        self.snap_preview = landing.meter;
+        self.preview_insert(landing.link.zip(self.drag_node_id), cx);
+        if docking {
             self.request_paint();
         } else {
             self.cards_moved();
         }
     }
 
-    pub fn finish_group_drag(&mut self, cx: &mut Cx) {
+    pub fn finish_drag(&mut self, cx: &mut Cx) {
+        self.clear_insert_preview();
         self.group_dragging = false;
-        let skip: BTreeSet<u32> = self.selected_nodes.keys().copied().collect();
-        for id in self.selected_node_ids() {
-            if self.find_node_data(id).is_some() {
-                self.resolve_node_overlap(id, &skip);
-            }
-        }
-        let start = self.group_drag_start.clone();
-        self.record_move("move", &start);
-        self.persist_layout(cx);
-        self.request_paint();
+        self.drag_node_id = None;
+        self.snap_preview = None;
+        self.drag_changed = false;
+        self.ground_changed = false;
+        let drag = std::mem::take(&mut self.drag);
+        let wires = std::mem::take(&mut self.ground).wires;
+        let ids: Vec<u32> = drag.cards.keys().copied().collect();
+        self.sent_drop(&ids);
+        cx.ctl().ask_desk(move |desk, ctl| desk.drop_cards(&drag, &wires, ctl), move |graph, (), _| graph.drop_settled(&ids));
     }
 
-    pub fn drop_meter_on_snap(&mut self, cx: &mut Cx) {
-        let sp = self.snap_preview.take();
-        self.insert_preview = None;
-        let Some(id) = self.drag_node_id else {
-            return;
-        };
-        if let Some(p) = self.drag_start_pos {
-            self.node_positions.insert(id, p);
-        }
-        if let (Some(sp), Some(n)) = (sp, self.find_node_data(id).cloned()) {
-            self.snap_meter(&n, &sp.side, cx);
-        }
-        self.persist_layout(cx);
-        self.request_paint();
+    pub fn toggle_pinned(&mut self, node: &NodeData, cx: &mut Cx) {
+        let key = node.key().to_string();
+        cx.ctl().desk(move |desk, _| desk.toggle_pinned(&key));
     }
 
-    pub fn drop_node(&mut self, cx: &mut Cx) {
-        let Some(id) = self.drag_node_id else {
-            return;
-        };
-        let mut rewire = None;
-        if let Some(link) = self.find_link_under_node(id)
-            && self.find_node_data(id).is_some_and(|n| n.kind == "Plugin")
-        {
-            rewire = self.insert_rewire_entry(link, id, cx);
-            cx.ctl().insert_node_on_link(link, id);
-        }
-        self.insert_preview = None;
-        if self.find_node_data(id).is_some() {
-            self.resolve_node_overlap(id, &BTreeSet::new());
-        }
-        let moved = self.drag_start_pos.and_then(|p| self.move_entry("move", &BTreeMap::from([(id, p)])));
-        match (rewire, moved) {
-            (Some(r), Some(m)) => self.push_undo(HistoryEntry::Group { label: "insert node".into(), parts: vec![m, r] }),
-            (Some(r), None) => self.push_undo(r),
-            (None, Some(m)) => self.push_undo(m),
-            (None, None) => {}
-        }
-        self.persist_layout(cx);
-        self.request_paint();
+    pub fn set_node_style(&mut self, node: &NodeData, field: &'static str, value: serde_json::Value, cx: &mut Cx) {
+        let key = node.key().to_string();
+        cx.ctl().desk(move |desk, _| desk.set_node_style(&key, field, value));
     }
 
     pub fn press_block(&mut self, block: &BlockGeom, ctrl: bool) {
@@ -527,9 +453,9 @@ impl GraphView {
                 nodes = base_nodes;
             }
             self.selected_links = links;
-            self.selected_nodes = nodes;
+            let before = std::mem::replace(&mut self.selected_nodes, nodes);
+            self.selection_changed(&before);
         }
         self.select_additive = false;
-        self.request_paint();
     }
 }
