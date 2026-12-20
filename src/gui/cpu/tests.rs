@@ -80,6 +80,7 @@ fn card(at: Point, n: u64) -> Card {
 
 impl World {
     fn new(rng: &mut Rng) -> Self {
+        widgets::load_fonts();
         let cards = (0..9).map(|n| card(Point::new(rng.spread(500.0), rng.spread(400.0)), n)).collect();
         Self { cards, pan: Vector::new(40.0, 30.0), status: "ready".into(), menu: None, meter: 10.0 }
     }
@@ -220,6 +221,7 @@ fn panning_repaints_only_the_edges() {
 
 #[test]
 fn a_panel_hides_the_icon_and_label_under_it() {
+    widgets::load_fonts();
     let mut r = Renderer::new(widgets::SANS, Pixels(16.0));
     let mut picture = Picture::new(VIEW);
     let whole = Rectangle::with_size(Size::new(700.0, 520.0));

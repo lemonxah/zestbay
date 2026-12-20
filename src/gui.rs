@@ -20,10 +20,10 @@ pub type Frame = iced::widget::canvas::Frame<Renderer>;
 pub type Geometry = iced::widget::canvas::Geometry<Renderer>;
 pub type Cache = iced::widget::canvas::Cache<Renderer>;
 
-pub fn run() {
+pub fn run() -> bool {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
         headless::run();
-        return;
+        return true;
     }
     let result = iced::daemon(app::App::boot, app::App::update, app::App::view)
         .title(app::App::title)
@@ -37,7 +37,8 @@ pub fn run() {
         .default_font(widgets::SANS)
         .antialiasing(crate::ui::controller::smooth_edges())
         .run();
-    if let Err(error) = result {
+    if let Err(error) = &result {
         log::error!("The window system failed: {error}");
     }
+    result.is_ok()
 }

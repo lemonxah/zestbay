@@ -66,8 +66,8 @@ fn main() {
 
     log::info!("Starting ZestBay");
 
-    gui::run();
+    let opened = gui::run();
 
     lv2::ui::shutdown_ui_thread();
-    exit_now(0);
+    exit_now(if opened { 0 } else { 1 });
 }
