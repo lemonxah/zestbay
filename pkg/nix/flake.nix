@@ -6,22 +6,44 @@
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      flake-utils,
+    }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
+        zestbay = pkgs.callPackage ./default.nix { };
+        zestins = pkgs.callPackage ./zestins.nix { };
       in
       {
-        packages.default = pkgs.callPackage ./default.nix { };
-        packages.zestins = pkgs.callPackage ./zestins.nix { };
+        packages = {
+          default = zestbay;
+          inherit zestins;
+        };
 
         devShells.default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${system}.default ];
+          inputsFrom = [ zestbay ];
           packages = with pkgs; [
             rust-analyzer
             clippy
             rustfmt
           ];
+        };
+
+        # `nix flake check`
+        checks = import ./checks.nix {
+          inherit (pkgs)
+            runCommand
+            desktop-file-utils
+            xvfb-run
+            dbus
+            coreutils
+            ;
+          inherit zestbay zestins;
         };
       }
     );

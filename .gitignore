@@ -8,6 +8,7 @@
 /pkg/deb/zestbay_*/
 /pkg/rpm/rpmbuild/
 /pkg/deb/ppa/
+/pkg/nix/result
 /docs/ppa/
 /zestins/build/
 __pycache__/
