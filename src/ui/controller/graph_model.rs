@@ -449,3 +449,7 @@ pub(super) fn add_ports_to_layout(
         layout_ports.push((p.id, node_id, port_index, is_output));
     }
 }
+
+pub(super) fn saved_default_node() -> String {
+    std::fs::read_to_string(config_path("default_node.txt")).map(|key| key.trim().to_string()).unwrap_or_default()
+}

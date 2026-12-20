@@ -9,4 +9,18 @@ done
 HOST_LV2="$HOME/.lv2:/usr/local/lib/lv2:/usr/local/lib64/lv2:/usr/lib/lv2:/usr/lib64/lv2:/usr/lib/x86_64-linux-gnu/lv2"
 export LV2_PATH="${LV2_PATH:-$HOST_LV2}:$APPDIR/usr/lib/lv2"
 
+missing() {
+    [ -n "$(LD_PRELOAD="$1" sh -c : 2>&1)" ]
+}
+
+for dir in "$APPDIR"/usr/lib/fallback/*; do
+    missing "${dir##*/}" || continue
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$dir"
+    if [ -d "$dir/pipewire-0.3" ]; then
+        export PIPEWIRE_MODULE_DIR="$dir/pipewire-0.3"
+        export SPA_PLUGIN_DIR="$dir/spa-0.2"
+        export PIPEWIRE_CONFIG_DIR="$dir/config"
+    fi
+done
+
 exec "$APPDIR/usr/bin/zestbay" "$@"

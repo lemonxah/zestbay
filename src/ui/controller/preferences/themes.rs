@@ -1,27 +1,6 @@
 use super::*;
 
 impl AppController {
-    pub(in crate::ui::controller) fn poll_custom_themes(mut self: Pin<&mut Self>) {
-        if self
-            .rust()
-            .themes_checked_at
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
-        {
-            return;
-        }
-        self.as_mut().rust_mut().themes_checked_at = Some(Instant::now());
-        let stamp: Vec<(String, Option<std::time::SystemTime>, u64)> =
-            crate::theme_css::list_files()
-                .into_iter()
-                .map(|(name, _, modified, len)| (name, modified, len))
-                .collect();
-        if stamp != self.rust().themes_stamp {
-            self.as_mut().rust_mut().themes_stamp = stamp;
-            let rev = self.rust().custom_themes_rev.wrapping_add(1);
-            self.as_mut().set_custom_themes_rev(rev);
-        }
-    }
-
     pub fn get_custom_themes_json(self: Pin<&mut Self>) -> String {
         let themes: Vec<serde_json::Value> = crate::theme_css::load_all()
             .into_iter()

@@ -158,6 +158,7 @@ pub struct App {
     theme_mode: String,
     custom_themes: Vec<CustomTheme>,
     themes_rev: i32,
+    colors_dark: Option<bool>,
     poll_every: Duration,
     focused: Option<window::Id>,
     geometry: Geometry,
@@ -177,6 +178,7 @@ impl App {
             theme_mode: "system".into(),
             custom_themes: Vec::new(),
             themes_rev: 0,
+            colors_dark: None,
             poll_every: Duration::from_millis(100),
             focused: None,
             geometry: Geometry::default(),
@@ -254,7 +256,9 @@ impl App {
     }
 
     fn refresh_colors(&mut self) {
-        let colors = Colors::resolve_with(&self.palette, self.dark(), &self.custom_themes);
+        let dark = self.dark();
+        self.colors_dark = Some(dark);
+        let colors = Colors::resolve_with(&self.palette, dark, &self.custom_themes);
         if colors != self.colors {
             self.colors = colors;
             self.main.set_colors(colors);
@@ -477,10 +481,13 @@ impl App {
             tasks.push(self.screens_signal(&signal));
         }
         if self.controller.take_properties_changed() {
-            if self.themes_rev != *self.controller.custom_themes_rev() {
+            let new_themes = self.themes_rev != *self.controller.custom_themes_rev();
+            if new_themes {
                 self.load_custom_themes();
             }
-            self.refresh_colors();
+            if new_themes || self.colors_dark != Some(self.dark()) {
+                self.refresh_colors();
+            }
         }
         Task::batch(tasks)
     }
@@ -639,7 +646,7 @@ impl App {
             controller: &self.controller,
             size: self.sizes.get(&id).copied().unwrap_or(Size::new(800.0, 600.0)),
         };
-        match self.windows.get(&id) {
+        let content = match self.windows.get(&id) {
             Some(Target::Main) => self.main.view(&vcx).map(Message::Main),
             Some(Target::Screen(which @ (Window::Preferences | Window::Rules | Window::Extensions))) => {
                 widgets::escape_catcher(
@@ -649,7 +656,8 @@ impl App {
             }
             Some(Target::Screen(which)) => self.screen_view(*which, &vcx),
             None => space().into(),
-        }
+        };
+        widgets::paced(content)
     }
 }
 

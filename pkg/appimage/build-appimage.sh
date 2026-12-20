@@ -8,18 +8,19 @@ cd "$PROJECT_DIR"
 usage() {
     cat <<'EOT'
 Build target/appimage/zestbay-<version>-x86_64.AppImage inside an Ubuntu
-24.04 container (podman or docker). The AppImage runs on distros with
-glibc 2.39 or newer and uses the host's PipeWire, GTK and libstdc++.
+22.04 container (podman or docker). The AppImage runs on distros with
+glibc 2.35 or newer and uses the host's PipeWire, GTK and libstdc++. It
+brings its own PipeWire and X11 keyboard libraries for hosts without them.
 
 Usage:
   pkg/appimage/build-appimage.sh [--image IMAGE]
 
-  --image IMAGE  Base image (default ubuntu:24.04).
+  --image IMAGE  Base image (default ubuntu:22.04).
 EOT
 }
 
 if [ "${ZESTBAY_APPIMAGE_INNER:-}" != 1 ]; then
-    IMAGE="ubuntu:24.04"
+    IMAGE="ubuntu:22.04"
     while [ $# -gt 0 ]; do
         case "$1" in
             --image)   IMAGE="$2"; shift 2 ;;
@@ -107,6 +108,24 @@ while :; do
     done
     [ "$REMOVED" = 1 ] || break
 done
+
+SYSTEM_LIBS="/usr/lib/$(gcc -print-multiarch)"
+FALLBACK="$APPDIR/usr/lib/fallback"
+for lib in libpipewire-0.3.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+    install -Dm644 "$SYSTEM_LIBS/$lib" "$FALLBACK/$lib/$lib"
+done
+PIPEWIRE="$FALLBACK/libpipewire-0.3.so.0"
+for module in rt protocol-native client-node client-device adapter metadata session-manager; do
+    install -Dm644 -t "$PIPEWIRE/pipewire-0.3" "$SYSTEM_LIBS/pipewire-0.3/libpipewire-module-$module.so"
+done
+for plugin in support audioconvert; do
+    install -Dm644 -t "$PIPEWIRE/spa-0.2/$plugin" "$SYSTEM_LIBS/spa-0.2/$plugin/libspa-$plugin.so"
+done
+install -Dm644 -t "$PIPEWIRE/config" /usr/share/pipewire/client.conf
+for package in pipewire libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1; do
+    install -Dm644 "/usr/share/doc/$package/copyright" "$APPDIR/usr/share/doc/$package/copyright"
+done
+find "$FALLBACK" -name '*.so*' -type f -exec strip --strip-unneeded {} +
 
 mkdir -p "$APPDIR/usr/lib/lv2"
 cp -r "$ZESTINS_BUILD/zestins.lv2" "$APPDIR/usr/lib/lv2/"

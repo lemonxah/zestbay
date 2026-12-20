@@ -127,6 +127,18 @@ fn write_now(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 pub(super) fn write_config(filename: &str, data: &[u8], is_empty: bool) -> bool {
+    send_to_saver(filename, is_empty, || saver::Data::Ready(data.to_vec()))
+}
+
+pub(super) fn write_config_later(
+    filename: &str,
+    is_empty: bool,
+    build: impl FnOnce() -> serde_json::Result<Vec<u8>> + Send + 'static,
+) -> bool {
+    send_to_saver(filename, is_empty, || saver::Data::Later(Box::new(build)))
+}
+
+fn send_to_saver(filename: &str, is_empty: bool, data: impl FnOnce() -> saver::Data) -> bool {
     if list_contains(&SAVE_BLOCKED, filename) {
         log::warn!(
             "Not saving {}: it failed to load and could not be backed up",
@@ -147,7 +159,7 @@ pub(super) fn write_config(filename: &str, data: &[u8], is_empty: bool) -> bool 
     if crate::session::writes_suspended() {
         return true;
     }
-    saver::saver().save(config_path(filename), data)
+    saver::saver().save(config_path(filename), data())
 }
 
 pub(super) fn backup_corrupt_file(filename: &str, err: &dyn std::fmt::Display) {

@@ -72,11 +72,7 @@ impl AppController {
         if let Some(ref key) = self.rust().default_node_key {
             return String::from(key);
         }
-        let path = config_path("default_node.txt");
-        match std::fs::read_to_string(&path) {
-            Ok(s) => String::from(&s.trim().to_string()),
-            Err(_) => String::from(""),
-        }
+        saved_default_node()
     }
 
     pub fn set_default_node(mut self: Pin<&mut Self>, layout_key: String) {

@@ -66,6 +66,9 @@ impl AppController {
         if self.rust().session_swap.is_some() {
             return Err("A session switch is already in progress.".into());
         }
+        if !self.rust().state_waits.is_empty() {
+            return Err("ZestBay is still saving. Try again in a moment.".into());
+        }
         if !crate::session::list().iter().any(|n| n == name) {
             return Err(format!("There is no session called \"{name}\"."));
         }
@@ -87,7 +90,24 @@ impl AppController {
         log::info!("Switching to session \"{name}\"");
         self.as_mut().session_changing();
         self.as_mut().release_held_keys();
-        self.as_mut().save_session_now();
+        self.as_mut().rust_mut().session_swap = Some(SessionSwap {
+            target: name.to_string(),
+            started: Instant::now(),
+            saving: true,
+        });
+        self.once_plugins_answer(AfterStates::SwitchSession);
+        Ok(())
+    }
+
+    pub(super) fn leave_session(mut self: Pin<&mut Self>) {
+        let Some(target) = self.as_mut().rust_mut().session_swap.take().map(|swap| swap.target) else {
+            return;
+        };
+        if !crate::session::list().contains(&target) {
+            self.error_occurred(format!("There is no session called \"{target}\"."));
+            return;
+        }
+        self.as_mut().save_session_files();
 
         crate::session::suspend_writes(true);
 
@@ -128,15 +148,15 @@ impl AppController {
             self.as_mut().drop_plugin_midi_mappings(instance_id);
         }
         self.as_mut().rust_mut().session_swap = Some(SessionSwap {
-            target: name.to_string(),
+            target,
             started: Instant::now(),
+            saving: false,
         });
-        Ok(())
     }
 
     pub(super) fn poll_session_swap(mut self: Pin<&mut Self>) {
         const GIVE_UP_AFTER: Duration = Duration::from_secs(8);
-        let Some(swap) = self.rust().session_swap.as_ref() else {
+        let Some(swap) = self.rust().session_swap.as_ref().filter(|swap| !swap.saving) else {
             return;
         };
         let drained = self
@@ -218,6 +238,10 @@ impl AppController {
             self.as_mut()
                 .collect_plugin_states_blocking(Duration::from_secs(3));
         }
+        self.save_session_files();
+    }
+
+    pub(super) fn save_session_files(mut self: Pin<&mut Self>) {
         if !self.links_persist_suppressed() {
             self.as_mut().persist_links_now();
         }
@@ -233,6 +257,7 @@ impl AppController {
         self.as_mut().rust_mut().control = None;
         self.as_mut().release_held_keys();
         self.as_mut().save_session_now();
+        self.as_mut().finish_saves_before_quit();
         self.as_mut().flush_hw_memory();
         crate::lv2::ui::shutdown_ui_thread();
         wait_until_saved();

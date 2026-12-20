@@ -107,19 +107,13 @@ impl AppController {
         let Some(rx) = self.as_mut().rust_mut().event_rx.take() else {
             return;
         };
-        let sent = self
-            .rust()
-            .cmd_tx
-            .as_ref()
-            .is_some_and(|tx| tx.send(PwCommand::RequestPluginStates).is_ok());
-        if sent {
-            let mut dones_needed = if self.rust().state_request_sent_at.is_some() {
-                2
-            } else {
-                1
-            };
+        let ask = |this: &AppControllerRust| {
+            this.cmd_tx.as_ref().is_some_and(|tx| tx.send(PwCommand::RequestPluginStates).is_ok())
+        };
+        let mut asked = self.rust().state_request_sent_at.is_none();
+        if !asked || ask(self.rust()) {
             let deadline = Instant::now() + timeout;
-            while dones_needed > 0 {
+            loop {
                 let now = Instant::now();
                 if now >= deadline {
                     log::warn!("Timed out waiting for plugin states on quit");
@@ -134,7 +128,12 @@ impl AppController {
                         self.as_mut()
                             .apply_plugin_state(instance_id, lv2_state, blob);
                     }
-                    Ok(PwEvent::Plugin(PluginEvent::PluginStatesDone)) => dones_needed -= 1,
+                    Ok(PwEvent::Plugin(PluginEvent::PluginStatesDone)) => {
+                        if asked || !ask(self.rust()) {
+                            break;
+                        }
+                        asked = true;
+                    }
                     Ok(other) => self.as_mut().rust_mut().stashed_events.push_back(other),
                     Err(_) => break,
                 }
@@ -194,8 +193,8 @@ pub(super) fn persist_active_plugins(plugin_manager: Option<&PluginManager>) {
         }
     }
     plugins.sort_by(|a, b| a.stable_id.cmp(&b.stable_id));
-    let json = serde_json::to_string_pretty(&plugins).unwrap_or_default();
-    if write_config("plugins.json", json.as_bytes(), plugins.is_empty()) {
-        log::debug!("persist_active_plugins: {} plugins written", plugins.len());
+    let count = plugins.len();
+    if write_config_later("plugins.json", count == 0, move || serde_json::to_vec_pretty(&plugins)) {
+        log::debug!("persist_active_plugins: saving {count} plugins");
     }
 }

@@ -12,32 +12,48 @@ fn template_file_stem(name: &str) -> String {
 }
 
 impl AppController {
-    pub fn duplicate_subgraph(mut self: Pin<&mut Self>, subgraph_id: String, x: f64, y: f64) -> String {
-        let Some(def) = self.rust().subgraphs.find(&subgraph_id.to_string()).cloned() else {
-            return String::default();
-        };
-        if self.plugins_persistable() {
-            self.as_mut().collect_plugin_states_blocking(Duration::from_secs(2));
+    fn busy_switching_sessions(self: Pin<&mut Self>) -> bool {
+        let busy = self.rust().session_swap.is_some();
+        if busy {
+            self.notice("ZestBay is switching sessions; try again in a moment.".into());
         }
-        match self.build_template(&def, &def.name) {
-            Some(tpl) => self.insert_template(tpl, def.parent.clone(), x, y),
-            None => String::default(),
+        busy
+    }
+
+    pub fn duplicate_subgraph(mut self: Pin<&mut Self>, id: String, x: f64, y: f64) {
+        if !self.as_mut().busy_switching_sessions() {
+            self.once_plugins_answer(AfterStates::DuplicateSubgraph { id, x, y });
         }
     }
 
-    pub fn save_subgraph_template(mut self: Pin<&mut Self>, subgraph_id: String, name: String) -> String {
-        let Some(def) = self.rust().subgraphs.find(&subgraph_id.to_string()).cloned() else {
-            return String::default();
+    pub(in crate::ui::controller) fn insert_subgraph_copy(mut self: Pin<&mut Self>, id: &str, x: f64, y: f64) {
+        let Some(def) = self.rust().subgraphs.find(id).cloned() else {
+            return;
         };
-        let name = Some(name.to_string().trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(def.name.clone());
-        if self.plugins_persistable() {
-            self.as_mut().collect_plugin_states_blocking(Duration::from_secs(2));
+        let Some(tpl) = self.build_template(&def, &def.name) else {
+            return;
+        };
+        let placed = self.as_mut().insert_template(tpl, def.parent, x, y);
+        self.as_mut().subgraph_duplicated(placed);
+        self.subgraphs_changed();
+    }
+
+    pub fn save_subgraph_template(mut self: Pin<&mut Self>, id: String, name: String) {
+        if !self.as_mut().busy_switching_sessions() {
+            self.once_plugins_answer(AfterStates::SaveTemplate { id, name });
         }
-        let Some(tpl) = self.build_template(&def, &name) else { return String::default() };
+    }
+
+    pub(in crate::ui::controller) fn write_subgraph_template(self: Pin<&mut Self>, id: &str, name: String) {
+        let Some(def) = self.rust().subgraphs.find(id).cloned() else {
+            return;
+        };
+        let name = Some(name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(def.name.clone());
+        let Some(tpl) = self.build_template(&def, &name) else { return };
         let dir = config_path(TEMPLATE_DIR);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log::error!("Cannot create {}: {}", dir.display(), e);
-            return String::default();
+            return;
         }
         let stem = template_file_stem(&name);
         let file = (1..)
@@ -48,13 +64,9 @@ impl AppController {
         match write_atomic(&dir.join(&file), json.as_bytes()) {
             Ok(()) => {
                 log::info!("Saved subgraph template {}", file);
-                self.as_mut().subgraphs_changed();
-                String::from(&file)
+                self.subgraphs_changed();
             }
-            Err(e) => {
-                log::error!("Saving template {}: {}", file, e);
-                String::default()
-            }
+            Err(e) => log::error!("Saving template {}: {}", file, e),
         }
     }
 
@@ -88,7 +100,7 @@ impl AppController {
         String::from(&serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
     }
 
-    pub fn insert_subgraph_template(self: Pin<&mut Self>, file: String, x: f64, y: f64) -> String {
+    pub fn insert_subgraph_template(mut self: Pin<&mut Self>, file: String, x: f64, y: f64) -> String {
         let file = file.to_string();
         if !is_plain_file_name(&file) {
             return String::default();
@@ -99,7 +111,11 @@ impl AppController {
             .and_then(|s| serde_json::from_str(&s).ok());
         let parent = self.rust().subgraphs.view.clone();
         match tpl {
-            Some(tpl) => self.insert_template(tpl, parent, x, y),
+            Some(tpl) => {
+                let placed = self.as_mut().insert_template(tpl, parent, x, y);
+                self.subgraphs_changed();
+                placed
+            }
             None => {
                 log::error!("Cannot read subgraph template {}", path.display());
                 String::default()

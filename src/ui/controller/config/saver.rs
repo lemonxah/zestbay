@@ -8,9 +8,23 @@ const FLUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Write = fn(&Path, &[u8]) -> std::io::Result<()>;
 
+pub(super) enum Data {
+    Ready(Vec<u8>),
+    Later(Box<dyn FnOnce() -> serde_json::Result<Vec<u8>> + Send>),
+}
+
+impl Data {
+    fn build(self, path: &Path) -> Option<Vec<u8>> {
+        match self {
+            Data::Ready(bytes) => Some(bytes),
+            Data::Later(build) => build().inspect_err(|e| log::error!("Failed to prepare {path:?}: {e}")).ok(),
+        }
+    }
+}
+
 struct Job {
     path: PathBuf,
-    data: Vec<u8>,
+    data: Data,
     not_before: Option<Instant>,
 }
 
@@ -57,17 +71,17 @@ impl Saver {
         Self { shared, write, threaded }
     }
 
-    pub(super) fn save(&self, path: PathBuf, data: &[u8]) -> bool {
+    pub(super) fn save(&self, path: PathBuf, data: Data) -> bool {
         if !self.threaded {
-            return (self.write)(&path, data).is_ok();
+            return data.build(&path).is_some_and(|bytes| store(self.write, &path, &bytes));
         }
         let mut queue = self.shared.lock();
         match queue.jobs.iter_mut().find(|j| j.path == path) {
             Some(job) => {
-                job.data = data.to_vec();
+                job.data = data;
                 job.not_before = None;
             }
-            None => queue.jobs.push_back(Job { path, data: data.to_vec(), not_before: None }),
+            None => queue.jobs.push_back(Job { path, data, not_before: None }),
         }
         drop(queue);
         self.shared.changed.notify_all();
@@ -91,6 +105,10 @@ impl Saver {
     }
 }
 
+fn store(write: Write, path: &Path, bytes: &[u8]) -> bool {
+    std::fs::read(path).is_ok_and(|old| old == bytes) || write(path, bytes).is_ok()
+}
+
 fn run(shared: &Shared, write: Write) {
     let mut queue = shared.lock();
     loop {
@@ -109,11 +127,14 @@ fn run(shared: &Shared, write: Write) {
         };
         queue.writing = Some(job.path.clone());
         drop(queue);
-        let saved = write(&job.path, &job.data).is_ok();
+        let Job { path, data, .. } = job;
+        let unsaved = data.build(&path).filter(|bytes| !store(write, &path, bytes));
         queue = shared.lock();
         queue.writing = None;
-        if !saved && !queue.jobs.iter().any(|j| j.path == job.path) {
-            queue.jobs.push_back(Job { not_before: Some(Instant::now() + RETRY_AFTER), ..job });
+        if let Some(bytes) = unsaved
+            && !queue.jobs.iter().any(|j| j.path == path)
+        {
+            queue.jobs.push_back(Job { path, data: Data::Ready(bytes), not_before: Some(Instant::now() + RETRY_AFTER) });
         }
         shared.changed.notify_all();
     }
@@ -145,9 +166,9 @@ mod tests {
         let saver = Saver::new(slow);
         let started = Instant::now();
         for n in 0..50u8 {
-            assert!(saver.save("viewport.json".into(), &[n]));
+            assert!(saver.save("viewport.json".into(), Data::Ready(vec![n])));
         }
-        assert!(saver.save("layout.json".into(), b"cards"));
+        assert!(saver.save("layout.json".into(), Data::Ready(b"cards".to_vec())));
         assert!(started.elapsed() < Duration::from_millis(60));
         saver.wait(None);
         let writes = WRITES.lock().unwrap();
@@ -160,12 +181,49 @@ mod tests {
     #[test]
     fn a_failed_save_is_kept_for_later_without_blocking_anyone() {
         let saver = Saver::new(broken);
-        saver.save("a.json".into(), b"1");
+        saver.save("a.json".into(), Data::Ready(b"1".to_vec()));
         let started = Instant::now();
         saver.wait(None);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(saver.shared.lock().jobs.len(), 1);
         saver.forget(Path::new("a.json"));
         assert!(saver.shared.lock().jobs.is_empty());
+    }
+
+    #[test]
+    fn heavy_settings_are_built_off_the_calling_thread() {
+        let saver = Saver::new(|_, data| if data == b"built" { Ok(()) } else { Err(std::io::Error::other("wrong data")) });
+        let caller = std::thread::current().id();
+        let (tell, told) = std::sync::mpsc::channel();
+        let build = move || {
+            std::thread::sleep(Duration::from_millis(150));
+            let _ = tell.send(std::thread::current().id());
+            Ok(b"built".to_vec())
+        };
+        let started = Instant::now();
+        assert!(saver.save("no-such-folder/plugins.json".into(), Data::Later(Box::new(build))));
+        assert!(started.elapsed() < Duration::from_millis(100));
+        saver.wait(None);
+        assert_ne!(told.try_recv().expect("waiting covers the building too"), caller);
+        assert!(saver.shared.lock().jobs.is_empty());
+    }
+
+    #[test]
+    fn settings_that_did_not_change_are_not_written_again() {
+        static TIMES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn counted(path: &Path, data: &[u8]) -> std::io::Result<()> {
+            TIMES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::fs::write(path, data)
+        }
+        let path = std::env::temp_dir().join(format!("zestbay-saver-{}.json", std::process::id()));
+        let saver = Saver::new(counted);
+        for data in [b"one", b"one", b"two", b"two", b"one"] {
+            saver.save(path.clone(), Data::Ready(data.to_vec()));
+            saver.wait(None);
+        }
+        let kept = std::fs::read(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(TIMES.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(kept.unwrap(), b"one");
     }
 }

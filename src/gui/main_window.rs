@@ -325,6 +325,9 @@ impl State {
                 self.refresh_rule_count(cx);
             }
             UiSignal::SubgraphsChanged => self.graph.subgraphs_changed(cx),
+            UiSignal::SubgraphDuplicated(placed) => {
+                self.graph.apply_inserted_layout(placed, cx);
+            }
             UiSignal::SessionChanging => self.graph.session_changing(cx),
             UiSignal::SessionChanged => {
                 self.graph.reload_session_data(cx);
@@ -366,7 +369,8 @@ impl State {
     }
 
     fn check(&mut self, now: Instant, shown: Shown, cx: &mut Cx) {
-        self.cpu_history = Cx::json(&cx.ctl().get_cpu_history());
+        self.cpu_history.clear();
+        self.cpu_history.extend_from_slice(cx.controller.cpu_history());
         if shown != Shown::Hidden && self.graph.flow_wanted() {
             self.poll_flow(now, cx);
         }
@@ -377,7 +381,7 @@ impl State {
         self.settle(cx);
     }
 
-    fn poll_flow(&mut self, now: Instant, cx: &Cx) {
+    fn poll_flow(&mut self, now: Instant, cx: &mut Cx) {
         self.flow_polled = Some(now);
         self.graph.poll_flow(cx);
     }

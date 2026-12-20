@@ -31,6 +31,7 @@ pub enum UiSignal {
     HideWindowRequested,
     SubgraphsChanged,
     ExtensionsChanged,
+    SubgraphDuplicated(String),
     SessionChanging,
     SessionChanged,
     MidiMappingAdded(String),
@@ -130,6 +131,10 @@ impl AppController {
 
     pub fn subgraphs_changed(self: Pin<&mut Self>) {
         self.emit(UiSignal::SubgraphsChanged);
+    }
+
+    pub fn subgraph_duplicated(self: Pin<&mut Self>, placed_json: String) {
+        self.emit(UiSignal::SubgraphDuplicated(placed_json));
     }
 
     pub fn extensions_changed(self: Pin<&mut Self>) {
@@ -309,8 +314,8 @@ pub struct AppControllerRust {
     cpu_usage: String,
     desktop_color_scheme: i32,
     custom_themes_rev: i32,
-    themes_stamp: Vec<(String, Option<std::time::SystemTime>, u64)>,
-    themes_checked_at: Option<Instant>,
+    themes_stamp: system_checks::ThemesStamp,
+    system_checks: Option<system_checks::SystemChecks>,
     plugins_scanning: bool,
     plugin_scan_progress: f64,
     plugins_rescanning: bool,
@@ -370,6 +375,7 @@ pub struct AppControllerRust {
 
     state_request_sent_at: Option<Instant>,
     last_state_autosave: Instant,
+    state_waits: Vec<state_waits::StateWait>,
     plugins_load_failed: bool,
 
     pw_reconnecting: bool,
@@ -380,10 +386,8 @@ pub struct AppControllerRust {
 
     tray_state: Option<TrayState>,
 
-    prev_cpu_ticks: u64,
-    prev_cpu_time: Option<Instant>,
-    cpu_avg: f64,
     cpu_history: Vec<f64>,
+    flow_answer: Option<flow::Answer>,
 
     bridge_split: BridgeSplitState,
     subgraphs: Subgraphs,
@@ -413,6 +417,7 @@ pub struct AppControllerRust {
 struct SessionSwap {
     target: String,
     started: Instant,
+    saving: bool,
 }
 
 impl Default for AppControllerRust {
@@ -454,6 +459,7 @@ impl Default for AppControllerRust {
             pending_conflict_mapping: None,
             state_request_sent_at: None,
             last_state_autosave: Instant::now(),
+            state_waits: Vec::new(),
             plugins_load_failed: false,
             pw_reconnecting: false,
             links_suppressed_until: None,
@@ -464,7 +470,7 @@ impl Default for AppControllerRust {
             desktop_color_scheme: 0,
             custom_themes_rev: 0,
             themes_stamp: Vec::new(),
-            themes_checked_at: None,
+            system_checks: None,
             plugins_scanning: false,
             plugin_scan_progress: -1.0,
             plugins_rescanning: false,
@@ -483,10 +489,8 @@ impl Default for AppControllerRust {
             rescan_pending: false,
             pending_plugin_adds: Vec::new(),
             stashed_events: std::collections::VecDeque::new(),
-            prev_cpu_ticks: 0,
-            prev_cpu_time: None,
-            cpu_avg: 0.0,
             cpu_history: vec![0.0; 120],
+            flow_answer: None,
             bridge_split: BridgeSplitState::new(),
             subgraphs: Subgraphs::default(),
             midi_mappings: Vec::new(),
@@ -536,7 +540,9 @@ mod rule_backups;
 mod saved_state;
 mod sessions;
 mod startup;
+mod state_waits;
 mod stats;
+mod system_checks;
 mod tempo;
 mod tray;
 mod volume;
@@ -553,6 +559,7 @@ use preferences::*;
 use presets::*;
 use routing::*;
 use saved_state::*;
+use state_waits::AfterStates;
 use stats::*;
 pub use preferences::{draws_on_cpu, smooth_edges};
 pub use stats::CPU_SAMPLE;

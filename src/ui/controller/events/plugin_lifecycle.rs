@@ -188,6 +188,7 @@ impl AppController {
     pub(super) fn handle_plugin_states_done(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().state_request_sent_at = None;
         persist_active_plugins(self.rust().plugin_manager.as_ref());
+        self.plugin_states_answered();
     }
 
     pub(super) fn handle_plugin_state_saved(

@@ -3,9 +3,8 @@ use super::*;
 pub const CPU_SAMPLE: Duration = Duration::from_secs(1);
 
 impl AppController {
-    pub fn get_cpu_history(self: Pin<&mut Self>) -> String {
-        let json = serde_json::to_string(&self.rust().cpu_history).unwrap_or_default();
-        String::from(&json)
+    pub fn cpu_history(&self) -> &[f64] {
+        &self.rust().cpu_history
     }
 
     pub fn get_plugin_cpu_json(self: Pin<&mut Self>) -> String {
@@ -50,7 +49,7 @@ impl AppController {
     }
 }
 
-pub(super) fn read_process_cpu_ticks() -> u64 {
+fn read_process_cpu_ticks() -> u64 {
     read_cpu_ticks("/proc/self/stat").unwrap_or(0)
 }
 
@@ -85,7 +84,7 @@ fn plugin_process_ticks_delta() -> u64 {
     delta
 }
 
-pub(super) fn clock_ticks_per_sec() -> f64 {
+fn clock_ticks_per_sec() -> f64 {
     static TICKS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *TICKS.get_or_init(|| {
         unsafe extern "C" {
@@ -97,7 +96,7 @@ pub(super) fn clock_ticks_per_sec() -> f64 {
     })
 }
 
-pub(super) fn num_cpus() -> f64 {
+fn num_cpus() -> f64 {
     static CPUS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *CPUS.get_or_init(|| {
         unsafe extern "C" {
@@ -109,29 +108,31 @@ pub(super) fn num_cpus() -> f64 {
     })
 }
 
-pub(super) fn measure_cpu_usage(
-    prev_ticks: &mut u64,
-    prev_time: &mut Option<Instant>,
-    avg: &mut f64,
-) -> String {
-    const SMOOTHING: f64 = 0.6;
+#[derive(Default)]
+pub(super) struct CpuMeter {
+    ticks: u64,
+    at: Option<Instant>,
+    average: f64,
+}
 
-    let current_ticks = read_process_cpu_ticks();
-    let now = Instant::now();
+impl CpuMeter {
+    pub(super) fn measure(&mut self) -> f64 {
+        const SMOOTHING: f64 = 0.6;
 
-    if let Some(prev) = *prev_time {
-        let elapsed = now.duration_since(prev).as_secs_f64();
-        if elapsed > 0.0 {
-            let delta_ticks = (current_ticks.saturating_sub(*prev_ticks)
-                + plugin_process_ticks_delta()) as f64;
-            let cpu_secs = delta_ticks / clock_ticks_per_sec();
-            let sample = (cpu_secs / elapsed / num_cpus()) * 100.0;
-            let kept = (-elapsed / SMOOTHING).exp();
-            *avg = *avg * kept + sample * (1.0 - kept);
+        let ticks = read_process_cpu_ticks();
+        let children = plugin_process_ticks_delta();
+        let now = Instant::now();
+        if let Some(before) = self.at {
+            let elapsed = now.duration_since(before).as_secs_f64();
+            if elapsed > 0.0 {
+                let used = (ticks.saturating_sub(self.ticks) + children) as f64 / clock_ticks_per_sec();
+                let sample = (used / elapsed / num_cpus()) * 100.0;
+                let kept = (-elapsed / SMOOTHING).exp();
+                self.average = self.average * kept + sample * (1.0 - kept);
+            }
         }
+        self.ticks = ticks;
+        self.at = Some(now);
+        self.average
     }
-
-    *prev_ticks = current_ticks;
-    *prev_time = Some(now);
-    format!("{:.1}%", *avg)
 }

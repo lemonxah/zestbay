@@ -14,28 +14,77 @@ struct Pair {
     exact: bool,
 }
 
+struct Question {
+    graph: Arc<GraphState>,
+    changes: u64,
+    stopped: HashSet<u32>,
+    signals: Vec<(u32, PluginSignal)>,
+}
+
+impl PartialEq for Question {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.graph, &other.graph)
+            && self.changes == other.changes
+            && self.signals == other.signals
+            && self.stopped == other.stopped
+    }
+}
+
+pub(super) struct Answer {
+    question: Question,
+    links: HashSet<u32>,
+}
+
 impl AppController {
-    pub fn flowing_links(&self) -> HashSet<u32> {
-        let (Some(graph), Some(plugins)) = (self.rust().graph.as_ref(), self.rust().plugin_manager.as_ref()) else {
+    pub fn flowing_links(mut self: Pin<&mut Self>) -> HashSet<u32> {
+        let Some(question) = self.flow_question() else {
             return HashSet::new();
         };
+        if let Some(known) = self.rust().flow_answer.as_ref().filter(|known| known.question == question) {
+            return known.links.clone();
+        }
+        let links = question.answer();
+        self.as_mut().rust_mut().flow_answer = Some(Answer { question, links: links.clone() });
+        links
+    }
+
+    fn flow_question(&self) -> Option<Question> {
+        let graph = self.rust().graph.clone()?;
+        let plugins = self.rust().plugin_manager.as_ref()?;
+        let mut signals: Vec<(u32, PluginSignal)> = global_cpu_tracker()
+            .signals(Instant::now())
+            .into_iter()
+            .filter_map(|(id, signal)| Some((plugins.get_instance(id)?.pw_node_id?, signal)))
+            .collect();
+        signals.sort_by_key(|(node, _)| *node);
+        Some(Question { changes: graph.change_counter(), stopped: graph.stopped_nodes(), graph, signals })
+    }
+}
+
+impl Question {
+    fn answer(&self) -> HashSet<u32> {
+        let graph = &self.graph;
         let mut heard = HashMap::new();
-        for (id, signal) in global_cpu_tracker().signals(Instant::now()) {
-            let Some(node) = plugins.get_instance(id).and_then(|i| i.pw_node_id) else {
-                continue;
-            };
-            for port in graph.get_ports_for_node(node) {
-                if let Some(on) = port_signal(&port, &signal) {
+        let mut ports_by_node = graph.get_ports_by_node();
+        for (node, signal) in &self.signals {
+            for port in ports_by_node.get(node).into_iter().flatten() {
+                if let Some(on) = port_signal(port, signal) {
                     heard.insert(port.id, on);
                 }
             }
         }
         let links = graph.get_all_links();
         let fed: HashSet<u32> = links.iter().map(|l| l.input_port_id).collect();
-        let nodes: Vec<(Node, Vec<Port>)> =
-            graph.get_all_nodes().into_iter().map(|n| (graph.get_ports_for_node(n.id), n)).map(|(p, n)| (n, p)).collect();
+        let nodes: Vec<(Node, Vec<Port>)> = graph
+            .get_all_nodes()
+            .into_iter()
+            .map(|node| {
+                let ports = ports_by_node.remove(&node.id).unwrap_or_default();
+                (node, ports)
+            })
+            .collect();
         for (node, ports) in &nodes {
-            let quiet = graph.node_stopped(node.id) || is_muted(node);
+            let quiet = self.stopped.contains(&node.id) || is_muted(node);
             for port in ports {
                 let silent = if port.direction == PortDirection::Input { !fed.contains(&port.id) } else { quiet && !is_monitor(port) };
                 if silent {
@@ -50,7 +99,7 @@ impl AppController {
             .iter()
             .filter(|l| match heard.get(&l.output_port_id) {
                 Some(on) => *on,
-                None => !graph.node_stopped(l.input_node_id),
+                None => !self.stopped.contains(&l.input_node_id),
             })
             .map(|l| l.id)
             .collect()
@@ -230,5 +279,69 @@ mod tests {
         let mut heard = HashMap::from([(10, true)]);
         spread(&links, &[pair(&[30], 31)], &mut heard);
         assert_eq!((heard.get(&31), heard.get(&40)), (Some(&true), Some(&true)));
+    }
+
+    #[test]
+    fn the_remembered_answer_follows_every_change() {
+        let graph = GraphState::new();
+        let node = |id: u32, mute: bool| Node {
+            id,
+            name: format!("node {id}"),
+            description: String::new(),
+            media_type: Some(MediaType::Audio),
+            node_type: None,
+            is_virtual: false,
+            is_jack: false,
+            is_bridge: false,
+            ready: true,
+            subgraph: None,
+            vdev_id: None,
+            link_group: None,
+            media_name: String::new(),
+            volume: Some(crate::pipewire::NodeVolume { channels: vec![1.0], mute }),
+            hw_volume: None,
+            device_id: None,
+        };
+        let port = |id: u32, node_id: u32, direction: PortDirection| Port {
+            id,
+            node_id,
+            name: format!("port {id}"),
+            direction,
+            media_type: Some(MediaType::Audio),
+            channel: None,
+            physical_index: None,
+            port_group: None,
+            port_alias: None,
+        };
+        let wire = |id: u32| Link { output_node_id: 1, input_node_id: 2, ..link(id, 10, 20) };
+        graph.insert_node(node(1, false));
+        graph.insert_node(node(2, false));
+        graph.insert_port(port(10, 1, PortDirection::Output));
+        graph.insert_port(port(20, 2, PortDirection::Input));
+        graph.insert_link(wire(5));
+
+        let mut controller = AppController::default();
+        let mut this = Pin::new(&mut controller);
+        this.as_mut().rust_mut().graph = Some(graph.clone());
+        this.as_mut().rust_mut().plugin_manager = Some(PluginManager::new());
+        let mut flowing = || {
+            let first = this.as_mut().flowing_links();
+            assert_eq!(first, this.as_mut().flowing_links());
+            first
+        };
+        assert_eq!(flowing(), HashSet::from([5]));
+        graph.set_node_running(1, false);
+        assert_eq!(flowing(), HashSet::new());
+        graph.set_node_running(1, true);
+        assert_eq!(flowing(), HashSet::from([5]));
+        graph.set_node_volume(1, node(1, true).volume);
+        assert_eq!(flowing(), HashSet::new());
+        graph.set_node_volume(1, node(1, false).volume);
+        graph.insert_link(wire(6));
+        assert_eq!(flowing(), HashSet::from([5, 6]));
+        graph.remove_link(5);
+        assert_eq!(flowing(), HashSet::from([6]));
+        this.as_mut().rust_mut().graph = Some(GraphState::new());
+        assert_eq!(this.as_mut().flowing_links(), HashSet::new());
     }
 }

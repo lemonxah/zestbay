@@ -10,16 +10,7 @@ impl AppController {
             match event {
                 Event::Save => {
                     log::info!("NSM: save requested");
-                    self.as_mut().save_session_now();
-                    let visible = self.rust().window_shown;
-                    match crate::nsm::remember_gui(&crate::session::dir(), visible) {
-                        Ok(()) => nsm.reply("/nsm/client/save", "ZestBay saved"),
-                        Err(e) => nsm.error(
-                            "/nsm/client/save",
-                            crate::nsm::ERR_GENERAL,
-                            &format!("Could not save the window state: {e}"),
-                        ),
-                    }
+                    self.as_mut().once_plugins_answer(AfterStates::SaveForSessionManager);
                 }
                 Event::ShowGui => self.as_mut().nsm_window(true),
                 Event::HideGui => self.as_mut().nsm_window(false),
@@ -34,6 +25,22 @@ impl AppController {
                 Event::SessionLoaded => log::info!("NSM: the whole session is loaded"),
                 Event::AnnounceReply { .. } | Event::AnnounceError { .. } => {}
             }
+        }
+    }
+
+    pub(super) fn finish_session_manager_save(self: Pin<&mut Self>) {
+        let visible = self.rust().window_shown;
+        self.save_session_files();
+        let Some(nsm) = crate::nsm::get() else {
+            return;
+        };
+        match crate::nsm::remember_gui(&crate::session::dir(), visible) {
+            Ok(()) => nsm.reply("/nsm/client/save", "ZestBay saved"),
+            Err(e) => nsm.error(
+                "/nsm/client/save",
+                crate::nsm::ERR_GENERAL,
+                &format!("Could not save the window state: {e}"),
+            ),
         }
     }
 

@@ -342,19 +342,16 @@ impl AppController {
     }
 
     pub(super) fn load_rules_and_default_node(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().default_node_key = None;
         let rules = load_rules();
         if !rules.is_empty() {
             log::info!("Loaded {} patchbay rules", rules.len());
         }
-        let default_node = std::fs::read_to_string(config_path("default_node.txt"))
-            .ok()
-            .map(|key| key.trim().to_string())
-            .filter(|key| !key.is_empty())
-            .map(|key| match key.find(':') {
-                Some(pos) => key[pos + 1..].to_string(),
-                None => key,
-            });
+        let key = saved_default_node();
+        let default_node = (!key.is_empty()).then(|| match key.find(':') {
+            Some(pos) => key[pos + 1..].to_string(),
+            None => key.clone(),
+        });
+        self.as_mut().rust_mut().default_node_key = Some(key);
         if let Some(ref name) = default_node {
             log::info!("Loaded default node: {}", name);
         }

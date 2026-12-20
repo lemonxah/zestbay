@@ -179,8 +179,8 @@ fn strands(style: FlowStyle, tone: Tone, d: f32, total: f32, secs: f64, seed: f6
 }
 
 impl GraphView {
-    pub fn poll_flow(&mut self, cx: &Cx) {
-        self.set_flowing(cx.controller.flowing_links());
+    pub fn poll_flow(&mut self, cx: &mut Cx) {
+        self.set_flowing(cx.ctl().flowing_links());
     }
 
     pub fn set_flowing(&mut self, flowing: HashSet<u32>) {

@@ -28,6 +28,7 @@ impl AppController {
         for event in plugin_events {
             self.as_mut().handle_plugin_event(event, &mut tick);
         }
+        self.as_mut().finish_state_waits();
 
         self.as_mut().note_graph_counter(&mut tick);
         self.as_mut().schedule_work_after_changes(&tick);
@@ -52,7 +53,6 @@ impl AppController {
         self.as_mut().publish_param_updates(tick);
         self.as_mut().sync_volume_tray();
         self.as_mut().poll_hw_memory();
-        self.as_mut().sample_cpu_usage();
     }
 
     fn drain_pipewire_events(mut self: Pin<&mut Self>, tick: &mut EventTick) -> Vec<PluginEvent> {

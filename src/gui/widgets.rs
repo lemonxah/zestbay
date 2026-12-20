@@ -1,6 +1,7 @@
 mod dialog;
 mod escape;
 mod menu;
+mod paced;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -22,6 +23,7 @@ use crate::gui::Element;
 pub use dialog::{dialog, layered, modal, DialogSpec};
 pub use escape::escape_catcher;
 pub use menu::{menu_overlay, MenuEntry, MenuItem, MenuKey, MenuState};
+pub use paced::paced;
 
 use super::glyphs;
 use super::theme::{blend, dim, radius, size, tint, Colors};

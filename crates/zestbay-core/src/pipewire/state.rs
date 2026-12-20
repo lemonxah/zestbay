@@ -66,6 +66,14 @@ pub struct GraphState {
     stopped: RwLock<std::collections::HashSet<ObjectId>>,
 }
 
+fn shown_order(a: &Port, b: &Port) -> std::cmp::Ordering {
+    let midi = |p: &Port| p.media_type == Some(MediaType::Midi);
+    a.direction
+        .cmp(&b.direction)
+        .then_with(|| midi(b).cmp(&midi(a)))
+        .then_with(|| natural_cmp(&a.name, &b.name))
+}
+
 impl GraphState {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
@@ -178,6 +186,10 @@ impl GraphState {
         } else {
             self.stopped.write().insert(id);
         }
+    }
+
+    pub fn stopped_nodes(&self) -> std::collections::HashSet<ObjectId> {
+        self.stopped.read().clone()
     }
 
     pub fn node_stopped(&self, id: ObjectId) -> bool {
@@ -306,14 +318,17 @@ impl GraphState {
             .filter(|p| p.node_id == node_id)
             .cloned()
             .collect();
-        ports.sort_by(|a, b| {
-            a.direction.cmp(&b.direction).then_with(|| {
-                let a_midi = a.media_type == Some(MediaType::Midi);
-                let b_midi = b.media_type == Some(MediaType::Midi);
-                b_midi.cmp(&a_midi).then_with(|| natural_cmp(&a.name, &b.name))
-            })
-        });
+        ports.sort_by(shown_order);
         ports
+    }
+
+    pub fn get_ports_by_node(&self) -> HashMap<ObjectId, Vec<Port>> {
+        let mut by_node: HashMap<ObjectId, Vec<Port>> = HashMap::new();
+        for port in self.ports.read().values() {
+            by_node.entry(port.node_id).or_default().push(port.clone());
+        }
+        by_node.values_mut().for_each(|ports| ports.sort_by(shown_order));
+        by_node
     }
 
     pub fn get_input_ports(&self, node_id: ObjectId) -> Vec<Port> {

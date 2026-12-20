@@ -184,13 +184,14 @@ impl Monkey {
         let theme = self.app.theme(id);
         let style = Style { text_color: self.app.colors.text_primary };
         let cursor = mouse::Cursor::Available(self.pointer);
+        let mut messages = Vec::new();
         let mut ui = UserInterface::build(self.app.view(id), size, cache, &mut self.renderer);
         let _ = ui.update(
             &[Event::Window(window::Event::RedrawRequested(started))],
             cursor,
             &mut self.renderer,
             &mut iced::advanced::clipboard::Null,
-            &mut Vec::new(),
+            &mut messages,
         );
         ui.draw(&mut self.renderer, &theme, &style, cursor);
         let cache = ui.into_cache();
@@ -200,6 +201,9 @@ impl Monkey {
         assert_eq!(rgba.len(), (pixels.width * pixels.height * 4) as usize);
         self.slowest_draw = self.slowest_draw.max(started.elapsed());
         self.drawn += 1;
+        for message in messages {
+            self.send(message);
+        }
     }
 
     fn some_window(&mut self) -> window::Id {

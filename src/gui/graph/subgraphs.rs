@@ -201,8 +201,7 @@ impl GraphView {
         };
         let p = self.node_positions.get(&node.id).copied().unwrap_or(Point::ORIGIN);
         let at = self.grid_pos(Point::new(p.x + self.get_node_width(node.id) + 40.0, p.y));
-        let result = cx.ctl().duplicate_subgraph(node.subgraph_id.clone().unwrap_or_default(), at.x as f64, at.y as f64);
-        self.apply_inserted_layout(&result, cx);
+        cx.ctl().duplicate_subgraph(node.subgraph_id.clone().unwrap_or_default(), at.x as f64, at.y as f64);
     }
 
     pub fn insert_template(&mut self, file: &str, cx: &mut Cx) {

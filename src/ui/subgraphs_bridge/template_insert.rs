@@ -87,7 +87,6 @@ impl AppController {
             self.sync_subgraph_switches();
         }
         self.as_mut().queue_links(&built.links);
-        self.as_mut().subgraphs_changed();
         String::from(&serde_json::json!({ "subgraphId": root.id, "layout": built.layout }).to_string())
     }
 

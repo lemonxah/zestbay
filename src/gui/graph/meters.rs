@@ -780,11 +780,7 @@ impl GraphView {
     }
 
     pub fn poll_meter_levels(&mut self, cx: &mut Cx) {
-        let levels: std::collections::HashMap<String, Vec<f32>> = Cx::json(&cx.ctl().meter_levels_json());
-        self.meter_levels = levels
-            .into_iter()
-            .filter_map(|(k, v)| k.parse::<u32>().ok().map(|id| (id, v)))
-            .collect();
+        self.meter_levels = cx.controller.meter_levels();
     }
 }
 

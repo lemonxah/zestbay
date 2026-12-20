@@ -41,6 +41,11 @@ impl AppController {
         layout_key(n, self.rust().plugin_manager.as_ref())
     }
 
+    fn has_volume_key(&self, n: &Node, key: &str) -> bool {
+        let possible = n.node_type == Some(NodeType::Plugin) || key.ends_with(n.display_name());
+        possible && self.volume_key(n) == key
+    }
+
     pub(super) fn volume_name(&self, n: &Node) -> String {
         if n.node_type == Some(NodeType::Plugin)
             && let Some(mgr) = self.rust().plugin_manager.as_ref()
@@ -338,38 +343,27 @@ impl AppController {
     }
 
     pub(super) fn node_by_volume_key(&self, key: &str) -> Option<Node> {
-        self.ready_nodes().into_iter().find(|n| self.volume_key(n) == key)
+        self.ready_nodes().into_iter().find(|n| self.has_volume_key(n, key))
     }
 
-    fn fallback_master(&self, nodes: &[Node]) -> Option<Node> {
-        let key = match self.rust().default_node_key.clone() {
-            Some(k) => k,
-            None => std::fs::read_to_string(config_path("default_node.txt"))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default(),
-        };
+    fn fallback_master<'a>(&self, mut nodes: impl Iterator<Item = &'a Node>) -> Option<&'a Node> {
+        let key = self.rust().default_node_key.clone().unwrap_or_else(saved_default_node);
         if key.is_empty() {
             return None;
         }
         let mgr = self.rust().plugin_manager.as_ref();
-        nodes
-            .iter()
-            .find(|n| layout_key(n, mgr) == key && self.volume_state(n).is_some())
-            .cloned()
+        nodes.find(|n| key.ends_with(n.display_name()) && layout_key(n, mgr) == key && self.volume_state(n).is_some())
     }
 
-    pub(super) fn master_node_in(&self, nodes: &[Node]) -> Option<Node> {
+    fn master_node_in<'a>(&self, mut nodes: impl Iterator<Item = &'a Node>) -> Option<&'a Node> {
         match self.rust().volumes.master.as_deref() {
-            Some(key) => nodes
-                .iter()
-                .find(|n| self.volume_key(n) == key && self.volume_state(n).is_some())
-                .cloned(),
+            Some(key) => nodes.find(|n| self.has_volume_key(n, key) && self.volume_state(n).is_some()),
             None => self.fallback_master(nodes),
         }
     }
 
     pub(super) fn master_node(&self) -> Option<Node> {
-        self.master_node_in(&self.ready_nodes())
+        self.master_node_in(self.ready_nodes().iter()).cloned()
     }
 
     pub(super) fn step_volume(mut self: Pin<&mut Self>, node: &Node, steps: i32) -> Option<f64> {
@@ -571,18 +565,17 @@ impl AppController {
         let Some(tray) = self.rust().tray_state.clone() else {
             return;
         };
-        let nodes = &self.rust().cached_nodes;
-        let ready: Vec<Node> = nodes.iter().filter(|n| n.ready).cloned().collect();
+        let ready = || self.rust().cached_nodes.iter().filter(|n| n.ready);
         let master = self
-            .master_node_in(&ready)
-            .and_then(|n| self.volume_entry(&n, self.volume_key(&n)));
+            .master_node_in(ready())
+            .and_then(|n| self.volume_entry(n, self.volume_key(n)));
         let icons: Vec<VolumeEntry> = self
             .rust()
             .volumes
             .tray
             .iter()
             .filter_map(|key| {
-                let n = ready.iter().find(|n| self.volume_key(n) == *key)?;
+                let n = ready().find(|n| self.has_volume_key(n, key))?;
                 self.volume_entry(n, key.clone())
             })
             .collect();

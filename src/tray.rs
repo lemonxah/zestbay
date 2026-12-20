@@ -109,7 +109,7 @@ pub struct TrayState {
     extension_menus: Arc<Mutex<Vec<crate::extensions::TrayMenu>>>,
     volume_icons: Arc<Mutex<Option<Sender<Vec<VolumeEntry>>>>>,
     sent_icons: Arc<Mutex<Option<Vec<VolumeEntry>>>>,
-    handle: Arc<Mutex<Option<ksni::blocking::Handle<ZestBayTray>>>>,
+    refresher: Arc<Mutex<Option<std::thread::Thread>>>,
 }
 
 impl TrayState {
@@ -128,7 +128,7 @@ impl TrayState {
             extension_menus: Arc::new(Mutex::new(Vec::new())),
             volume_icons: Arc::new(Mutex::new(None)),
             sent_icons: Arc::new(Mutex::new(None)),
-            handle: Arc::new(Mutex::new(None)),
+            refresher: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -185,9 +185,9 @@ impl TrayState {
     }
 
     pub fn refresh(&self) {
-        let handle = self.handle.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = handle.as_ref() {
-            h.update(|_| {});
+        let refresher = self.refresher.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(thread) = refresher.as_ref() {
+            thread.unpark();
         }
     }
 

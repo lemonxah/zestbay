@@ -294,6 +294,9 @@ impl OscServer {
 impl Drop for OscServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        if let Ok(addr) = self.socket.local_addr() {
+            let _ = self.socket.send_to(&[], ("127.0.0.1", addr.port()));
+        }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -556,6 +559,15 @@ mod tests {
         assert!(parse("/zestbay/tempo/tap", &f(0.0)).is_err());
         assert!(parse("/zestbay/master/up", &f(0.0)).is_err());
         assert!(parse("/zestbay/master/sideways", &[]).is_err());
+    }
+
+    #[test]
+    fn stopping_does_not_wait_for_the_next_packet() {
+        let began = std::time::Instant::now();
+        for listen_all in [false, true, false, true, false, true] {
+            drop(OscServer::start(listen_all, 0).expect("bind"));
+        }
+        assert!(began.elapsed() < Duration::from_millis(600), "{:?}", began.elapsed());
     }
 
     #[test]

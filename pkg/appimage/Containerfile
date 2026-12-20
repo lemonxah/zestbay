@@ -1,11 +1,26 @@
-ARG BASE=ubuntu:24.04
+ARG BASE=ubuntu:22.04
 FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config cmake clang libclang-dev curl ca-certificates file \
-        libpipewire-0.3-dev libasound2-dev liblilv-dev lv2-dev libdbus-1-dev libx11-dev \
+        meson ninja-build libasound2-dev liblilv-dev lv2-dev libdbus-1-dev libx11-dev \
+        libxkbcommon-x11-0 \
     && rm -rf /var/lib/apt/lists/*
+
+ARG PIPEWIRE=1.0.5
+ARG PIPEWIRE_SHA256=c5a5de26d684a1a84060ad7b6131654fb2835e03fccad85059be92f8e3ffe993
+RUN set -e; cd /tmp; \
+    curl -fsSLo pipewire.tar.gz "https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/$PIPEWIRE/pipewire-$PIPEWIRE.tar.gz"; \
+    echo "$PIPEWIRE_SHA256  pipewire.tar.gz" | sha256sum -c -; \
+    tar xf pipewire.tar.gz; \
+    meson setup build "pipewire-$PIPEWIRE" --prefix=/usr --libdir="lib/$(gcc -print-multiarch)" \
+        --buildtype=release -Dauto_features=disabled -Dexamples=disabled -Dtests=disabled \
+        -Dpipewire-jack=disabled -Dpipewire-v4l2=disabled -Dv4l2=disabled -Ddbus=disabled \
+        -Dflatpak=disabled -Dsession-managers=[] -Drlimits-install=false; \
+    ninja -C build install; \
+    install -Dm644 "pipewire-$PIPEWIRE/COPYING" /usr/share/doc/pipewire/copyright; \
+    rm -rf build "pipewire-$PIPEWIRE" pipewire.tar.gz
 
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \

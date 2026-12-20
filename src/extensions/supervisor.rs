@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::manifest::{Installed, Manifest};
@@ -20,9 +21,18 @@ pub enum RunState {
 #[derive(Default)]
 struct Slot {
     child: Option<Child>,
+    stopping: Option<JoinHandle<()>>,
     exits: Vec<Instant>,
     state: Option<RunState>,
     last_exit: String,
+}
+
+impl Slot {
+    fn wait_until_stopped(&mut self) {
+        if let Some(thread) = self.stopping.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -113,10 +123,34 @@ impl Supervisor {
     pub fn stop(&mut self, id: &str) {
         if let Some(slot) = self.slots.get_mut(id) {
             if let Some(child) = slot.child.take() {
-                stop_children(vec![child]);
+                slot.wait_until_stopped();
+                signal_group(&child, libc::SIGTERM);
+                slot.stopping = std::thread::Builder::new()
+                    .name("ext-stop".into())
+                    .spawn(move || {
+                        stop_children(vec![child]);
+                        crate::wake::request();
+                    })
+                    .inspect_err(|e| log::error!("Extension {id}: could not wait for it to stop: {e}"))
+                    .ok();
             }
             slot.state = Some(RunState::Off);
         }
+    }
+
+    pub fn stop_and_wait(&mut self, id: &str) {
+        self.stop(id);
+        if let Some(slot) = self.slots.get_mut(id) {
+            slot.wait_until_stopped();
+        }
+    }
+
+    pub fn stops(&self, id: &str) -> bool {
+        self.slots.get(id).is_some_and(|s| s.stopping.is_some())
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        self.slots.values().any(|s| s.stopping.is_some())
     }
 
     pub fn restart(&mut self, id: &str) {
@@ -133,6 +167,9 @@ impl Supervisor {
             slot.state = Some(RunState::Off);
         }
         stop_children(children);
+        for slot in self.slots.values_mut() {
+            slot.wait_until_stopped();
+        }
     }
 
     pub fn sync(
@@ -144,6 +181,11 @@ impl Supervisor {
         now: Instant,
     ) -> bool {
         let mut changed = false;
+        for slot in self.slots.values_mut() {
+            if slot.stopping.as_ref().is_some_and(|t| t.is_finished()) {
+                slot.wait_until_stopped();
+            }
+        }
         let wanted: Vec<(&Installed, &Manifest)> = installed
             .iter()
             .filter(|i| enabled.contains(&i.id))
@@ -184,6 +226,9 @@ impl Supervisor {
                         slot.state = Some(RunState::Failed(format!("{text} and kept stopping")));
                     }
                 }
+                continue;
+            }
+            if slot.stopping.is_some() {
                 continue;
             }
             let due = match slot.state {
@@ -271,6 +316,48 @@ mod tests {
         enabled.remove("sleeper");
         assert!(sup.sync(&list, &enabled, &socket, &root.join("data"), now));
         assert_eq!(sup.state("sleeper"), RunState::Off);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_stubborn_extension_stops_in_the_background_before_it_starts_again() {
+        let root = std::env::temp_dir().join(format!("zestbay-sup-{}", uuid::Uuid::new_v4()));
+        let list = vec![installed(&root, "stubborn", &["sh", "-c", "trap '' TERM; touch ready; while :; do sleep 0.05; done"])];
+        let (socket, data) = (root.join("control.sock"), root.join("data"));
+        let mut sup = Supervisor::default();
+        let enabled: BTreeSet<String> = ["stubborn".to_string()].into();
+        let now = Instant::now();
+        sup.sync(&list, &enabled, &socket, &data, now);
+        let ready = root.join("stubborn").join("ready");
+        for _ in 0..500 {
+            if ready.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready.exists());
+        let old = sup.slots["stubborn"].child.as_ref().unwrap().id() as i32;
+        let alive = || unsafe { libc::kill(old, 0) == 0 };
+
+        let began = Instant::now();
+        sup.restart("stubborn");
+        assert!(began.elapsed() < STOP_GRACE / 2, "{:?}", began.elapsed());
+        assert!(sup.is_stopping() && alive());
+        sup.sync(&list, &enabled, &socket, &data, now);
+        assert!(sup.slots["stubborn"].child.is_none());
+
+        for _ in 0..500 {
+            sup.sync(&list, &enabled, &socket, &data, now);
+            if sup.state("stubborn") == RunState::Running {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(sup.state("stubborn"), RunState::Running);
+        assert!(!alive() && !sup.is_stopping());
+
+        sup.stop_and_wait("stubborn");
+        assert!(!sup.is_stopping());
         std::fs::remove_dir_all(root).unwrap();
     }
 

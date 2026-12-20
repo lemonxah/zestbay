@@ -147,15 +147,11 @@ impl State {
 
     fn refresh(&mut self, cx: &mut Cx) {
         let now = now_ms();
-        let hist: Vec<f64> = Cx::json::<Vec<serde_json::Value>>(&cx.ctl().get_cpu_history())
-            .iter()
-            .map(|v| v.as_f64().unwrap_or(0.0))
-            .collect();
         let all: Vec<CpuRow> = Cx::json::<Vec<serde_json::Value>>(&cx.ctl().get_plugin_cpu_json())
             .iter()
             .map(CpuRow::from_json)
             .collect();
-        let out = self.history.refresh(now, &hist, all, CPU_SAMPLE.as_millis() as i32);
+        let out = self.history.refresh(now, cx.controller.cpu_history(), all, CPU_SAMPLE.as_millis() as i32);
         self.last_rows = out.rows;
         self.last_meters = out.meters;
         self.build_rows();

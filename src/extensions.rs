@@ -203,7 +203,7 @@ impl Extensions {
 
     pub fn uninstall(&mut self, id: &str) -> Result<bool, String> {
         let was_on = self.enabled.remove(id);
-        self.supervisor.stop(id);
+        self.supervisor.stop_and_wait(id);
         market::uninstall(&self.dir, id)?;
         self.rescan();
         Ok(was_on)
@@ -230,7 +230,11 @@ impl Extensions {
             return false;
         }
         self.next_supervise = now + SUPERVISE_EVERY;
-        self.supervisor.sync(&self.installed, &self.enabled, socket, &self.data_dir, now)
+        let changed = self.supervisor.sync(&self.installed, &self.enabled, socket, &self.data_dir, now);
+        if self.supervisor.is_stopping() {
+            self.next_supervise = now;
+        }
+        changed
     }
 
     pub fn stop_all(&mut self) {
@@ -262,7 +266,7 @@ impl Extensions {
         let connected = self.live_by_id(id).is_some();
         let last = self.supervisor.last_exit(id).to_string();
         match self.supervisor.state(id) {
-            _ if !enabled && connected => ("running outside ZestBay".into(), String::new()),
+            _ if !enabled && connected && !self.supervisor.stops(id) => ("running outside ZestBay".into(), String::new()),
             _ if !enabled => ("off".into(), String::new()),
             RunState::Running if connected => ("running".into(), String::new()),
             RunState::Running => ("starting".into(), last),

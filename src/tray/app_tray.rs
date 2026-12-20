@@ -112,22 +112,19 @@ pub fn spawn_tray() -> TrayState {
         }
     };
 
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("zestbay-tray".into())
         .spawn(move || {
-            let handle_slot = tray_state.handle.clone();
             let tray = ZestBayTray {
                 state: tray_state,
                 icon_theme_path,
                 scroll: ScrollSteps::default(),
             };
             match tray.assume_sni_available(true).spawn() {
-                Ok(handle) => {
-                    *handle_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
-                    loop {
-                        std::thread::park();
-                    }
-                }
+                Ok(handle) => loop {
+                    std::thread::park();
+                    handle.update(|_| {});
+                },
                 Err(e) => {
                     log::warn!("Failed to create system tray icon: {}", e);
                     log::warn!("The application will still run but won't have a tray icon.");
@@ -135,6 +132,7 @@ pub fn spawn_tray() -> TrayState {
             }
         })
         .expect("Failed to spawn tray thread");
+    *state.refresher.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker.thread().clone());
 
     state
 }

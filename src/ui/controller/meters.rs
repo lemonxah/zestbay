@@ -168,17 +168,14 @@ impl AppController {
         String::from(&name)
     }
 
-    pub fn meter_levels_json(self: Pin<&mut Self>) -> String {
-        let levels = crate::ladspa::builtin::levels();
-        let mut out = serde_json::Map::new();
-        if let Some(ref mgr) = self.rust().plugin_manager {
-            for (instance_id, values) in levels {
-                if let Some(node_id) = mgr.get_instance(instance_id).and_then(|i| i.pw_node_id) {
-                    out.insert(node_id.to_string(), serde_json::json!(values));
-                }
-            }
-        }
-        String::from(&serde_json::Value::Object(out).to_string())
+    pub fn meter_levels(&self) -> std::collections::HashMap<u32, Vec<f32>> {
+        let Some(mgr) = self.rust().plugin_manager.as_ref() else {
+            return std::collections::HashMap::new();
+        };
+        crate::ladspa::builtin::levels()
+            .into_iter()
+            .filter_map(|(instance_id, values)| Some((mgr.get_instance(instance_id)?.pw_node_id?, values)))
+            .collect()
     }
 }
 
