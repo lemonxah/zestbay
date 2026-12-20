@@ -9,6 +9,7 @@ current:
 bump new_version:
     sed -i '0,/^version = ".*"/s//version = "{{new_version}}"/' {{manifests}}
     cargo update --workspace
+    nix flake update --flake ./pkg/nix
     sed -i 's/^pkgver=.*/pkgver={{new_version}}/' pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD
     sed -i 's/^Version:.*/Version:        {{new_version}}/' pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
     @echo "Bumped to {{new_version}}"
@@ -48,7 +49,7 @@ release new_version msg="":
     pkg/deb/release-ppa.sh --dry-run >/dev/null
     just preflight
     just bump {{new_version}}
-    git add {{manifests}} Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
+    git add {{manifests}} Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec pkg/nix/flake.lock
     if git diff --cached --quiet; then \
         echo "Version bump already committed; continuing release"; \
     else \
