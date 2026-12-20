@@ -31,6 +31,16 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  nix:
+    name: Nix flake check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: NixOS/nix-installer-action@v1
+      - name: Nix flake check
+        working-directory: pkg/nix
+        run: nix flake check
+
   midi-sanitizers:
     runs-on: ubuntu-24.04
     steps:
