@@ -2,7 +2,7 @@
 name = "zestbay-core"
 version = "1.6.4"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.97"
 description = "PipeWire graph and plugin hosting core for ZestBay"
 authors = ["Ryno Kotze <lemon.xah@gmail.com>"]
 license = "MIT"

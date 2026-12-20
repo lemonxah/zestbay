@@ -17,7 +17,7 @@ add a debian/changelog entry for the version, and run dpkg-buildpackage:
     cp -r zestbay/pkg/deb/debian zestbay-<version>/debian
     cd zestbay-<version> && dch -v <version>-1 "Release <version>." && dpkg-buildpackage -us -uc
 
-ZestBay needs Rust 1.88 or newer. Debian 13 ships 1.85, so on trixie install
+ZestBay needs Rust 1.97 or newer. Debian 13 ships 1.85, so on trixie install
 the build dependencies from trixie-backports (rustc and cargo 1.97 there):
 
     sudo mk-build-deps -i -r -t 'apt-get -y --no-install-recommends -t trixie-backports' debian/control

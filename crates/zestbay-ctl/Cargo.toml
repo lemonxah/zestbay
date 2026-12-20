@@ -2,7 +2,7 @@
 name = "zestbay-ctl"
 version = "1.6.4"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.97"
 description = "Command-line control for a running ZestBay"
 authors = ["Ryno Kotze <lemon.xah@gmail.com>"]
 license = "MIT"

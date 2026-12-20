@@ -63,10 +63,10 @@ Requires [Nix](https://nixos.org/download/) with flakes [enabled](https://wiki.n
 
 ```bash
 # run directly
-nix run 'github:lemonxah/zestbay?dir=pkg/nix'
+nix run 'github:lemonxah/zestbay/main?dir=pkg/nix'
 
 # install default package
-nix profile add 'github:lemonxah/zestbay?dir=pkg/nix'
+nix profile add 'github:lemonxah/zestbay/main?dir=pkg/nix'
 ```
 
 Examples using the zestbay flake as an input for NixOS and Home Manager with flakes are in the [installation wiki](https://github.com/lemonxah/zestbay/wiki/Installation).
@@ -92,7 +92,7 @@ A few rules:
 - **One thing per pull request.** Two fixes are easier to review, and to undo, as two pull requests.
 - **Say what changed, why, and how you tested it.** Add a screenshot if it changes how something looks.
 - **Add a test when you fix a bug**, if it can be tested.
-- **Keep the checks green.** The code has to build with Rust 1.88, which the Ubuntu packages need.
+- **Keep the checks green.** The code has to build with Rust 1.97, the newest version the Ubuntu packages can use.
 - **Only send code you have the right to share.** ZestBay is MIT licensed, so don't copy from GPL projects.
 - **Leave version numbers alone.** They change when a release is made.
 - **Be kind.** Everyone here is doing this in their own time.

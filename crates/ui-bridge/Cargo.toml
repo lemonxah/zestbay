@@ -3,7 +3,7 @@ name = "zestbay-ui-bridge"
 version = "1.6.4"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.97"
 description = "Standalone UI bridge process for ZestBay LV2 plugin hosting"
 
 [[bin]]
