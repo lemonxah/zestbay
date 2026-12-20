@@ -51,6 +51,8 @@ sudo add-apt-repository ppa:lemonxah/tools && sudo apt install zestbay  # Ubuntu
 
 Debian, Fedora, AppImage and building from source: [Installation](https://github.com/lemonxah/zestbay/wiki/Installation).
 
+To try the newest changes before they are released, there is a [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly). It may be broken.
+
 ### Nix Flake
 
 Requires [Nix](https://nixos.org/download/) with flakes [enabled](https://wiki.nixos.org/wiki/Flakes#Setup). This will pull from and compile the main branch:

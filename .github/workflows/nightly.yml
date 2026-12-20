@@ -1,0 +1,99 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Look for changes since the last nightly
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          base=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "version=$base+nightly.$(date -u +%Y%m%d).${commit::7}" >> "$GITHUB_OUTPUT"
+          notes=$(gh release view nightly --json body --jq .body 2>/dev/null || true)
+          if grep -qF "Commit: $commit" <<< "$notes"; then
+            echo "Nothing new on dev since the last nightly" >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  appimage:
+    name: AppImage
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/appimage.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.commit }}
+
+  deb:
+    name: Debian
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/deb.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.commit }}
+
+  rpm:
+    name: Fedora
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/rpm.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ needs.plan.outputs.commit }}
+
+  publish:
+    name: Replace the nightly release
+    needs: [plan, appimage, deb, rpm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/nightly
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          mkdir "$RUNNER_TEMP/flat"
+          find "$RUNNER_TEMP/nightly" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
+          .github/scripts/publish-nightly.sh "$RUNNER_TEMP/flat"

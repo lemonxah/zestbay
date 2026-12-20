@@ -9,6 +9,16 @@ on:
         description: "Release tag to build and attach the .debs to (e.g. v1.1.2); empty builds the selected branch without attaching"
         required: false
         default: ""
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build as, for nightly builds"
+        required: true
+        type: string
+      ref:
+        description: "Commit to build, for nightly builds"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -27,13 +37,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.ref }}
+          ref: ${{ env.TAG || inputs.ref || github.sha }}
 
       - name: Use this branch's packaging
         if: env.TAG != ''
         run: |
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- pkg/
+
+      - name: Set the nightly version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: pkg/set-version.sh "$VERSION"
 
       - name: Build .deb
         run: pkg/deb/build-deb.sh --container "${{ matrix.image }}"
@@ -81,11 +97,12 @@ jobs:
 
   orig:
     name: Source tarball (vendored)
+    if: inputs.version == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.ref }}
+          ref: ${{ env.TAG || inputs.ref || github.sha }}
 
       - name: Use this branch's packaging
         if: env.TAG != ''

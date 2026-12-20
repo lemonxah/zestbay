@@ -2,6 +2,8 @@ name: Checks
 
 on:
   push:
+    branches: [main, dev]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
