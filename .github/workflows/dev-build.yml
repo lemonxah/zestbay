@@ -25,7 +25,7 @@ jobs:
           base=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           version="$base+dev.$(date -u +%Y%m%d).${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Packages for \`$version\` are under Artifacts on this page. They are deleted after 14 days." >> "$GITHUB_STEP_SUMMARY"
+          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. The newest build of dev is also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/dev-build" >> "$GITHUB_STEP_SUMMARY"
 
   appimage:
     name: AppImage
@@ -56,3 +56,29 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
       ref: ${{ github.sha }}
+
+  publish:
+    name: Replace the dev build on the Releases page
+    needs: [plan, appimage, deb, rpm]
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/dev-build
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          mkdir "$RUNNER_TEMP/flat"
+          find "$RUNNER_TEMP/dev-build" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
+          .github/scripts/publish-prerelease.sh dev-build "$RUNNER_TEMP/flat"
