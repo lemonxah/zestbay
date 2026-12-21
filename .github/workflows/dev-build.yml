@@ -21,9 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          base=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          version="$base+dev.$(date -u +%Y%m%d).${GITHUB_SHA::7}"
+          next=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [ "v$next" = "$latest" ]; then
+            next="${next%.*}.$((${next##*.} + 1))"
+          fi
+          version="$next-dev.$(date -u +%Y%m%d).g${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Packages for \`$version\` are under Artifacts on this page for 14 days. The newest build of dev is also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/dev-build" >> "$GITHUB_STEP_SUMMARY"
 

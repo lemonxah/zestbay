@@ -385,7 +385,8 @@ impl AppController {
 
 impl AppController {
     pub fn get_app_version(self: Pin<&mut Self>) -> String {
-        String::from(env!("CARGO_PKG_VERSION"))
+        let version = env!("CARGO_PKG_VERSION");
+        version.split_once('+').map_or(version, |(_, build)| build).to_string()
     }
 
     pub fn get_toolkit_version(self: Pin<&mut Self>) -> String {

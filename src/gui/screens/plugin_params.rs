@@ -32,7 +32,6 @@ fn copy_id(binding: &str) -> Id {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Tick,
-    Blink(Instant),
     Pointer(Point),
     Anchor(Point),
     FilterInput(String),
@@ -118,7 +117,6 @@ pub struct State {
     anchor: Point,
     chip_hover: Option<String>,
     blink_start: Instant,
-    blink_now: Instant,
     open: bool,
 }
 
@@ -211,7 +209,6 @@ impl Default for State {
             anchor: Point::ORIGIN,
             chip_hover: None,
             blink_start: now,
-            blink_now: now,
             open: false,
         }
     }
@@ -276,9 +273,7 @@ impl State {
     }
 
     fn restart_blink(&mut self) {
-        let now = Instant::now();
-        self.blink_start = now;
-        self.blink_now = now;
+        self.blink_start = Instant::now();
     }
 
     fn row_for_port(&self, port: u32) -> Option<usize> {
@@ -500,7 +495,6 @@ impl State {
     pub fn update(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         match msg {
             Msg::Tick => self.load_params(cx),
-            Msg::Blink(now) => self.blink_now = now,
             Msg::Pointer(p) => self.pointer = p,
             Msg::Anchor(p) => self.anchor = p,
             Msg::FilterInput(text) => self.filter = text,
@@ -718,15 +712,7 @@ impl State {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
-        let mut subs = vec![iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick)];
-        let blinking = self.capture.is_some()
-            || self
-                .midi_learn
-                .is_some_and(|(i, p)| Some(i) == self.instance_id && self.ports.contains(&p));
-        if blinking {
-            subs.push(iced::time::every(Duration::from_millis(50)).map(Msg::Blink));
-        }
-        Subscription::batch(subs)
+        iced::time::every(Duration::from_secs(1)).map(|_| Msg::Tick)
     }
 
     pub fn view<'a>(&'a self, vcx: &Vcx<'a>) -> Element<'a, Msg> {

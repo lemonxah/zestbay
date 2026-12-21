@@ -1,10 +1,18 @@
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use iced::Rectangle;
+use iced::advanced::renderer::Headless;
+use iced::window::{Event as WindowEvent, RedrawRequest};
+use iced::{Event, Rectangle, Size, mouse};
+use iced_runtime::user_interface::{Cache, State as UiState, UserInterface};
 
-use super::{Sight, State};
+use super::{BACKGROUND_FRAME, FLOW_FRAME, Sight, State};
 use crate::gui::backend::desk::tests::Bench;
-use crate::gui::screen::{Cx, with_cx};
+use crate::gui::backend::shown::Shown;
+use crate::gui::graph::flow::{FlowStyle, tests::graph as flowing_graph};
+use crate::gui::screen::{Cx, Vcx, with_cx};
 use crate::gui::theme::Colors;
 
 const NODE: u32 = 50;
@@ -75,4 +83,75 @@ fn a_message_comes_to_rest() {
 fn a_hidden_window_draws_no_animation() {
     let seconds = redraws_each_second(Sight::Hidden, add_plugin);
     assert!(seconds.iter().all(|n| *n <= 5), "{seconds:?}");
+}
+
+const VIEW: Size = Size::new(1200.0, 800.0);
+
+fn with_flow(flowing: bool) -> State {
+    let mut state = State::new(Colors::resolve("zest", true));
+    state.graph = flowing_graph(FlowStyle::Plasma);
+    state.graph.bounds = Rectangle::with_size(VIEW);
+    if flowing {
+        state.graph.flowing.insert(7);
+    }
+    state
+}
+
+fn next_frame(state: &State, focused: bool, at: Instant) -> RedrawRequest {
+    let mut future = pin!(crate::gui::Renderer::new(crate::gui::widgets::SANS, 16.0.into(), Some("tiny-skia")));
+    let Poll::Ready(Some(mut renderer)) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+        panic!("the software renderer could not start");
+    };
+    let shown = Shown::default();
+    let view = state.view(&Vcx { colors: Colors::resolve("zest", true), shown: &shown, size: VIEW, focused });
+    let mut window = UserInterface::build(view, VIEW, Cache::new(), &mut renderer);
+    let (outcome, _) = window.update(
+        &[Event::Window(WindowEvent::RedrawRequested(at))],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut Vec::new(),
+    );
+    match outcome {
+        UiState::Updated { redraw_request, .. } => redraw_request,
+        UiState::Outdated => panic!("the window has to be built again"),
+    }
+}
+
+#[test]
+fn steady_flow_asks_for_its_own_frames_and_sends_no_messages() {
+    let (state, now) = (with_flow(true), Instant::now());
+    assert_eq!(state.frame_every(Sight::Focused, now), None);
+    assert_eq!(next_frame(&state, true, now), RedrawRequest::At(now + FLOW_FRAME));
+    assert_eq!(next_frame(&state, false, now), RedrawRequest::At(now + BACKGROUND_FRAME));
+}
+
+#[test]
+fn fading_flow_is_stepped_by_messages_until_it_is_steady() {
+    let now = Instant::now();
+    let mut fading = with_flow(true);
+    fading.graph.flow_levels.clear();
+    assert_eq!(fading.frame_every(Sight::Focused, now), Some(FLOW_FRAME));
+    assert_eq!(next_frame(&fading, true, now), RedrawRequest::Wait);
+    let stopping = with_flow(false);
+    assert_eq!(stopping.frame_every(Sight::Focused, now), Some(FLOW_FRAME));
+    for mut state in [fading, stopping] {
+        let mut now = now;
+        let mut beats = 0;
+        while let Some(wait) = state.frame_every(Sight::Focused, now) {
+            now += wait;
+            state.graph.step_flow(now);
+            beats += 1;
+            assert!(beats < 60, "the flow never comes to rest");
+        }
+        assert!(beats > 5, "{beats}");
+    }
+}
+
+#[test]
+fn flow_out_of_view_draws_nothing() {
+    let (mut state, now) = (with_flow(true), Instant::now());
+    state.graph.pan_y = -5000.0;
+    assert_eq!(state.frame_every(Sight::Focused, now), None);
+    assert_eq!(next_frame(&state, true, now), RedrawRequest::Wait);
 }

@@ -563,6 +563,8 @@ impl App {
             flow: visible && self.main.graph.flow_wanted(),
             meters: visible && self.main.graph.meters_active(),
             parameters: self.is_open(Window::PluginParams),
+            usage: self.is_open(Window::CpuOverlay),
+            plugins: self.is_open(Window::PluginManager),
         };
         if watch != self.watch {
             self.watch = watch;
@@ -728,6 +730,7 @@ impl App {
             colors: self.colors,
             shown: &self.shown,
             size: self.sizes.get(&id).copied().unwrap_or(Size::new(800.0, 600.0)),
+            focused: self.focused == Some(id),
         };
         let content = match self.windows.get(&id) {
             Some(Target::Main) => self.main.view(&vcx).map(Message::Main),

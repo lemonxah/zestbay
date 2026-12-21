@@ -273,6 +273,10 @@ impl Backend {
         self.order(move |engine| engine.watch(watch));
     }
 
+    pub fn plugins_edited(&self) {
+        self.order(Engine::forget_plugins);
+    }
+
     pub fn session_may_change(&self) {
         self.order(Engine::release);
     }

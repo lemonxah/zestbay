@@ -83,6 +83,7 @@ pub struct Vcx<'a> {
     pub colors: Colors,
     pub shown: &'a Shown,
     pub size: Size,
+    pub focused: bool,
 }
 
 pub fn window_icon() -> Option<window::Icon> {

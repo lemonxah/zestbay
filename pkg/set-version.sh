@@ -2,7 +2,7 @@
 set -euo pipefail
 
 VERSION="${1:?usage: pkg/set-version.sh VERSION}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9A-Za-z.]+)?$ ]] || { echo "not a version: $VERSION" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.]+)?$ ]] || { echo "not a version: $VERSION" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
 new_flake_lock() {
@@ -24,10 +24,10 @@ new_flake_lock() {
 
 sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml crates/*/Cargo.toml
 cargo update --workspace
-sed -i "s/^pkgver=.*/pkgver=$VERSION/" pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD
-sed -i "s/^Version:.*/Version:        $VERSION/" pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
+sed -i "s/^pkgver=.*/pkgver=${VERSION/-/}/" pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD
+sed -i "s/^Version:.*/Version:        $(tr - '~' <<< "$VERSION")/" pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
 
-if [[ "$VERSION" != *+* ]]; then
+if [[ "$VERSION" != *[+-]* ]]; then
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
     if new_flake_lock "$WORK"; then

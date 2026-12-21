@@ -13,6 +13,14 @@ case "$CHANNEL" in
     *)         echo "unknown channel $CHANNEL" >&2; exit 1 ;;
 esac
 
+BASE="${VERSION%%+*}+"
+LABEL="${VERSION#"$BASE"}"
+for file in *; do
+    name="${file/"$BASE"/}"
+    name="${name//\~/-}"
+    [ "$name" = "$file" ] || mv -- "$file" "$name"
+done
+
 rm -f SHA256SUMS
 sha256sum -- * > SHA256SUMS
 
@@ -33,7 +41,7 @@ $(row "Debian 12" "*-debian12_amd64.deb")
 $(row "Debian 13" "*-debian13_amd64.deb")
 $(row "Fedora" "*.rpm")
 
-Version: \`$VERSION\`
+Version: \`$LABEL\`
 Commit: $COMMIT"
 
 if ! gh release view "$CHANNEL" >/dev/null 2>&1; then
@@ -48,4 +56,4 @@ done
 
 gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$CHANNEL" -f sha="$COMMIT" -F force=true \
     || echo "::warning::GitHub did not let the $CHANNEL tag move to $COMMIT. The packages are up to date."
-gh release edit "$CHANNEL" --prerelease --latest=false --title "$NAME ($VERSION)" --notes "$NOTES"
+gh release edit "$CHANNEL" --prerelease --latest=false --title "$NAME (${LABEL#nightly.})" --notes "$NOTES"

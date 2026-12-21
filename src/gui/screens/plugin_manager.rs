@@ -20,6 +20,7 @@ use crate::ui::controller::UiSignal;
 const LIST_WIDTH: f32 = 280.0;
 const PARAM_ROW: f32 = 99.0;
 const CONFIRM_FOR: Duration = Duration::from_millis(3000);
+const SHORTEST_WAIT: Duration = Duration::from_millis(10);
 
 fn params_id() -> Id {
     Id::new("zb-plugin-manager-params")
@@ -37,7 +38,6 @@ pub enum Msg {
     Remove,
     ResetParam(usize),
     ParamMoved(usize, f32),
-    Refresh,
     ConfirmTick,
     ParamsScrolled(Viewport),
 }
@@ -148,7 +148,7 @@ impl State {
         operation::scroll_to(params_id(), AbsoluteOffset { x: None, y: Some(0.0) })
     }
 
-    fn load_plugins(&mut self, cx: &mut Cx) {
+    pub fn load_plugins(&mut self, cx: &mut Cx) {
         let changes = self.changes;
         cx.ctl().ask(
             |ctl| model::parse(&ctl.get_active_plugins_json()),
@@ -220,6 +220,7 @@ impl State {
                     cx.ctl().set_plugin_param_by_stable_id(sid, port, default as f32);
                     param.value = Some(default);
                     self.changes += 1;
+                    cx.ctl().plugins_edited();
                 }
                 Task::none()
             }
@@ -234,11 +235,8 @@ impl State {
                     cx.ctl().set_plugin_param_by_stable_id(sid, port, value);
                     param.value = Some(value as f64);
                     self.changes += 1;
+                    cx.ctl().plugins_edited();
                 }
-                Task::none()
-            }
-            Msg::Refresh => {
-                self.load_plugins(cx);
                 Task::none()
             }
             Msg::ConfirmTick => {
@@ -265,15 +263,8 @@ impl State {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
-        let refresh = iced::time::every(Duration::from_millis(500)).map(|_| Msg::Refresh);
-        if self.confirm_since.is_some() {
-            Subscription::batch([
-                refresh,
-                iced::time::every(Duration::from_millis(100)).map(|_| Msg::ConfirmTick),
-            ])
-        } else {
-            refresh
-        }
+        let left = self.confirm_since.map(|since| CONFIRM_FOR.saturating_sub(since.elapsed()).max(SHORTEST_WAIT));
+        Subscription::batch(left.map(|wait| iced::time::every(wait).map(|_| Msg::ConfirmTick)))
     }
 
     fn plugin_row<'a>(&'a self, c: Colors, index: usize, plugin: &'a ActivePlugin, width: f32) -> Element<'a, Msg> {

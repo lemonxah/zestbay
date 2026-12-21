@@ -1,11 +1,16 @@
+use std::time::{Duration, Instant};
+
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::operation::{Focusable, Operation};
 use iced::advanced::widget::{self, tree, Id, Tree, Widget};
 use iced::advanced::{mouse, overlay, Clipboard, Shell};
 use iced::keyboard::{self, key::Named, Key, Location, Modifiers};
-use iced::{Event, Length, Rectangle, Size, Task, Theme, Vector};
+use iced::{Color, Event, Length, Rectangle, Size, Task, Theme, Vector};
+use super::logic::blink_opacity;
 use crate::gui::{Element, Renderer};
+
+const BLINK_FRAME: Duration = Duration::from_millis(50);
 
 struct AnyFocused(bool);
 
@@ -273,5 +278,63 @@ impl<M: Clone> Widget<M, Theme, Renderer> for KeyCatcher<'_, M> {
 impl<'a, M: Clone + 'a> From<KeyCatcher<'a, M>> for Element<'a, M> {
     fn from(widget: KeyCatcher<'a, M>) -> Self {
         Element::new(widget)
+    }
+}
+
+pub struct Blinking<'a, M> {
+    label: Element<'a, M>,
+    color: Color,
+    since: Instant,
+}
+
+pub fn blinking<'a, M: 'a>(label: impl Into<Element<'a, M>>, color: Color, since: Instant) -> Element<'a, M> {
+    Element::new(Blinking { label: label.into(), color, since })
+}
+
+impl<M> Widget<M, Theme, Renderer> for Blinking<'_, M> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.label)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.label));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.label.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.label.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let text_color = self.color.scale_alpha(blink_opacity(self.since.elapsed().as_millis()));
+        self.label.as_widget().draw(&tree.children[0], renderer, theme, &renderer::Style { text_color }, layout, cursor, viewport);
+    }
+
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        event: &Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        if let Event::Window(iced::window::Event::RedrawRequested(at)) = event {
+            shell.request_redraw_at(*at + BLINK_FRAME);
+        }
     }
 }

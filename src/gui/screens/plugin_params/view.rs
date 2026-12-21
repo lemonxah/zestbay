@@ -7,7 +7,7 @@ use iced::widget::{
 use iced::{Border, Color, Font, Length, Padding};
 use crate::gui::Element;
 
-use super::hooks::{focus_watch, key_catcher};
+use super::hooks::{blinking, focus_watch, key_catcher};
 use super::logic::{self, KeyBindingInfo, Param};
 use super::{copy_id, value_id, Msg, OpenMenu, State, FILTER_ID, TOP_ID};
 use crate::gui::screen::Vcx;
@@ -391,18 +391,8 @@ fn param_row<'a>(s: &'a State, c: Colors, index: usize, p: &'a Param) -> Element
             "Press a key\u{2026}"
         };
         let base = if capturing { c.accent } else { c.sig_midi };
-        let elapsed = s.blink_now.saturating_duration_since(s.blink_start).as_millis();
-        let alpha = logic::blink_opacity(elapsed);
-        top = top.push(
-            text(label)
-                .font(MONO)
-                .size(size::BADGE)
-                .color(Color {
-                    a: base.a * alpha,
-                    ..base
-                })
-                .wrapping(text::Wrapping::None),
-        );
+        let label = text(label).font(MONO).size(size::BADGE).wrapping(text::Wrapping::None);
+        top = top.push(blinking(label, base, s.blink_start));
     }
     let shown = s
         .edits

@@ -50,10 +50,10 @@ OUT="${APPIMAGE_OUT:-target/appimage}"
 WORK="$(realpath -m "$TARGET_DIR/appimage-work")"
 APPDIR="$WORK/AppDir"
 ZESTINS_BUILD="$(realpath -m "$TARGET_DIR/zestins-appimage")"
-NAME="zestbay-$VERSION-x86_64.AppImage"
+NAME="zestbay-${VERSION#*+}-x86_64.AppImage"
 CHANNEL=latest
-[[ "$VERSION" == *+* ]] && CHANNEL=nightly
-[[ "$VERSION" == *+dev.* ]] && CHANNEL=dev-build
+[[ "$VERSION" == *+nightly.* ]] && CHANNEL=nightly
+[[ "$VERSION" == *-dev.* ]] && CHANNEL=dev-build
 
 cargo build --workspace --release --locked
 make -C zestins BUILD="$ZESTINS_BUILD"

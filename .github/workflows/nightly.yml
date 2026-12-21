@@ -30,8 +30,8 @@ jobs:
         run: |
           commit=$(git rev-parse HEAD)
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          base=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
-          echo "version=$base+nightly.$(date -u +%Y%m%d).${commit::7}" >> "$GITHUB_OUTPUT"
+          latest=$(gh release view --json tagName --jq .tagName)
+          echo "version=${latest#v}+nightly.$(date -u +%Y%m%d).${commit::7}" >> "$GITHUB_OUTPUT"
           notes=$(gh release view nightly --json body --jq .body 2>/dev/null || true)
           if grep -qF "Commit: $commit" <<< "$notes"; then
             echo "Nothing new on dev since the last nightly" >> "$GITHUB_STEP_SUMMARY"

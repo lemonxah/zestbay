@@ -27,7 +27,7 @@ if [ "${1:-}" = "--container" ]; then
     exit 0
 fi
 
-VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/; s/-/~/')
 ARCH=$(dpkg --print-architecture)
 PKG_NAME="zestbay"
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
