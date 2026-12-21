@@ -6104,6 +6104,7 @@ dependencies = [
  "ureq",
  "uuid",
  "vst3",
+ "x11rb",
  "zbus",
  "zestbay-core",
  "zestbay-ctl",
