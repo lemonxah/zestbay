@@ -73,27 +73,44 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       ref: ${{ needs.plan.outputs.commit }}
 
-  publish:
-    name: Replace the nightly release
-    needs: [plan, appimage, deb, rpm]
-    runs-on: ubuntu-24.04
+  publish-appimage:
+    name: Publish AppImage
+    needs: [plan, appimage]
+    if: ${{ !cancelled() && needs.appimage.result == 'success' }}
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: .github/scripts
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: nightly
+      kind: appimage
+      artifacts: appimage
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
 
-      - uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/nightly
+  publish-deb:
+    name: Publish Debian
+    needs: [plan, deb, publish-appimage]
+    if: ${{ !cancelled() && needs.deb.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: nightly
+      kind: deb
+      artifacts: '{deb-*,executables-*}'
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
 
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          COMMIT: ${{ needs.plan.outputs.commit }}
-        run: |
-          mkdir "$RUNNER_TEMP/flat"
-          find "$RUNNER_TEMP/nightly" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
-          .github/scripts/publish-prerelease.sh nightly "$RUNNER_TEMP/flat"
+  publish-rpm:
+    name: Publish Fedora
+    needs: [plan, rpm, publish-deb]
+    if: ${{ !cancelled() && needs.rpm.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: nightly
+      kind: rpm
+      artifacts: rpm-*
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
