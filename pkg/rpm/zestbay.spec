@@ -1,5 +1,5 @@
 Name:           zestbay
-Version:        1.6.4
+Version:        1.6.5
 Release:        1%{?dist}
 Summary:        PipeWire patchbay and audio routing manager
 
