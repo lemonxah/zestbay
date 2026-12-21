@@ -47,6 +47,23 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: pkg/set-version.sh "$VERSION"
 
+      - name: Choose the build cache
+        id: cache
+        if: inputs.version != ''
+        run: pkg/ci-cache.sh plan "appimage-ubuntu-22.04"
+
+      - name: Restore compiled libraries
+        if: inputs.version != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.cache.outputs.dir }}
+          key: ${{ steps.cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
+
+      - name: Note when the build starts
+        if: inputs.version != ''
+        run: pkg/ci-cache.sh start "${{ steps.cache.outputs.dir }}"
+
       - name: Build AppImage
         run: pkg/appimage/build-appimage.sh
 
@@ -58,6 +75,19 @@ jobs:
             target/appimage/*.AppImage.zsync
           if-no-files-found: error
           retention-days: ${{ inputs.version != '' && 14 || 0 }}
+
+      - name: Keep only the compiled libraries
+        id: trim
+        if: inputs.version != ''
+        run: pkg/ci-cache.sh trim "${{ steps.cache.outputs.dir }}"
+
+      - name: Save compiled libraries
+        if: steps.trim.outputs.changed == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.cache.outputs.dir }}
+          key: ${{ steps.cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
 
   publish:
     name: Attach AppImage to release

@@ -23,6 +23,8 @@ if [ "${1:-}" = "--container" ]; then
     [[ "$ENGINE" == *docker ]] && USER_ARGS=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
     "$ENGINE" run --rm "${USER_ARGS[@]}" \
         -v "$PROJECT_DIR:/src:Z" -w /src \
+        -e CARGO_TARGET_DIR="/src/target/rpm-${IMAGE//[:\/]/-}" \
+        -e CARGO_HOME="/src/target/rpm-${IMAGE//[:\/]/-}/cargo-home" \
         "$TAG" pkg/rpm/build-rpm.sh
     exit 0
 fi
@@ -45,7 +47,7 @@ tar -czf "$RPMBUILD_DIR/SOURCES/zestbay-${VERSION}.tar.gz" \
 
 cp "$SCRIPT_DIR/zestbay.spec" "$RPMBUILD_DIR/SPECS/"
 
-rpmbuild --define "_topdir $RPMBUILD_DIR" -bb "$RPMBUILD_DIR/SPECS/zestbay.spec"
+rpmbuild --define "_topdir $RPMBUILD_DIR" --define "cargo_target ${CARGO_TARGET_DIR:-target}" -bb "$RPMBUILD_DIR/SPECS/zestbay.spec"
 
 echo ""
 echo "RPM built in: $RPMBUILD_DIR/RPMS/"

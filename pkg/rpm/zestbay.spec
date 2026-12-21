@@ -1,3 +1,6 @@
+%global debug_package %{nil}
+%{!?cargo_target:%global cargo_target target}
+
 Name:           zestbay
 Version:        1.6.5
 Release:        1%{?dist}
@@ -44,21 +47,22 @@ routing audio and MIDI between applications and devices.
 
 %build
 export RUSTUP_TOOLCHAIN=stable
-export CARGO_TARGET_DIR=target
+export CARGO_TARGET_DIR=%{cargo_target}
+export RUSTFLAGS="${RUSTFLAGS/-Cdebuginfo=2/-Cdebuginfo=0}"
 cargo build --workspace --release
 
 %install
-install -Dm755 target/release/%{name} %{buildroot}%{_bindir}/%{name}
-install -Dm755 target/release/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge
-install -Dm755 target/release/zestbay-plugin-host %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
+install -Dm755 %{cargo_target}/release/%{name} %{buildroot}%{_bindir}/%{name}
+install -Dm755 %{cargo_target}/release/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge
+install -Dm755 %{cargo_target}/release/zestbay-plugin-host %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
 install -Dm644 zestbay.desktop %{buildroot}%{_datadir}/applications/zestbay.desktop
-target/release/%{name} --completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/%{name}
-target/release/%{name} --completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
-target/release/%{name} --completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
-install -Dm755 target/release/zbctl %{buildroot}%{_bindir}/zbctl
-target/release/zbctl completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/zbctl
-target/release/zbctl completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_zbctl
-target/release/zbctl completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/zbctl.fish
+%{cargo_target}/release/%{name} --completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/%{name}
+%{cargo_target}/release/%{name} --completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
+%{cargo_target}/release/%{name} --completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
+install -Dm755 %{cargo_target}/release/zbctl %{buildroot}%{_bindir}/zbctl
+%{cargo_target}/release/zbctl completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/zbctl
+%{cargo_target}/release/zbctl completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_zbctl
+%{cargo_target}/release/zbctl completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/zbctl.fish
 install -Dm644 images/logo/zestbay-launcher.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/zestbay.svg
 install -Dm644 images/zesticon.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay.png
 install -Dm644 images/zesttray.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/zestbay-tray.png

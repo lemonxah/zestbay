@@ -31,7 +31,20 @@ jobs:
           fi
           version="$next-dev.$(date -u +%Y%m%d).g${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. The newest build of dev is also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/dev-build" >> "$GITHUB_STEP_SUMMARY"
+          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. They are also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases?q=tag%3Adev-build" >> "$GITHUB_STEP_SUMMARY"
+
+  announce:
+    name: Create the release
+    needs: plan
+    if: github.ref == 'refs/heads/dev'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: dev-build
+      kind: start
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ github.sha }}
 
   appimage:
     name: AppImage
@@ -65,7 +78,7 @@ jobs:
 
   publish-appimage:
     name: Publish AppImage
-    needs: [plan, appimage]
+    needs: [plan, announce, appimage]
     if: ${{ !cancelled() && needs.appimage.result == 'success' && github.ref == 'refs/heads/dev' }}
     permissions:
       contents: write

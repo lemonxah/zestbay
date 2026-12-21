@@ -22,6 +22,7 @@ if [ "${1:-}" = "--container" ]; then
     "$ENGINE" run --rm "${USER_ARGS[@]}" \
         -v "$PROJECT_DIR:/src:Z" -w /src \
         -e CARGO_TARGET_DIR="/src/target/deb-${IMAGE//[:\/]/-}" \
+        -e CARGO_HOME="/src/target/deb-${IMAGE//[:\/]/-}/cargo-home" \
         -e DEB_SUFFIX="${IMAGE//[:\/]/}" \
         "$TAG" pkg/deb/build-deb.sh
     exit 0

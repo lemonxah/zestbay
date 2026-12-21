@@ -39,6 +39,7 @@ if [ "${ZESTBAY_APPIMAGE_INNER:-}" != 1 ]; then
         -v "$PROJECT_DIR:/src:Z" -w /src \
         -e ZESTBAY_APPIMAGE_INNER=1 \
         -e CARGO_TARGET_DIR="/src/target/appimage-$SLUG" \
+        -e CARGO_HOME="/src/target/appimage-$SLUG/cargo-home" \
         -e APPIMAGE_OUT=/src/target/appimage \
         "$TAG" pkg/appimage/build-appimage.sh
     exit 0
@@ -51,9 +52,8 @@ WORK="$(realpath -m "$TARGET_DIR/appimage-work")"
 APPDIR="$WORK/AppDir"
 ZESTINS_BUILD="$(realpath -m "$TARGET_DIR/zestins-appimage")"
 NAME="zestbay-${VERSION#*+}-x86_64.AppImage"
-CHANNEL=latest
-[[ "$VERSION" == *+nightly.* ]] && CHANNEL=nightly
-[[ "$VERSION" == *-dev.* ]] && CHANNEL=dev-build
+UPDATES=()
+[[ "$VERSION" == *[+-]* ]] || UPDATES=(-u "gh-releases-zsync|lemonxah|zestbay|latest|zestbay-*-x86_64.AppImage.zsync")
 
 cargo build --workspace --release --locked
 make -C zestins BUILD="$ZESTINS_BUILD"
@@ -143,7 +143,7 @@ install -m755 "$SCRIPT_DIR/AppRun" "$APPDIR/AppRun"
 rm -f "$OUT/$NAME" "$OUT/$NAME.zsync"
 (cd "$OUT" && ARCH=x86_64 VERSION="$VERSION" appimagetool \
     --runtime-file /opt/runtime-x86_64 \
-    -u "gh-releases-zsync|lemonxah|zestbay|$CHANNEL|zestbay-*-x86_64.AppImage.zsync" \
+    "${UPDATES[@]}" \
     "$APPDIR" "$NAME")
 
 echo ""
