@@ -55,11 +55,13 @@ cargo build --workspace --release
 install -Dm755 %{cargo_target}/release/%{name} %{buildroot}%{_bindir}/%{name}
 install -Dm755 %{cargo_target}/release/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge
 install -Dm755 %{cargo_target}/release/zestbay-plugin-host %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
+strip %{buildroot}%{_bindir}/%{name} %{buildroot}%{_prefix}/lib/%{name}/zestbay-ui-bridge %{buildroot}%{_prefix}/lib/%{name}/zestbay-plugin-host
 install -Dm644 zestbay.desktop %{buildroot}%{_datadir}/applications/zestbay.desktop
 %{cargo_target}/release/%{name} --completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/%{name}
 %{cargo_target}/release/%{name} --completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_%{name}
 %{cargo_target}/release/%{name} --completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/%{name}.fish
 install -Dm755 %{cargo_target}/release/zbctl %{buildroot}%{_bindir}/zbctl
+strip %{buildroot}%{_bindir}/zbctl
 %{cargo_target}/release/zbctl completions bash | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/bash-completion/completions/zbctl
 %{cargo_target}/release/zbctl completions zsh | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/zsh/site-functions/_zbctl
 %{cargo_target}/release/zbctl completions fish | install -Dm644 /dev/stdin %{buildroot}%{_datadir}/fish/vendor_completions.d/zbctl.fish
