@@ -32,13 +32,26 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           latest=$(gh release view --json tagName --jq .tagName)
           echo "version=${latest#v}+nightly.$(date -u +%Y%m%d).${commit::7}" >> "$GITHUB_OUTPUT"
-          notes=$(gh release view nightly --json body --jq .body 2>/dev/null || true)
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("nightly")) | .body')
           if grep -qF "Commit: $commit" <<< "$notes"; then
             echo "Nothing new on dev since the last nightly" >> "$GITHUB_STEP_SUMMARY"
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+
+  announce:
+    name: Create the release
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: nightly
+      kind: start
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ needs.plan.outputs.commit }}
 
   appimage:
     name: AppImage
@@ -75,7 +88,7 @@ jobs:
 
   publish-appimage:
     name: Publish AppImage
-    needs: [plan, appimage]
+    needs: [plan, announce, appimage]
     if: ${{ !cancelled() && needs.appimage.result == 'success' }}
     permissions:
       contents: write
