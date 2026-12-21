@@ -1,5 +1,4 @@
 version := `grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/'`
-manifests := "Cargo.toml crates/ui-bridge/Cargo.toml crates/ui-toolkit/Cargo.toml crates/zestbay-core/Cargo.toml crates/zestbay-ctl/Cargo.toml"
 
 [doc('Show current version')]
 current:
@@ -7,12 +6,7 @@ current:
 
 [doc('Bump version: just bump 0.3.0')]
 bump new_version:
-    sed -i '0,/^version = ".*"/s//version = "{{new_version}}"/' {{manifests}}
-    cargo update --workspace
-    nix flake update --flake ./pkg/nix
-    sed -i 's/^pkgver=.*/pkgver={{new_version}}/' pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD
-    sed -i 's/^Version:.*/Version:        {{new_version}}/' pkg/rpm/zestbay.spec pkg/rpm/zestins.spec
-    @echo "Bumped to {{new_version}}"
+    pkg/set-version.sh {{new_version}}
 
 [doc('Run all tests')]
 test:
@@ -43,24 +37,11 @@ install: build
     @echo "Installed"
     @echo "KDE keeps loaded icons in memory: run 'systemctl --user restart plasma-plasmashell' (or log out and in) to see a new icon."
 
-[doc('Test, bump, commit, tag, push, and upload to the PPA. Stops before changing anything if a test fails. Optional message: just release 0.5.0 "fix remapping"')]
+[doc('Run on dev: test, bump the version, push and open the pull request into main. Merging it makes GitHub tag, release and build the packages. Optional message: just release 0.5.0 "fix remapping"')]
 release new_version msg="":
-    @git diff --quiet HEAD || { echo "There are uncommitted changes. Commit them first: the tests run on the files on disk, but the release is made from what is committed."; exit 1; }
-    pkg/deb/release-ppa.sh --dry-run >/dev/null
-    just preflight
-    just bump {{new_version}}
-    git add {{manifests}} Cargo.lock pkg/zestbay/PKGBUILD pkg/zestins/PKGBUILD pkg/rpm/zestbay.spec pkg/rpm/zestins.spec pkg/nix/flake.lock
-    if git diff --cached --quiet; then \
-        echo "Version bump already committed; continuing release"; \
-    else \
-        git commit -m "v{{new_version}}{{ if msg != "" { ": " + msg } else { "" } }}"; \
-    fi
-    git tag -a "v{{new_version}}" -m "v{{new_version}}{{ if msg != "" { ": " + msg } else { "" } }}"
-    git push && git push --tags
-    gh release create "v{{new_version}}" --generate-notes
-    just ppa
+    pkg/release.sh {{quote(new_version)}} {{quote(msg)}}
 
-[doc('Build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
+[doc('Run on main after the release: build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
 ppa *options:
     pkg/deb/release-ppa.sh {{options}}
 

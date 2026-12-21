@@ -13,9 +13,10 @@ use iced::{Border, Color, Event, Length, Padding, Point, Rectangle, Size, Vector
 use crate::gui::Element;
 
 use super::flow::FlowStyle;
+use super::meters::{MeterClock, meter_every};
 use super::paint::{fade, tip_size, GRID_DOT, TIP_SIZE};
 use super::pen::{Ink, Pen};
-use super::redraw::Part;
+use super::redraw::{Cause, Part};
 use super::types::NodeData;
 use super::{GraphEvent, GraphView, Tip};
 use crate::gui::theme::{radius, size};
@@ -33,6 +34,8 @@ struct State {
     inside: bool,
     last_click: Option<(Instant, Point, mouse::Button)>,
     last_pos: Option<Point>,
+    flow_at: Option<Instant>,
+    meters: MeterClock,
 }
 
 impl State {
@@ -44,6 +47,7 @@ impl State {
 pub struct Canvas<'a> {
     graph: &'a GraphView,
     now: Instant,
+    frame_every: Duration,
     outdated: bool,
 }
 
@@ -163,6 +167,21 @@ where
                     shell.capture_event();
                 }
             }
+            Event::Window(iced::window::Event::RedrawRequested(at)) => {
+                if state.flow_at.take_if(|due| *due <= *at).is_some() {
+                    self.graph.redraws.asked(Cause::Flow, *at);
+                }
+                state.flow_at = self.graph.flow_runs_alone(*at).then(|| *at + self.frame_every);
+                let live = &self.graph.meter_levels;
+                if !self.graph.meters_in_view() {
+                    state.meters.stop(live);
+                } else if state.meters.look(live, *at, meter_every(&self.graph.meter_speed), self.frame_every) {
+                    self.graph.redraws.asked(Cause::Meters, *at);
+                }
+                for next in [state.flow_at, state.meters.due()].into_iter().flatten() {
+                    shell.request_redraw_at(next);
+                }
+            }
             Event::Window(iced::window::Event::Unfocused) => {
                 state.pressed = 0;
                 shell.publish(Message::from(GraphEvent::FocusLost));
@@ -277,9 +296,9 @@ where
                 r.with_translation(origin, |r| {
                     if g.flow_style == FlowStyle::Dots || on_cpu {
                         let mut f = Frame::new(r, size);
-                        g.draw_flow_dots(&mut f, now);
+                        g.draw_flow_dots(&mut f, drawn_at);
                         r.draw_geometry(f.into_geometry());
-                    } else if let Some(mesh) = g.flow_mesh(size, now) {
+                    } else if let Some(mesh) = g.flow_mesh(size, drawn_at) {
                         r.draw_mesh(mesh);
                     }
                 });
@@ -380,11 +399,11 @@ fn tip_layer<'a, Message: 'a>(graph: &GraphView, tip: &Tip, now: Instant) -> Opt
     Some(at(tooltip_box(graph, &tip.text, 1.0), tip.at.x, tip.at.y))
 }
 
-pub fn view<'a, Message>(graph: &'a GraphView, now: Instant) -> Element<'a, Message>
+pub fn view<'a, Message>(graph: &'a GraphView, now: Instant, frame_every: Duration) -> Element<'a, Message>
 where
     Message: Clone + From<GraphEvent> + 'static,
 {
-    let mut layers: Vec<Element<'a, Message>> = vec![Canvas { graph, now, outdated: false }.into()];
+    let mut layers: Vec<Element<'a, Message>> = vec![Canvas { graph, now, frame_every, outdated: false }.into()];
     let toast_alpha = graph.toast_alpha(now);
     if let Some(toast) = &graph.toast
         && toast_alpha > 0.0
@@ -448,6 +467,7 @@ mod tests {
     use crate::gui::graph::types::{LinkData, PortData};
     use crate::gui::theme::Colors;
 
+    const FLOW_EVERY: Duration = Duration::from_millis(33);
     const VIEW: Size = Size::new(860.0, 200.0);
 
     fn three_cards() -> GraphView {
@@ -483,7 +503,7 @@ mod tests {
     }
 
     fn picture(g: &GraphView, renderer: &mut crate::gui::Renderer, now: Instant) -> Vec<u8> {
-        let mut ui = UserInterface::build(view::<GraphEvent>(g, now), VIEW, Cache::new(), renderer);
+        let mut ui = UserInterface::build(view::<GraphEvent>(g, now, FLOW_EVERY), VIEW, Cache::new(), renderer);
         let style = renderer::Style { text_color: Color::WHITE };
         ui.draw(renderer, &iced::Theme::Dark, &style, mouse::Cursor::Unavailable);
         drop(ui);
@@ -595,7 +615,7 @@ mod tests {
         let mut reported = |events: &[Event]| {
             let mut messages: Vec<GraphEvent> = Vec::new();
             let mut ui =
-                UserInterface::build(view(&graph, Instant::now()), Size::new(800.0, 600.0), std::mem::take(&mut cache), &mut renderer);
+                UserInterface::build(view(&graph, Instant::now(), FLOW_EVERY), Size::new(800.0, 600.0), std::mem::take(&mut cache), &mut renderer);
             let cursor = mouse::Cursor::Available(Point::new(300.0, 300.0));
             let _ = ui.update(events, cursor, &mut renderer, &mut clipboard::Null, &mut messages);
             cache = ui.into_cache();
@@ -615,7 +635,7 @@ mod tests {
         let step = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
         let wheel = Event::Mouse(mouse::Event::WheelScrolled { delta: step });
         let mut messages: Vec<GraphEvent> = Vec::new();
-        let mut ui = UserInterface::build(view(&graph, Instant::now()), Size::new(800.0, 600.0), Cache::new(), &mut renderer);
+        let mut ui = UserInterface::build(view(&graph, Instant::now(), FLOW_EVERY), Size::new(800.0, 600.0), Cache::new(), &mut renderer);
         let _ = ui.update(
             &[moved(100.0, 50.0), wheel.clone(), moved(700.0, 400.0), wheel],
             mouse::Cursor::Available(Point::new(700.0, 400.0)),

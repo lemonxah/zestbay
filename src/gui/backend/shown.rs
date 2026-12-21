@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::gui::graph::meters::LiveLevels;
 use crate::gui::graph::subgraphs::{self, SubgraphInfo};
 use crate::gui::graph::types::{BlockedPair, LinkData, NodeData, PortData, PresetInfo};
 use crate::gui::graph_ui::menus::TrayOptions;
@@ -103,7 +104,7 @@ pub struct Shown {
     pub themes: Arc<Vec<CustomTheme>>,
     pub cpu_history: Arc<Vec<f64>>,
     pub flowing: Arc<HashSet<u32>>,
-    pub levels: Arc<HashMap<u32, Vec<f32>>>,
+    pub levels: Arc<LiveLevels>,
 }
 
 pub fn parse<T: DeserializeOwned + Default>(text: &str) -> T {

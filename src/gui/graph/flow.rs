@@ -194,6 +194,14 @@ impl GraphView {
         level * level * (3.0 - 2.0 * level)
     }
 
+    pub fn flow_fading(&self) -> bool {
+        self.flow_paths.iter().any(|path| !self.flows(path.id) || self.flow_levels.get(&path.id).is_none_or(|level| *level < 1.0))
+    }
+
+    pub fn flow_runs_alone(&self, now: Instant) -> bool {
+        self.flow_in_view() && !self.flow_fading() && !self.animating(now)
+    }
+
     pub fn step_flow(&mut self, now: Instant) {
         let before = self.flow_stepped.replace(now).unwrap_or(now);
         let passed = now.duration_since(before).as_secs_f32().min(LONGEST_STEP);
@@ -210,7 +218,7 @@ impl GraphView {
             self.flow_levels.retain(|_, level| *level > 0.0);
             self.flow_paths = self.compute_flow_paths();
         }
-        if self.flow_paths.is_empty() {
+        if !self.flow_fading() {
             self.flow_stepped = None;
         }
     }
@@ -224,7 +232,7 @@ impl GraphView {
             let (Some(a), Some(b)) = (self.port_positions.get(&link.output_port_id), self.port_positions.get(&link.input_port_id)) else {
                 continue;
             };
-            if self.is_snap_internal(a, b) {
+            if self.is_snap_internal(a, b) || self.link_wires(link).is_some() {
                 continue;
             }
             let wid = WireId::Link(link.id);
@@ -368,12 +376,12 @@ impl GraphView {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::gui::graph::types::PortPos;
     use crate::gui::theme::Colors;
 
-    fn graph(style: FlowStyle) -> GraphView {
+    pub fn graph(style: FlowStyle) -> GraphView {
         let mut g = GraphView::new(Colors::resolve("zest", true));
         g.flow = true;
         g.flow_style = style;

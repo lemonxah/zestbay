@@ -1,8 +1,8 @@
 [package]
 name = "zestbay"
-version = "1.6.4"
+version = "1.6.5"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.97"
 description = "A PipeWire patchbay application"
 authors = ["Ryno Kotze <lemon.xah@gmail.com>"]
 license = "MIT"

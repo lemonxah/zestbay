@@ -180,9 +180,6 @@ impl State {
         if !Arc::ptr_eq(&before.flowing, &now.flowing) {
             self.graph.set_flowing((*now.flowing).clone());
         }
-        if !Arc::ptr_eq(&before.levels, &now.levels) {
-            self.graph.meter_levels = (*now.levels).clone();
-        }
         self.settle(cx);
     }
 
@@ -216,6 +213,10 @@ impl State {
         }
         if let Some(v) = pref_bool(&prefs, "flow") {
             g.set_flow(v);
+        }
+        g.meter_levels = cx.shown.levels.clone();
+        if let Some(v) = pref_str(&prefs, "meter_speed") {
+            g.meter_speed = v;
         }
         if let Some(v) = pref_str(&prefs, "flow_style") {
             g.flow_style = FlowStyle::from_key(&v);
@@ -345,7 +346,7 @@ impl State {
         match shown {
             Sight::Hidden => None,
             _ if self.graph.animating(now) => Some(PULSE_FRAME),
-            _ if !self.graph.flow_in_view() => None,
+            _ if !(self.graph.flow_in_view() && self.graph.flow_fading()) => None,
             Sight::Background => Some(BACKGROUND_FRAME),
             Sight::Focused => Some(FLOW_FRAME),
         }
@@ -354,7 +355,7 @@ impl State {
     pub fn cause(&self, msg: &Msg) -> Cause {
         match msg {
             Msg::Beat(now) if self.graph.animating(*now) => Cause::Pulse,
-            Msg::Beat(_) if self.graph.flow_in_view() => Cause::Flow,
+            Msg::Beat(_) if self.graph.flow_fading() => Cause::Flow,
             Msg::Beat(now) if self.graph.next_deadline(*now).is_some_and(|at| at <= *now) => Cause::Timer,
             Msg::Beat(_) => Cause::Timer,
             Msg::Graph(GraphEvent::Bounds(_) | GraphEvent::FocusLost | GraphEvent::DrawnBy { .. }) => Cause::Window,
@@ -613,6 +614,7 @@ impl State {
                     colors: cx.colors,
                     shown: cx.shown,
                     size: Size::new(1280.0, 800.0),
+                    focused: true,
                 };
                 let bar = toolbar::layout(vcx.size.width, &toolbar::widths(self, &vcx));
                 toolbar::menu(self, &vcx, &bar, kind).entries
@@ -684,7 +686,7 @@ impl State {
         let bar = toolbar::layout(window_size.width, &toolbar::widths(self, vcx));
         let over_canvas = self.ui.over_canvas(&self.graph, vcx).map(|layer| layer.map(Msg::Ui));
         let auto_layout = self.graph.auto_layout_all_dialog.then(|| self.auto_layout_dialog(c));
-        let canvas = graph::widget::view(&self.graph, Instant::now());
+        let canvas = graph::widget::view(&self.graph, Instant::now(), if vcx.focused { FLOW_FRAME } else { BACKGROUND_FRAME });
         let redraws = self
             .graph
             .redraws

@@ -248,9 +248,8 @@ fn render_screenshots() {
     cpu.send(Message::CpuOverlay(cpu_overlay::Msg::ToggleMeters));
     for _ in 0..CPU_SAMPLES {
         std::thread::sleep(Duration::from_millis(250));
-        cpu.send(Message::CpuOverlay(cpu_overlay::Msg::Refresh));
+        cpu.app.settle();
     }
-    cpu.send(Message::CpuOverlay(cpu_overlay::Msg::Frame));
     cpu.shoot("cpu-usage");
 
     studio.screen(&LIGHT, Window::Preferences).shoot("preferences");

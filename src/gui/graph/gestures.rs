@@ -112,6 +112,7 @@ impl GraphView {
             Button::Params => cx.act(Action::OpenPluginParams(hit.node_id)),
             Button::Preset => self.open_preset_menu(hit.node_id, cx),
             Button::PresetSave => self.open_preset_save(hit.node_id, cx),
+            Button::Card(spot) => self.press_card_button(hit.node_id, spot, pos, cx),
             Button::Open => self.enter_subgraph(&hit.subgraph_id, cx),
             Button::SgBypass => {
                 cx.ctl().set_subgraph_bypass(hit.subgraph_id.clone(), !hit.bypassed);

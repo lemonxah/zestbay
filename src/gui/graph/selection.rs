@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{ContextRequest, GraphView};
-use crate::gui::backend::desk::{Chosen, Deletion};
+use crate::gui::backend::desk::{Chosen, Delete, Deletion};
 use crate::gui::backend::landing::Aim;
 use crate::gui::screen::Cx;
 
@@ -54,11 +54,13 @@ impl GraphView {
         match answer {
             Deletion::Nothing => {}
             Deletion::Done => self.clear_selection(),
-            Deletion::Confirm(plan) => {
-                self.delete_plan = Some(*plan);
-                self.context_request = Some(ContextRequest::DeleteSelection);
-            }
+            Deletion::Confirm(plan) => self.confirm_delete(*plan),
         }
+    }
+
+    pub fn confirm_delete(&mut self, plan: Delete) {
+        self.delete_plan = Some(plan);
+        self.context_request = Some(ContextRequest::DeleteSelection);
     }
 
     pub fn cancel_delete(&mut self) {

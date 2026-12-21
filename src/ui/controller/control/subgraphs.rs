@@ -8,6 +8,8 @@ impl AppController {
             "id": def.id,
             "name": def.name,
             "parent": def.parent.as_deref().and_then(|p| sgs.find(p)).map(|p| p.name.clone()),
+            "inputs": def.inputs,
+            "outputs": def.outputs,
             "bypassed": def.bypassed,
             "bypassedAbove": sgs.bypassed_above(&def.id),
             "off": def.off,

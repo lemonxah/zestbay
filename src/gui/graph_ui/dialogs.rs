@@ -4,6 +4,7 @@ use iced::{Length, Padding, Task};
 use crate::gui::Element;
 
 use super::{Msg, State, FIELD_ID};
+use crate::gui::backend::desk::Delete;
 use crate::gui::graph::history::counted;
 use crate::gui::graph::subgraphs::{SubgraphDialogMode, SubgraphDialogRequest};
 use crate::gui::graph::GraphView;
@@ -206,6 +207,17 @@ impl Dialog {
             _ => None,
         }
     }
+}
+
+fn delete_note(plan: &Delete) -> String {
+    let mut notes = Vec::new();
+    if !plan.hide.is_empty() {
+        notes.push("Hidden nodes keep working and stay hidden after a restart. The warning triangle at the top right of the graph lists them and brings them back.");
+    }
+    if plan.removes_for_good() {
+        notes.push("Removing can\u{2019}t be undone.");
+    }
+    notes.join("\n")
 }
 
 pub(super) fn reject(state: &mut State, graph: &mut GraphView) {
@@ -481,13 +493,14 @@ pub(super) fn view<'a>(dialog: &'a Dialog, graph: &'a GraphView, vcx: &Vcx<'a>) 
                 .width(400.0)
         }
         Dialog::DeleteSelection => {
+            let plan = graph.delete_plan.as_ref();
             let mut col = column![].spacing(6).width(Length::Fill);
-            for line in graph.delete_plan.iter().flat_map(|plan| &plan.lines) {
+            for line in plan.iter().flat_map(|plan| &plan.lines) {
                 col = col.push(body_text(c, format!("\u{2022}  {line}")));
             }
             col = col.push(
                 container(
-                    text("Removing can\u{2019}t be undone.")
+                    text(plan.map(delete_note).unwrap_or_default())
                         .size(size::BODY)
                         .font(SANS)
                         .color(c.text_muted)
@@ -495,8 +508,13 @@ pub(super) fn view<'a>(dialog: &'a Dialog, graph: &'a GraphView, vcx: &Vcx<'a>) 
                 )
                 .padding(Padding { top: 6.0, ..Padding::ZERO }),
             );
-            let (label, on) = primary("Delete");
-            DialogSpec::new("Delete selection?", col).primary(label, on).width(420.0)
+            let (title, action) = match plan.filter(|plan| plan.only_hides()).map(|plan| plan.hide.len()) {
+                Some(1) => ("Hide node?", "Hide"),
+                Some(_) => ("Hide nodes?", "Hide"),
+                None => ("Delete selection?", "Delete"),
+            };
+            let (label, on) = primary(action);
+            DialogSpec::new(title, col).primary(label, on).width(420.0)
         }
         Dialog::Rename { name, .. } => {
             let (label, on) = primary("Rename");

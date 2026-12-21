@@ -137,6 +137,7 @@ impl AppController {
             Request::ExtensionMenu { items, inline } => self.as_mut().control_extension_menu(conn, items, inline),
             Request::ExtensionNodeMenu { items } => self.as_mut().control_extension_node_menu(conn, items),
             Request::ExtensionActions { actions } => self.as_mut().control_extension_actions(conn, actions),
+            Request::ExtensionCards { cards } => self.as_mut().control_extension_cards(conn, cards),
             Request::Extensions => self.as_mut().control_extensions(),
             Request::ExtensionSet { extension, state } => self.as_mut().control_extension_set(&extension, state),
             Request::ExtensionRestart { extension } => self.as_mut().control_extension_restart(&extension),

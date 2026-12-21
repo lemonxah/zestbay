@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod ext;
 
-pub use ext::{ActionDef, MenuItem, MenuKind, NodeKind, NodeMenuItem};
+pub use ext::{
+    ActionDef, Card, CardAction, CardBadge, CardHide, CardPart, CardPartKind, CardWires, MenuItem, MenuKind, NodeKind,
+    NodeMenuItem, NodeRef, Tone,
+};
 
 pub const CONFIG_DIR_ENV: &str = "ZESTBAY_CONFIG_DIR";
 pub const SOCKET_ENV: &str = "ZESTBAY_SOCKET";
@@ -276,6 +279,10 @@ pub enum Request {
         #[serde(default)]
         actions: Vec<ActionDef>,
     },
+    ExtensionCards {
+        #[serde(default)]
+        cards: Vec<Card>,
+    },
     Extensions,
     ExtensionSet {
         extension: String,
@@ -365,6 +372,7 @@ impl Request {
                 | Request::ExtensionMenu { .. }
                 | Request::ExtensionNodeMenu { .. }
                 | Request::ExtensionActions { .. }
+                | Request::ExtensionCards { .. }
                 | Request::Notify { .. }
         )
     }

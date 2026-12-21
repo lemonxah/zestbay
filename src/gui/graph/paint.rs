@@ -7,10 +7,11 @@ use iced::widget::canvas::path::Builder;
 use iced::widget::canvas::{LineCap, LineDash, LineJoin, Path, Stroke};
 use crate::gui::Frame;
 use iced::widget::text::Alignment;
+use zestbay_ctl::{CardHide, CardWires};
 use iced::{Color, Font, Point, Rectangle, Size, Vector};
 
 use super::meters::{level_fraction, meter_clip_frac, meter_hot_frac, DockFrame, MeterFrame, DOCK_BAR_H, DOCK_BAR_W};
-use super::nodes::{node_title, port_font, subgraph_count_tag, tag_font, title_font};
+use super::nodes::{port_font, subgraph_count_tag, tag_font, title_font};
 use super::pen::Pen;
 use super::types::{BlockGeom, Button, FooterKey, NodeData, NodeLayout, PortData, PortPos, VolKind, WireId};
 use super::wires::WirePaint;
@@ -54,7 +55,7 @@ pub(super) fn circle(c: Point, r: f32) -> Path {
     Path::circle(c, r.max(0.0))
 }
 
-fn stroke(color: Color, width: f32) -> Stroke<'static> {
+pub(super) fn stroke(color: Color, width: f32) -> Stroke<'static> {
     Stroke::default().with_color(color).with_width(width).with_line_cap(LineCap::Round).with_line_join(LineJoin::Round)
 }
 
@@ -178,7 +179,7 @@ pub struct HeaderLayout {
 }
 
 impl GraphView {
-    fn hovered(&self, node_id: u32, button: Button) -> bool {
+    pub(super) fn hovered(&self, node_id: u32, button: Button) -> bool {
         self.hovered_button == Some((node_id, button))
     }
 
@@ -239,7 +240,6 @@ impl GraphView {
     fn compute_port_positions(&self) -> BTreeMap<u32, PortPos> {
         let m = &self.metrics;
         let row_h = m.node_port_row;
-        let ports_top = m.node_header + m.node_ports_top;
         let mut out = BTreeMap::new();
         for (ni, node) in self.nodes.iter().enumerate() {
             if self.is_hidden_key(node.layout_key.as_deref()) {
@@ -250,14 +250,13 @@ impl GraphView {
             };
             let lay = self.node_layout(node);
             let nw = self.get_node_width(node.id);
-            let both = !lay.inputs.is_empty() && !lay.outputs.is_empty();
-            let label_w = if both { (nw - 2.0 * m.node_pad_x - 8.0) / 2.0 } else { nw - 2.0 * m.node_pad_x };
+            let label_w = self.port_label_width(node, &lay);
             for (i, p) in lay.inputs.iter().enumerate() {
                 out.insert(
                     p.id,
                     PortPos {
                         cx: pos.x,
-                        cy: pos.y + ports_top + i as f32 * row_h + row_h / 2.0,
+                        cy: pos.y + lay.ports_top + i as f32 * row_h + row_h / 2.0,
                         node_id: node.id,
                         z: ni as i64,
                         label_x0: Some(pos.x + m.node_pad_x),
@@ -271,7 +270,7 @@ impl GraphView {
                     p.id,
                     PortPos {
                         cx: pos.x + nw,
-                        cy: pos.y + ports_top + i as f32 * row_h + row_h / 2.0,
+                        cy: pos.y + lay.ports_top + i as f32 * row_h + row_h / 2.0,
                         node_id: node.id,
                         z: ni as i64,
                         label_x0: Some(pos.x + nw - m.node_pad_x - label_w),
@@ -460,7 +459,10 @@ impl GraphView {
         let m = &self.metrics;
         let hdr = m.node_header;
         let is_meter = self.is_meter_node(node);
-        let mut tag_right = self.pin_rect(node, nx, ny).x - 4.0;
+        let mut tag_right = match self.card_header_need(node) > 0.0 || self.card_hides(node, CardHide::Pin) {
+            true => self.card_header_left(node, nx) - 6.0,
+            false => self.pin_rect(node, nx, ny).x - 4.0,
+        };
         if self.show_ports_button(node) {
             tag_right = self.ports_rect(node, nx, ny).x - 2.0;
         }
@@ -471,12 +473,15 @@ impl GraphView {
             tags.push((text, *right));
             *right = *right - w - 6.0;
         };
-        if node.kind == "Plugin" && !is_meter
+        let tagged = !self.card_hides(node, CardHide::Tags);
+        if tagged
+            && node.kind == "Plugin"
+            && !is_meter
             && let Some(f) = node.plugin_format.as_deref().filter(|f| !f.is_empty())
         {
             push(f.to_string(), &mut tag_right);
         }
-        if node.kind == "Subgraph" {
+        if tagged && node.kind == "Subgraph" {
             push(subgraph_count_tag(node), &mut tag_right);
             if node.as_sink == Some(true) || node.as_source == Some(true) {
                 push("DEV".into(), &mut tag_right);
@@ -490,8 +495,8 @@ impl GraphView {
             default_right = Some(tag_right);
             tag_right = tag_right - (widgets::text_width("default", tag_font(), m.size_node_tag) + 8.0 + 9.0) - 6.0;
         }
-        let title_x = nx + 10.0 + m.node_chip + 8.0;
-        let full = node_title(node);
+        let title_x = nx + 10.0 + self.badge_width(node) + 8.0;
+        let full = self.card_title(node);
         let title = js_elide(&full, title_font(), m.size_node_title, tag_right - title_x - 2.0);
         let truncated = title != full;
         let _ = hdr;
@@ -569,7 +574,14 @@ impl GraphView {
                 self.draw_wire(frame, from, to, col.into(), c.wire_width, Some(&wid), &[3.0, 5.0]);
                 continue;
             }
-            let alpha = if accented || hovered {
+            let styled = self.link_wires(link).filter(|_| !accented && !hovered);
+            if styled == Some(CardWires::Dashed) {
+                self.draw_wire(frame, from, to, fade(c.text_muted, 0.6).into(), c.wire_width, Some(&wid), &[6.0, 5.0]);
+                continue;
+            }
+            let alpha = if styled == Some(CardWires::Faint) {
+                0.15
+            } else if accented || hovered {
                 1.0
             } else if link.active == Some(false) {
                 0.35
@@ -705,6 +717,7 @@ impl GraphView {
             cat.color = cc;
         }
         let mut alpha = if self.node_matches_search(node) { 1.0 } else { 0.35 };
+        alpha *= self.card_alpha(node);
         if self.snap_preview.as_ref().is_some_and(|s| s.meter_id == node.id) {
             alpha *= 0.45;
         }
@@ -715,7 +728,7 @@ impl GraphView {
             f.fill(&left_strip_path(nx, ny, nh, m.radius_card, 3.0), fade(cc, alpha));
         }
         self.paint_header(f, node, cat.color, cat.glyph, nx, ny, nw, alpha, is_default);
-        self.paint_ports(f, &lay, nx, ny, nw, is_meter, selected, alpha);
+        self.paint_ports(f, node, &lay, nx, ny, nw, is_meter, selected, alpha);
         if let Some(tr) = self.toggle_row_rect(node, &lay, nx, ny) {
             self.paint_toggle_row(f, node, &lay, nx, nw, tr, alpha);
         }
@@ -725,13 +738,20 @@ impl GraphView {
         if self.has_profile_row(node) {
             self.paint_profile_row(f, node, nx, ny, nw, nh, alpha);
         }
-        if is_subgraph {
+        let own_footer = self.card(node).is_some_and(|c| c.footer.is_some());
+        if own_footer && self.footer_height(node) > 0.0 {
+            self.footer_hairline(f, nx, ny + nh - m.node_footer, nw, alpha);
+        }
+        if is_subgraph && !own_footer {
             self.paint_subgraph_footer(f, node, nx, ny, nw, nh, alpha);
         }
         if is_plugin && !is_meter {
             self.paint_preset_row(f, node, nx, ny, nh, alpha);
-            self.paint_plugin_footer(f, node, nx, ny, nw, nh, alpha);
+            if !own_footer {
+                self.paint_plugin_footer(f, node, nx, ny, nw, nh, alpha);
+            }
         }
+        self.paint_card_parts(f, node, &lay, nx, ny, alpha);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -772,9 +792,10 @@ impl GraphView {
         if hovered {
             f.fill(&card, fade(c.accent_faint, alpha));
         }
-        let col = if selected || hovered { c.accent } else { c.border_strong };
+        let own = self.card_border(node);
+        let col = if selected || hovered { c.accent } else { own.unwrap_or(c.border_strong) };
         let a = if hovered { alpha * 0.7 } else { alpha };
-        f.stroke(&card, stroke(fade(col, a), 1.0));
+        f.stroke(&card, stroke(fade(col, a), if own.is_some() { 1.5 } else { 1.0 }));
         if self.snap_preview.as_ref().is_some_and(|s| s.node_id == node.id) {
             f.fill(&card, fade(c.accent_faint, alpha));
             f.stroke(&round_rect(nx - 3.0, ny - 3.0, nw + 6.0, nh + 6.0, rc + 3.0), stroke(fade(c.accent, alpha), 2.0));
@@ -786,13 +807,10 @@ impl GraphView {
         let c = &self.colors;
         let m = &self.metrics;
         let hdr = m.node_header;
-        let chip = m.node_chip;
-        let chip_x = nx + 10.0;
-        let chip_y = ny + (hdr - chip) / 2.0;
-        f.fill(&round_rect(chip_x, chip_y, chip, chip, m.radius_chip), fade(tint(cat_color, c.chip_alpha), alpha));
-        let g = m.node_glyph;
-        draw_glyph(f, glyph, chip_x + (chip - g) / 2.0, chip_y + (chip - g) / 2.0, g, fade(cat_color, alpha));
-        self.paint_pin_button(f, node, nx, ny, alpha);
+        self.paint_badge(f, node, cat_color, glyph, nx, ny, alpha);
+        if !self.card_hides(node, CardHide::Pin) {
+            self.paint_pin_button(f, node, nx, ny, alpha);
+        }
         if self.show_ports_button(node) {
             self.paint_ports_button(f, node, nx, ny, alpha);
         }
@@ -858,13 +876,12 @@ impl GraphView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_ports(&self, f: &mut Pen, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
+    fn paint_ports(&self, f: &mut Pen, node: &NodeData, lay: &NodeLayout, nx: f32, ny: f32, nw: f32, is_meter: bool, selected: bool, alpha: f32) {
         let c = &self.colors;
         let m = &self.metrics;
         let row_h = m.node_port_row;
-        let ports_top = m.node_header + m.node_ports_top;
-        let both = !lay.inputs.is_empty() && !lay.outputs.is_empty();
-        let label_w = if both { (nw - 2.0 * m.node_pad_x - 8.0) / 2.0 } else { nw - 2.0 * m.node_pad_x };
+        let ports_top = lay.ports_top;
+        let label_w = self.port_label_width(node, lay);
         let mut meter_channel = 0;
         for (i, pin) in lay.inputs.iter().enumerate() {
             let py = ny + ports_top + i as f32 * row_h + row_h / 2.0;
@@ -1252,11 +1269,12 @@ impl GraphView {
 
     pub fn meter_bars(&self) -> Vec<Bar> {
         let mut out = Vec::new();
+        let live = self.meter_levels.now();
         for id in &self.meter_node_ids {
             let Some(mf) = self.meter_frames.get(id) else {
                 continue;
             };
-            let levels = self.meter_levels.get(id);
+            let levels = live.get(id);
             for index in 0..mf.channels as usize {
                 let row = mf.rows.get(index).copied().unwrap_or(index);
                 let r = self.meter_bar_rect(mf.w, row);
@@ -1269,7 +1287,7 @@ impl GraphView {
             let Some(df) = self.dock_bar_frames.get(key) else {
                 continue;
             };
-            let level = self.meter_levels.get(&df.meter_id).and_then(|l| l.get(df.channel)).copied().unwrap_or(0.0);
+            let level = live.get(&df.meter_id).and_then(|l| l.get(df.channel)).copied().unwrap_or(0.0);
             let r = self.dock_bar_rect(df.cx, df.cy, df.output);
             let size = Size::new(DOCK_BAR_W, DOCK_BAR_H);
             let at = self.to_screen(r.x, r.y);

@@ -1,0 +1,90 @@
+name: Dev build
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Name the build
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          next=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [ "v$next" = "$latest" ]; then
+            next="${next%.*}.$((${next##*.} + 1))"
+          fi
+          version="$next-dev.$(date -u +%Y%m%d).g${GITHUB_SHA::7}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. The newest build of dev is also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/dev-build" >> "$GITHUB_STEP_SUMMARY"
+
+  appimage:
+    name: AppImage
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/appimage.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+
+  deb:
+    name: Debian
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/deb.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+
+  rpm:
+    name: Fedora
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/rpm.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+
+  publish:
+    name: Replace the dev build on the Releases page
+    needs: [plan, appimage, deb, rpm]
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/dev-build
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          mkdir "$RUNNER_TEMP/flat"
+          find "$RUNNER_TEMP/dev-build" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
+          .github/scripts/publish-prerelease.sh dev-build "$RUNNER_TEMP/flat"

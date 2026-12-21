@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use iced::keyboard::{Key, Modifiers};
 
 use super::desk::Desk;
-use super::engine::Engine;
+use super::engine::{Engine, Watch};
 use super::{Backend, Inline, Item, News, Order};
 use crate::gui::graph::GraphView;
 use crate::gui::screen::{Cx, with_cx};
@@ -130,4 +130,36 @@ fn undo_is_answered_by_the_backend() {
         with_cx(|cx| remarks.into_iter().for_each(|remark| remark(&mut graph, cx)));
         assert_eq!(graph.toast.take().map(|t| t.text).as_deref(), Some(answer));
     }
+}
+
+#[test]
+fn the_plugin_list_is_only_sent_when_it_changed() {
+    let (backend, mut engine, _orders) = bench();
+    let sent = |engine: &mut Engine, at: Instant| {
+        engine.publish(at);
+        backend.news().items.len()
+    };
+    let start = Instant::now();
+    let later = |ms: u64| start + Duration::from_millis(ms);
+    engine.watch(Watch { plugins: true, ..Watch::default() });
+    assert_eq!(sent(&mut engine, start), 1);
+    assert_eq!(sent(&mut engine, later(600)), 0);
+    assert_eq!(sent(&mut engine, later(1200)), 0);
+    engine.forget_plugins();
+    assert_eq!(sent(&mut engine, later(1300)), 0);
+    assert_eq!(sent(&mut engine, later(1800)), 1);
+}
+
+#[test]
+fn cpu_use_is_sent_while_its_window_is_open() {
+    let (backend, mut engine, _orders) = bench();
+    let start = Instant::now();
+    let sent = |engine: &mut Engine, ms: u64| {
+        engine.publish(start + Duration::from_millis(ms));
+        backend.news().items.len()
+    };
+    engine.watch(Watch { usage: true, ..Watch::default() });
+    assert_eq!([0, 100, 260, 520].map(|ms| sent(&mut engine, ms)), [1, 0, 1, 1]);
+    engine.watch(Watch::default());
+    assert_eq!(sent(&mut engine, 2000), 0);
 }

@@ -15,6 +15,8 @@ pub struct Ext {
     pub control: bool,
     pub missing: Vec<String>,
     pub compatible: bool,
+    pub unmet: String,
+    pub held: String,
     pub installed: bool,
     pub update: Value,
     pub enabled: bool,
@@ -58,6 +60,14 @@ impl Ext {
         }
     }
 
+    pub fn held_line(&self) -> String {
+        if self.held.is_empty() {
+            String::new()
+        } else {
+            format!("{}.", self.held)
+        }
+    }
+
     pub fn state_line(&self) -> String {
         if self.failed() {
             format!("{}: {}", self.state, value_text(&self.error))
@@ -82,7 +92,7 @@ impl Ext {
 
     pub fn compat_line(&self) -> String {
         if !self.compatible {
-            String::from("Needs a newer ZestBay.")
+            format!("Version {} {}.", self.version, self.unmet)
         } else {
             self.missing_line()
         }
@@ -333,7 +343,7 @@ mod tests {
     fn browse_buttons() {
         let c = catalog("ready", vec![]);
         let update = entry("a", json!({"installed": true, "installedVersion": "1.0.0", "version": "1.1.0", "update": true}));
-        let incompatible = entry("b", json!({"compatible": false}));
+        let incompatible = entry("b", json!({"compatible": false, "unmet": "needs ZestBay 9.0 or newer (this is 1.6.5)"}));
         let plain = entry("c", json!({"installed": true}));
         assert!(shows_install(&update));
         assert_eq!(install_label(&update, &c), "Update");
@@ -343,7 +353,9 @@ mod tests {
         let mut busy = c.clone();
         busy.busy = Some("b".into());
         assert_eq!(install_label(&incompatible, &busy), "Installing\u{2026}");
-        assert_eq!(incompatible.compat_line(), "Needs a newer ZestBay.");
+        assert_eq!(incompatible.compat_line(), "Version 1.0.0 needs ZestBay 9.0 or newer (this is 1.6.5).");
+        assert_eq!(plain.held_line(), "");
+        assert_eq!(local("d", json!({"held": "Version 2 needs ZestBay 9.0 or newer"})).held_line(), "Version 2 needs ZestBay 9.0 or newer.");
         assert_eq!(update.update_label(), "update 1.1.0");
     }
 

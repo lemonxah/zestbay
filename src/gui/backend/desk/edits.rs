@@ -10,7 +10,7 @@ use super::{Ctl, Desk, json};
 use crate::gui::backend::shown::{parse, parse_list};
 use crate::gui::backend::landing::{Drag, Drawn, Landing, SnapPreview};
 use crate::gui::graph::history::{counted, plural};
-use crate::gui::graph::types::{AudioDevice, BlockedPair, InsertPlan};
+use crate::gui::graph::types::{AudioDevice, BlockedPair, InsertPlan, NodeData};
 
 const NUDGE_SETTLE: Duration = Duration::from_millis(700);
 const PROFILE_CHECK: Duration = Duration::from_millis(3000);
@@ -52,8 +52,21 @@ pub enum Deletion {
 }
 
 impl Delete {
-    fn removes_for_good(&self) -> bool {
+    pub fn hiding(node: &NodeData) -> Self {
+        let lines = vec![format!("Hide \u{201c}{}\u{201d}", node.name)];
+        Self { hide: vec![node.key().to_string()], lines, ..Self::default() }
+    }
+
+    pub fn removes_for_good(&self) -> bool {
         !(self.plugins.is_empty() && self.subgraphs.is_empty() && self.vdevs.is_empty())
+    }
+
+    pub fn only_hides(&self) -> bool {
+        !self.hide.is_empty() && !self.removes_for_good() && self.links.is_empty() && self.rules.is_empty()
+    }
+
+    fn needs_a_yes(&self) -> bool {
+        self.removes_for_good() || !self.hide.is_empty()
     }
 
     fn is_empty(&self) -> bool {
@@ -138,6 +151,15 @@ impl Desk {
         self.hidden_nodes.extend(keys.iter().cloned());
         self.hidden_changed();
         self.push_undo(HistoryEntry::Hide { label: format!("hide {}", plural(keys.len(), "node", "nodes")), keys });
+    }
+
+    pub fn unhide(&mut self, key: &str) {
+        if !self.hidden_nodes.remove(key) {
+            return;
+        }
+        self.hidden_changed();
+        let back: Vec<u32> = self.nodes.iter().filter(|n| n.key() == key).map(|n| n.id).collect();
+        self.remark(move |graph, _| graph.note_appeared(&back));
     }
 
     pub fn unhide_all(&mut self) {
@@ -281,7 +303,7 @@ impl Desk {
         let plan = self.plan_delete(chosen, &blocked);
         if plan.is_empty() {
             Deletion::Nothing
-        } else if plan.removes_for_good() {
+        } else if plan.needs_a_yes() {
             Deletion::Confirm(Box::new(plan))
         } else {
             self.delete(plan, ctl);
@@ -292,6 +314,7 @@ impl Desk {
     pub(super) fn plan_delete(&self, chosen: &Chosen, blocked: &[BlockedPair]) -> Delete {
         let mut plan = Delete::default();
         let mut removed = BTreeSet::new();
+        let mut hidden_name = "";
         let (mut inside_plugins, mut inside_subgraphs) = (0, 0);
         for n in chosen.nodes.iter().filter_map(|id| self.find_node_data(*id)) {
             let vdev = n.vdev_id.as_deref().filter(|v| !v.is_empty());
@@ -306,6 +329,7 @@ impl Desk {
             } else {
                 if n.kind != "SubgraphInput" && n.kind != "SubgraphOutput" && !n.key().is_empty() {
                     plan.hide.push(n.key().to_string());
+                    hidden_name = &n.name;
                 }
                 continue;
             }
@@ -344,7 +368,9 @@ impl Desk {
             ("Disconnect", plan.links.len(), "wire", "wires", ""),
             ("Remove", plan.rules.len(), "do-not-connect rule", "do-not-connect rules", ""),
         ] {
-            if count > 0 {
+            if count == 1 && verb == "Hide" {
+                plan.lines.push(format!("Hide \u{201c}{hidden_name}\u{201d}{tail}"));
+            } else if count > 0 {
                 plan.lines.push(format!("{verb} {}{tail}", counted(count, one, many)));
             }
         }
@@ -382,7 +408,7 @@ impl Desk {
         }
         if hidden > 0 {
             self.say(format!(
-                "Hid {}. Ctrl+Z or right-click \u{203a} Unhide all brings them back.",
+                "Hid {}. Ctrl+Z or the warning triangle at the top right brings them back.",
                 counted(hidden, "node", "nodes")
             ));
         }

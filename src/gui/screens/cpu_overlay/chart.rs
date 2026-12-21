@@ -1,39 +1,27 @@
+use std::time::Duration;
+
 use iced::alignment::Vertical;
 use iced::mouse;
 use iced::widget::canvas::{self, Event, LineCap, LineDash, LineJoin, Path, Stroke, Text};
 use crate::gui::{Frame, Geometry};
 use iced::widget::text::Alignment;
-use iced::{Color, Pixels, Point, Rectangle, Size, Theme};
+use iced::{Color, Pixels, Point, Rectangle, Size, Theme, window};
 use crate::gui::Renderer;
 
-use super::model::{GRID_VALUES, Hover, History, Plot, js_num};
+use super::model::{GRID_VALUES, History, Hover, Plot, REFRESH_MS, js_num};
+use super::now_ms;
 use crate::gui::theme::{Colors, radius, size};
 use crate::gui::widgets::{MONO, SANS, measure, text_width};
 
+const FRAME: Duration = Duration::from_millis(66);
 pub const PAD_LEFT: f32 = 16.0;
 pub const PAD_RIGHT: f32 = 16.0;
 pub const PAD_TOP: f32 = 12.0;
 pub const PAD_BOTTOM: f32 = 8.0;
 
-#[derive(Debug, Clone, Copy)]
-pub enum ChartEvent {
-    Resized(Plot),
-    Moved(Point, Plot),
-    Exited,
-}
-
-#[derive(Default)]
-pub struct ChartState {
-    size: Size,
-    inside: bool,
-}
-
 pub struct Chart<'a> {
     pub colors: Colors,
     pub history: &'a History,
-    pub hover: &'a Hover,
-    pub view_t: f64,
-    pub mouse_y: f32,
 }
 
 pub fn plot_for(bounds: Size) -> Plot {
@@ -67,42 +55,24 @@ fn mono_text(content: String, position: Point, color: Color, align_x: Alignment,
     }
 }
 
-impl canvas::Program<ChartEvent, iced::Theme, crate::gui::Renderer> for Chart<'_> {
-    type State = ChartState;
+impl<Message> canvas::Program<Message, iced::Theme, crate::gui::Renderer> for Chart<'_> {
+    type State = Option<Point>;
 
     fn update(
         &self,
-        state: &mut ChartState,
+        pointer: &mut Option<Point>,
         event: &Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<ChartEvent>> {
-        let plot = plot_for(bounds.size());
-        if state.size != bounds.size() {
-            state.size = bounds.size();
-            return Some(canvas::Action::publish(ChartEvent::Resized(plot)));
-        }
-        let area = Rectangle {
-            x: bounds.x + PAD_LEFT,
-            y: bounds.y + PAD_TOP,
-            width: plot.width.max(0.0),
-            height: plot.height.max(0.0),
-        };
+    ) -> Option<canvas::Action<Message>> {
         match event {
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => match cursor.position_in(area) {
-                Some(p) => {
-                    state.inside = true;
-                    Some(canvas::Action::publish(ChartEvent::Moved(p, plot)))
-                }
-                None if state.inside => {
-                    state.inside = false;
-                    Some(canvas::Action::publish(ChartEvent::Exited))
-                }
-                None => None,
-            },
-            Event::Mouse(mouse::Event::CursorLeft) if state.inside => {
-                state.inside = false;
-                Some(canvas::Action::publish(ChartEvent::Exited))
+            Event::Window(window::Event::RedrawRequested(at)) => Some(canvas::Action::request_redraw_at(*at + FRAME)),
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
+                let plot = plot_for(bounds.size());
+                let corner = Point::new(bounds.x + PAD_LEFT, bounds.y + PAD_TOP);
+                let area = Rectangle::new(corner, Size::new(plot.width.max(0.0), plot.height.max(0.0)));
+                let now = cursor.position_in(area);
+                (std::mem::replace(pointer, now) != now).then(canvas::Action::request_redraw)
             }
             _ => None,
         }
@@ -110,20 +80,25 @@ impl canvas::Program<ChartEvent, iced::Theme, crate::gui::Renderer> for Chart<'_
 
     fn draw(
         &self,
-        _state: &ChartState,
+        pointer: &Option<Point>,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        self.paint(&mut frame, plot_for(bounds.size()));
+        self.paint(&mut frame, plot_for(bounds.size()), *pointer, now_ms() - REFRESH_MS);
         vec![frame.into_geometry()]
     }
 }
 
 impl Chart<'_> {
-    fn paint(&self, frame: &mut Frame, plot: Plot) {
+    fn hover(&self, plot: Plot, x: f32, view_t: f64) -> Option<Hover> {
+        let inside = (plot.left()..=plot.right()).contains(&x) && self.history.last_poll_t > 0.0;
+        inside.then(|| self.history.hover_at(x, plot, view_t)).filter(|hover| hover.active)
+    }
+
+    fn paint(&self, frame: &mut Frame, plot: Plot, pointer: Option<Point>, view_t: f64) {
         let c = &self.colors;
         let (ox, oy) = (PAD_LEFT, PAD_TOP);
         let (l, r, t, b) = (plot.left(), plot.right(), plot.top(), plot.bottom());
@@ -167,7 +142,7 @@ impl Chart<'_> {
             frame.fill_text(mono_text(label, at(tx, plot.height), c.text_muted, align, Vertical::Bottom));
         }
 
-        let now_t = self.history.now_t(self.view_t);
+        let now_t = self.history.now_t(view_t);
         let series = self.history.chart_series();
         let clip = Rectangle {
             x: ox + l,
@@ -200,10 +175,10 @@ impl Chart<'_> {
             }
         });
 
-        if !self.hover.active {
+        let Some((mouse, hover)) = pointer.and_then(|mouse| Some((mouse, self.hover(plot, mouse.x, view_t)?))) else {
             return;
-        }
-        let hx = self.hover.x.round() + 0.5;
+        };
+        let hx = hover.x.round() + 0.5;
         frame.stroke(
             &Path::line(at(hx, t), at(hx, b)),
             Stroke {
@@ -214,18 +189,17 @@ impl Chart<'_> {
                 ..Stroke::default().with_color(c.text_muted).with_width(1.0)
             },
         );
-        for row in self.hover.rows.iter().rev() {
-            let dot = Path::circle(at(self.hover.x, row.y), 4.0);
+        for row in hover.rows.iter().rev() {
+            let dot = Path::circle(at(hover.x, row.y), 4.0);
             frame.fill(&dot, series_color(c, row.slot));
             frame.stroke(&dot, Stroke::default().with_color(c.bg_surface).with_width(2.0));
         }
 
-        self.paint_tip(frame, plot);
+        self.paint_tip(frame, plot, &hover, mouse.y);
     }
 
-    fn paint_tip(&self, frame: &mut Frame, plot: Plot) {
+    fn paint_tip(&self, frame: &mut Frame, plot: Plot, hover: &Hover, mouse_y: f32) {
         let c = &self.colors;
-        let hover = self.hover;
         let label_size = measure(&hover.label, MONO, size::MONO);
         let row_h = measure("Ag", SANS, size::MONO).height.max(measure("0", MONO, size::MONO).height).max(7.0);
         let name_w = |name: &str| text_width(name, SANS, size::MONO).max(120.0);
@@ -243,7 +217,7 @@ impl Chart<'_> {
         } else {
             (hover.x - 12.0 - tw).max(0.0)
         };
-        let ty = (self.mouse_y - th / 2.0).min(plot.height - th).max(0.0);
+        let ty = (mouse_y - th / 2.0).min(plot.height - th).max(0.0);
         let (x0, y0) = (PAD_LEFT + tx, PAD_TOP + ty);
 
         let tip = Path::rounded_rectangle(Point::new(x0, y0), Size::new(tw, th), radius::CONTROL.into());

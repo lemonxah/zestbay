@@ -28,6 +28,12 @@ pub fn plugin(id: u32, name: &str, key: &str) -> NodeData {
     }
 }
 
+impl Desk {
+    fn looks_of(&self) -> Vec<u32> {
+        self.board.looks.keys().copied().collect()
+    }
+}
+
 impl Bench {
     pub fn new() -> Self {
         let mut desk = Desk::default();
@@ -181,6 +187,22 @@ fn hidden_cards_come_back_with_undo() {
 }
 
 #[test]
+fn hidden_cards_are_listed_and_come_back_one_at_a_time() {
+    let card = |id, name: &str| plugin(id, name, &format!("LV2:{name}"));
+    let mut meter = card(4, "Meter");
+    meter.meter_channels = Some(1);
+    let mut b = Bench::with(vec![card(1, "gate"), card(2, "Echo"), card(3, "Shown"), meter]);
+    b.desk.docked_meters.insert("LV2:Meter".into(), "source".into());
+    b.desk.hide(["LV2:gate", "LV2:Echo", "LV2:Meter", "LV2:Unplugged"].map(String::from).into());
+    let names = |b: &Bench| b.desk.hidden_cards().iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&b), ["Echo", "gate"]);
+    b.desk.unsaved.hidden = false;
+    b.desk.unhide("LV2:Echo");
+    assert_eq!(names(&b), ["gate"]);
+    assert!(b.desk.unsaved.hidden && !b.desk.node_id_is_hidden(2) && b.desk.docked_meters.contains_key("LV2:Meter"));
+}
+
+#[test]
 fn a_new_session_starts_with_its_own_places() {
     let mut b = Bench::new();
     b.add_gate(PLUGIN);
@@ -224,8 +246,8 @@ fn a_card_in_the_hand_stays_there_until_the_drop_is_answered() {
 }
 
 #[test]
-fn deleting_asks_only_before_something_goes_for_good() {
-    let device = NodeData { id: 3, kind: "Sink".into(), layout_key: Some("Sink:Out".into()), ..NodeData::default() };
+fn deleting_asks_before_a_node_is_removed_or_hidden() {
+    let device = NodeData { id: 3, name: "Speakers".into(), kind: "Sink".into(), layout_key: Some("Sink:Out".into()), ..NodeData::default() };
     let mut bench = Bench::with(vec![plugin(1, "Gate", "LV2:Gate"), device.clone(), plugin(2, "Echo", "LV2:Echo")]);
     let link = |id, from, to| LinkData { id, output_node_id: from, input_node_id: to, ..LinkData::default() };
     let nodes = bench.desk.nodes.clone();
@@ -243,8 +265,15 @@ fn deleting_asks_only_before_something_goes_for_good() {
     let chosen = Chosen { nodes: vec![1], ..Chosen::default() };
     assert!(matches!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Confirm(_)));
     let chosen = Chosen { nodes: vec![3], ..Chosen::default() };
-    assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Done);
+    let Deletion::Confirm(plan) = bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)) else {
+        panic!("a device was hidden without asking");
+    };
+    assert!(plan.only_hides() && plan.lines[0].starts_with("Hide \u{201c}Speakers\u{201d}"));
+    assert!(!bench.desk.is_hidden_key(Some("Sink:Out")));
+    bench.act(|desk, ctl| desk.delete(*plan, ctl));
     assert!(bench.desk.is_hidden_key(Some("Sink:Out")));
+    let chosen = Chosen { links: vec![10], ..Chosen::default() };
+    assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Done);
     assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&Chosen::default(), ctl)), Deletion::Nothing);
 }
 
@@ -352,5 +381,102 @@ fn a_new_drag_puts_back_the_card_of_one_that_never_ended() {
         assert_eq!(g.node_positions[&1], home);
         g.finish_drag(cx);
         assert_eq!(g.held.keys().copied().collect::<Vec<_>>(), [PLUGIN]);
+    });
+}
+
+fn group(id: u32, sg: &str, name: &str) -> NodeData {
+    NodeData {
+        id,
+        name: name.into(),
+        kind: "Subgraph".into(),
+        layout_key: Some(format!("Subgraph:{sg}")),
+        subgraph_id: Some(sg.into()),
+        ready: true,
+        ..NodeData::default()
+    }
+}
+
+fn wired_group() -> Graph {
+    let port = |id: u32, direction: &str| PortData {
+        id,
+        node_id: 1,
+        name: format!("port {id}"),
+        direction: direction.into(),
+        media_type: "Audio".into(),
+        ..PortData::default()
+    };
+    Graph {
+        nodes: vec![group(1, "sg-a", "group a"), group(2, "sg-b", "group b")],
+        ports: HashMap::from([(1, vec![port(10, "Input"), port(11, "Output")])]),
+        ..Graph::default()
+    }
+}
+
+fn cards(json: &str) -> Vec<(String, zestbay_ctl::Card)> {
+    vec![("chains".into(), serde_json::from_str(json).unwrap())]
+}
+
+const GROUP_CARD: &str = r#"{"subgraph":"sg-a","width":336,"inputs":["IN"],"outputs":["OUT"],
+    "header":[{"id":"power","label":"ON","tip":"Turn it off"}],
+    "center":[{"id":"next","label":"Choice 0"},{"kind":"text","label":"hint"}],
+    "rows":[[{"id":"a","label":"A"},{"id":"b","label":"B","enabled":false}]],
+    "footer":[{"label":"Open","action":"open"}],"click":"card","hide":["pin","tags"]}"#;
+
+#[test]
+fn an_extension_card_changes_only_its_own_node_and_goes_away_again() {
+    let mut b = Bench::new();
+    b.show_graph(wired_group());
+    let plain = b.desk.board.clone();
+    b.desk.set_cards(cards(GROUP_CARD));
+    assert_eq!(b.desk.looks_of(), [1]);
+    assert_eq!(b.desk.get_node_width(1), 336.0);
+    assert_eq!(b.desk.node_layouts[&1].inputs[0].name, "IN");
+    assert_eq!(b.desk.port_by_id(10).unwrap().name, "port 10");
+    assert!(b.desk.node_heights[&1] > plain.node_heights[&1]);
+    assert_eq!(b.desk.node_heights[&2], plain.node_heights[&2]);
+    b.show_graph(wired_group());
+    assert_eq!(b.desk.looks_of(), [1]);
+    b.desk.set_cards(Vec::new());
+    assert!(b.desk.board.looks_like(&plain));
+}
+
+#[test]
+fn a_card_for_one_node_wins_over_a_card_for_its_kind() {
+    let mut b = Bench::new();
+    b.show_graph(wired_group());
+    let mut both = cards(r#"{"nodes":["subgraph"],"title":"any"}"#);
+    both.extend(cards(r#"{"node":"Subgraph:sg-b","title":"this one"}"#));
+    b.desk.set_cards(both);
+    let title = |id| b.desk.card_title(b.desk.find_node_data(id).unwrap());
+    assert_eq!((title(1), title(2)), ("any".into(), "this one".into()));
+}
+
+#[test]
+fn card_parts_stay_inside_the_card_and_answer_to_the_mouse() {
+    use crate::gui::graph::types::Button;
+    let mut b = Bench::new();
+    b.show_graph(wired_group());
+    b.desk.set_cards(cards(GROUP_CARD));
+    let mut graph = GraphView::new(Colors::resolve("zest", true));
+    with_cx(|cx| {
+        b.publish(&mut graph, cx);
+        graph.prepare();
+        let node = graph.find_node_data(1).unwrap().clone();
+        let at = graph.node_positions[&1];
+        let lay = graph.node_layout(&node);
+        let card = Rectangle { x: at.x, y: at.y, width: graph.get_node_width(1), height: lay.height };
+        let placed: Vec<_> = graph.placed_parts(&node, &lay, at.x, at.y).into_iter().map(|p| (p.spot, p.rect, p.part.clone())).collect();
+        assert_eq!(placed.len(), 6);
+        for (i, (spot, r, part)) in placed.iter().enumerate() {
+            let inside = r.x >= card.x && r.y >= card.y && r.x + r.width <= card.x + card.width && r.y + r.height <= card.y + card.height;
+            assert!(inside, "{part:?} {r:?} {card:?}");
+            assert!(placed[i + 1..].iter().all(|(_, other, _)| !r.intersects(other)), "{part:?}");
+            let mid = graph.to_screen(r.center_x(), r.center_y());
+            let hit = graph.find_button_at(mid.x, mid.y).map(|h| h.button);
+            let works = part.enabled && part.kind == zestbay_ctl::CardPartKind::Button;
+            assert_eq!(hit, works.then_some(Button::Card(*spot)), "{part:?}");
+        }
+        assert!(graph.card_clicks(1) && !graph.card_clicks(2));
+        assert_eq!(graph.card_tip(1, placed[0].0).unwrap().0, "Turn it off");
     });
 }

@@ -20,6 +20,10 @@ pub(super) fn list(data: &Value) {
         if !description.is_empty() {
             println!("  {description}");
         }
+        let held = s(e, "held");
+        if !held.is_empty() {
+            println!("  {held}");
+        }
         if b(e, "control") {
             println!("  can change your setup");
         } else {
@@ -55,6 +59,10 @@ pub(super) fn market(data: &Value) {
         }
         if b(e, "control") {
             println!("  can change your setup");
+        }
+        let unmet = s(e, "unmet");
+        if !unmet.is_empty() {
+            println!("  {unmet}");
         }
         let missing: Vec<String> = e["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect();
         if !missing.is_empty() {

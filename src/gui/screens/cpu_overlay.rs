@@ -2,25 +2,25 @@ mod chart;
 mod model;
 mod table;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::pin::Pin;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::alignment::Vertical;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{canvas, column, container, rich_text, row, space, span, text};
-use iced::{window, Length, Padding, Point, Size, Subscription, Task};
+use iced::{window, Length, Padding, Size, Subscription, Task};
 use crate::gui::Element;
 
 use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{dim, size, Colors};
 use crate::gui::widgets::{self, MONO, SANS, SEMIBOLD};
-use crate::ui::controller::{CPU_SAMPLE, UiSignal};
+use crate::ui::controller::{AppController, CPU_SAMPLE, UiSignal};
 
-use chart::{Chart, ChartEvent};
-use model::{CpuRow, History, Hover, Plot};
+use chart::Chart;
+use model::{CpuRow, History};
 
-const CHART_FRAME: Duration = Duration::from_millis(66);
 const CHART_CARD_HEIGHT: f32 = 220.0 + 12.0 + 8.0 + 2.0;
 const LEGEND_SPACING: f32 = 14.0;
 const LEGEND_ROW: f32 = 18.0;
@@ -32,9 +32,6 @@ const MIN_VISIBLE_ROWS: usize = 4;
 
 #[derive(Debug, Clone)]
 pub enum Msg {
-    Refresh,
-    Frame,
-    Chart(ChartEvent),
     ToggleMeters,
 }
 
@@ -46,11 +43,10 @@ pub struct State {
     last_meters: Vec<CpuRow>,
     total_plugin_dsp: f64,
     meters_expanded: bool,
-    view_t: f64,
-    hover_mouse_x: Option<f32>,
-    pointer: Option<Point>,
-    hover: Hover,
-    plot: Plot,
+}
+
+pub fn usage(ctl: Pin<&mut AppController>) -> Vec<CpuRow> {
+    parse::<Vec<serde_json::Value>>(&ctl.get_plugin_cpu_json()).iter().map(CpuRow::from_json).collect()
 }
 
 fn wrapped_lines(widths: &[f32], spacing: f32, available: f32) -> usize {
@@ -90,33 +86,14 @@ impl State {
         String::from("CPU usage")
     }
 
-    pub fn on_open(&mut self, cx: &mut Cx) -> Task<Msg> {
-        self.refresh(cx);
+    pub fn on_open(&mut self, _cx: &mut Cx) -> Task<Msg> {
         Task::none()
     }
 
     pub fn on_close(&mut self, _cx: &mut Cx) {}
 
-    pub fn update(&mut self, msg: Msg, cx: &mut Cx) -> Task<Msg> {
+    pub fn update(&mut self, msg: Msg, _cx: &mut Cx) -> Task<Msg> {
         match msg {
-            Msg::Refresh => self.refresh(cx),
-            Msg::Frame => {
-                self.view_t = now_ms() - model::REFRESH_MS;
-                if let (true, Some(mx)) = (self.hover.active, self.hover_mouse_x) {
-                    self.update_hover(mx);
-                }
-            }
-            Msg::Chart(ChartEvent::Resized(plot)) => self.plot = plot,
-            Msg::Chart(ChartEvent::Moved(p, plot)) => {
-                self.plot = plot;
-                self.pointer = Some(p);
-                self.update_hover(p.x);
-            }
-            Msg::Chart(ChartEvent::Exited) => {
-                self.pointer = None;
-                self.hover_mouse_x = None;
-                self.hover.active = false;
-            }
             Msg::ToggleMeters => {
                 self.meters_expanded = !self.meters_expanded;
                 self.build_rows();
@@ -135,43 +112,19 @@ impl State {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
-        let mut subs = vec![iced::time::every(Duration::from_millis(model::REFRESH_MS as u64)).map(|_| Msg::Refresh)];
-        if self.history.last_poll_t > 0.0 {
-            subs.push(iced::time::every(CHART_FRAME).map(|_| Msg::Frame));
-        }
-        Subscription::batch(subs)
+        Subscription::none()
     }
 
     fn build_rows(&mut self) {
         self.plugin_data = model::build_rows(&self.last_rows, &self.last_meters, self.meters_expanded);
     }
 
-    fn refresh(&mut self, cx: &mut Cx) {
-        cx.ask(
-            |ctl| parse::<Vec<serde_json::Value>>(&ctl.get_plugin_cpu_json()).iter().map(CpuRow::from_json).collect(),
-            Self::show_usage,
-        );
-    }
-
-    fn show_usage(&mut self, all: Vec<CpuRow>, cx: &mut Cx) {
+    pub fn show_usage(&mut self, all: Vec<CpuRow>, cx: &mut Cx) {
         let out = self.history.refresh(now_ms(), &cx.shown.cpu_history, all, CPU_SAMPLE.as_millis() as i32);
         self.last_rows = out.rows;
         self.last_meters = out.meters;
         self.build_rows();
         self.total_plugin_dsp = out.total;
-        if let Some(p) = self.pointer {
-            self.update_hover(p.x);
-        }
-    }
-
-    fn update_hover(&mut self, mx: f32) {
-        let plot = self.plot;
-        if mx < plot.left() || mx > plot.right() || self.history.last_poll_t == 0.0 {
-            self.hover.active = false;
-            return;
-        }
-        self.hover_mouse_x = Some(mx);
-        self.hover = self.history.hover_at(mx, plot, self.view_t);
     }
 
     fn legend<'a>(&'a self, c: Colors, available: f32) -> (Element<'a, Msg>, usize) {
@@ -266,9 +219,6 @@ impl State {
             canvas(Chart {
                 colors: c,
                 history: &self.history,
-                hover: &self.hover,
-                view_t: self.view_t,
-                mouse_y: self.pointer.map(|p| p.y).unwrap_or(0.0),
             })
             .width(Length::Fill)
             .height(Length::Fill),
@@ -276,7 +226,6 @@ impl State {
         .width(Length::Fill)
         .height(CHART_CARD_HEIGHT)
         .style(widgets::card_style(c));
-        let chart: Element<'a, Msg> = Element::from(chart).map(Msg::Chart);
 
         let section = container(
             row![

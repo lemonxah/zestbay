@@ -313,6 +313,12 @@ impl GraphView {
                     };
                     self.show_pin_tip(text.into(), Point::new(tp.x, tp.y + 4.0));
                 }
+            } else if let Some((text, at)) = btn.and_then(|(nid, b)| match b {
+                Button::Card(spot) => self.card_tip(nid, spot),
+                _ => None,
+            }) {
+                let tp = self.to_screen(at.x, at.y);
+                self.show_pin_tip(text, Point::new(tp.x, tp.y + 4.0));
             } else if let Some(b) = &block_under {
                 let text = format!("Do not connect: {}. Click to select; Delete removes the rule.", b.pair.label);
                 self.show_pin_tip(text, Point::new(sx + 12.0, sy + 16.0));
@@ -334,7 +340,10 @@ impl GraphView {
             Interaction::Grabbing
         } else if self.space_held {
             Interaction::Grab
-        } else if self.hovered_button.is_some() || self.hovered_port_id.is_some() {
+        } else if self.hovered_button.is_some()
+            || self.hovered_port_id.is_some()
+            || self.hovered_node_id.is_some_and(|id| self.card_clicks(id))
+        {
             Interaction::Pointer
         } else if state == "select" && self.hover_empty {
             Interaction::Crosshair
@@ -376,7 +385,7 @@ impl GraphView {
         {
             return;
         }
-        let text = self.node_title(n);
+        let text = self.card_title(n);
         let s = self.to_screen(pos.x, pos.y);
         let (w, h) = super::paint::tip_size(&text);
         let w = w.min(420.0f32.min(self.width() - 16.0));
@@ -543,11 +552,19 @@ impl GraphView {
                     return;
                 }
                 Button::Volume(VolKind::Hw) | Button::Mute(_) => return,
+                Button::Card(spot) => {
+                    self.press_card_button(h.node_id, spot, pos, cx);
+                    return;
+                }
                 _ => {}
             }
         }
-        let sg = self
-            .find_node_at(pos.x, pos.y)
+        let node = self.find_node_at(pos.x, pos.y);
+        if node.is_some_and(|id| self.card_clicks(id)) {
+            self.left_pressed(pos, cx);
+            return;
+        }
+        let sg = node
             .and_then(|id| self.find_node_data(id))
             .filter(|n| n.kind == "Subgraph")
             .map(|n| n.subgraph_id.clone().unwrap_or_default());
@@ -701,6 +718,7 @@ impl GraphView {
             self.finish_connect(pos, cx);
         }
         if self.group_dragging || self.drag_node_id.is_some() {
+            self.finish_card_click(pos, cx);
             self.finish_drag(cx);
         }
         if self.select_dragging {

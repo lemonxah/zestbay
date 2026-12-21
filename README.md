@@ -13,6 +13,8 @@
   &middot; <a href="https://github.com/lemonxah/zestbay/wiki/Installation">Install</a>
   &middot; <a href="https://github.com/lemonxah/zestbay/wiki/">Documentation</a>
   &middot; <a href="https://github.com/lemonxah/zestbay/releases/latest">Releases</a>
+  &middot; <a href="https://github.com/lemonxah/zestbay/releases/tag/nightly">Nightly</a>
+  &middot; <a href="https://github.com/lemonxah/zestbay/releases/tag/dev-build">Dev build</a>
 </p>
 
 <p align="center">
@@ -32,6 +34,8 @@ See every node on your system, wire them by dragging, drop plugins into any conn
 <table>
   <tr><th>Distro and Repo</th><th>Version</th></tr>
   <tr><td><a href="https://github.com/lemonxah/zestbay/releases/latest">Latest release</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td><a href="https://github.com/lemonxah/zestbay/releases/latest"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Frelease.json" alt="Latest release version"></a></td></tr>
+  <tr><td><a href="https://github.com/lemonxah/zestbay/releases/tag/nightly">Nightly build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New every night</td></tr>
+  <tr><td><a href="https://github.com/lemonxah/zestbay/releases/tag/dev-build">Dev build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New after every change</td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 24.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-24.04.json" alt="Ubuntu 24.04 version"></a></td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 26.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-26.04.json" alt="Ubuntu 26.04 version"></a></td></tr>
   <tr><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/">Arch Linux</a> <sub>extra</sub></td><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Farch.json" alt="Arch Linux version"></a></td></tr>
@@ -51,16 +55,18 @@ sudo add-apt-repository ppa:lemonxah/tools && sudo apt install zestbay  # Ubuntu
 
 Debian, Fedora, AppImage and building from source: [Installation](https://github.com/lemonxah/zestbay/wiki/Installation).
 
+The [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly) and the [dev build](https://github.com/lemonxah/zestbay/releases/tag/dev-build) have the newest changes before they are released. They may be broken.
+
 ### Nix Flake
 
 Requires [Nix](https://nixos.org/download/) with flakes [enabled](https://wiki.nixos.org/wiki/Flakes#Setup). This will pull from and compile the main branch:
 
 ```bash
 # run directly
-nix run 'github:lemonxah/zestbay?dir=pkg/nix'
+nix run 'github:lemonxah/zestbay/main?dir=pkg/nix'
 
 # install default package
-nix profile add 'github:lemonxah/zestbay?dir=pkg/nix'
+nix profile add 'github:lemonxah/zestbay/main?dir=pkg/nix'
 ```
 
 Examples using the zestbay flake as an input for NixOS and Home Manager with flakes are in the [installation wiki](https://github.com/lemonxah/zestbay/wiki/Installation).
@@ -68,6 +74,30 @@ Examples using the zestbay flake as an input for NixOS and Home Manager with fla
 ## Documentation
 
 Everything is in the [wiki](https://github.com/lemonxah/zestbay/wiki/). Start with [Getting Started](https://github.com/lemonxah/zestbay/wiki/Getting-Started).
+
+## Contributing
+
+Bug reports, fixes, packaging and documentation are all welcome. Testing a [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly) and [reporting what breaks](https://github.com/lemonxah/zestbay/issues) helps too.
+
+**Open pull requests against `dev`, not `main`.** New work is built and tested on `dev`. `main` is only for what is about to be released.
+
+1. Fork the repository and make a branch from `dev`.
+2. Make your change. [Building from Source](https://github.com/lemonxah/zestbay/wiki/Building-from-Source) lists what you need.
+3. Run `just check`, which runs the tests and the linter.
+4. Open a pull request and check that its base branch is `dev`.
+
+A few rules:
+
+- **Ask before building something big.** Open an issue first for a new feature or a large change, so you don't spend a weekend on something that doesn't fit.
+- **One thing per pull request.** Two fixes are easier to review, and to undo, as two pull requests.
+- **Say what changed, why, and how you tested it.** Add a screenshot if it changes how something looks.
+- **Add a test when you fix a bug**, if it can be tested.
+- **Keep the checks green.** The code has to build with Rust 1.97, the newest version the Ubuntu packages can use.
+- **Only send code you have the right to share.** ZestBay is MIT licensed, so don't copy from GPL projects.
+- **Leave version numbers alone.** They change when a release is made.
+- **Be kind.** Everyone here is doing this in their own time.
+
+ZestBay is a patchbay, not a DAW, so recording, timelines and similar features won't be added. Flatpak isn't supported either. Something useful to only a few people may fit better as an [extension](https://github.com/lemonxah/zestbay/wiki/Extensions).
 
 ## License
 

@@ -1,4 +1,5 @@
 pub mod added;
+pub mod cards;
 pub mod data;
 pub mod flow;
 pub mod gestures;
@@ -20,6 +21,7 @@ pub mod wires;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Deref;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::keyboard::Modifiers;
@@ -217,7 +219,8 @@ pub struct GraphView {
     pub group_anchor: Option<Point>,
 
     pub meter_frames: BTreeMap<u32, MeterFrame>,
-    pub meter_levels: HashMap<u32, Vec<f32>>,
+    pub meter_levels: Arc<meters::LiveLevels>,
+    pub meter_speed: String,
     pub dock_bar_ids: Vec<String>,
     pub dock_bar_frames: BTreeMap<String, DockFrame>,
     pub snap_redirect: HashMap<u32, u32>,
@@ -388,7 +391,8 @@ impl GraphView {
             fit_after_refresh: false,
             group_anchor: None,
             meter_frames: BTreeMap::new(),
-            meter_levels: HashMap::new(),
+            meter_levels: Arc::default(),
+            meter_speed: "slow".into(),
             dock_bar_ids: Vec::new(),
             dock_bar_frames: BTreeMap::new(),
             snap_redirect: HashMap::new(),

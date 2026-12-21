@@ -1,9 +1,9 @@
 [package]
 name = "zestbay-ui-toolkit"
-version = "1.6.4"
+version = "1.6.5"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.97"
 description = "X11 window embedding and runtime-loaded GTK3 for ZestBay plugin UIs"
 
 [lib]

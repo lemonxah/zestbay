@@ -106,7 +106,8 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::Hello { .. }
         | Request::ExtensionMenu { .. }
         | Request::ExtensionNodeMenu { .. }
-        | Request::ExtensionActions { .. } => println!("OK"),
+        | Request::ExtensionActions { .. }
+        | Request::ExtensionCards { .. } => println!("OK"),
         Request::Extensions => ext::list(data),
         Request::ExtensionSet { .. } => ext::switched(data),
         Request::ExtensionRestart { .. } => ext::restarted(data),

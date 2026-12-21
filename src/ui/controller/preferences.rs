@@ -161,6 +161,9 @@ pub(super) struct Preferences {
     #[serde(default = "Preferences::default_flow_style")]
     pub flow_style: String,
 
+    #[serde(default = "Preferences::default_meter_speed")]
+    pub meter_speed: String,
+
     #[serde(default)]
     pub gradient_wires: bool,
     #[serde(default = "Preferences::default_renderer")]
@@ -293,6 +296,9 @@ impl Preferences {
     pub(super) fn default_flow_style() -> String {
         "plasma".to_string()
     }
+    pub(super) fn default_meter_speed() -> String {
+        "slow".to_string()
+    }
     pub(super) fn default_wire_style() -> String {
         "bezier".to_string()
     }
@@ -356,6 +362,7 @@ impl Default for Preferences {
             wire_style: Self::default_wire_style(),
             flow: Self::default_flow(),
             flow_style: Self::default_flow_style(),
+            meter_speed: Self::default_meter_speed(),
             gradient_wires: false,
             renderer: Self::default_renderer(),
             smooth_edges: Self::default_smooth_edges(),

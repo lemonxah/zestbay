@@ -1,5 +1,5 @@
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{button, column, container, mouse_area, pin, row, space, stack, svg, text};
+use iced::widget::{button, column, container, mouse_area, opaque, pin, row, space, stack, svg, text};
 use iced::{Border, Color, Length, Padding};
 use crate::gui::Element;
 
@@ -7,13 +7,18 @@ use super::controls::scroll_bar;
 use super::{mixer, Hover, Msg, State};
 use crate::gui::glyphs;
 use crate::gui::graph::GraphView;
+use crate::gui::graph::types::NodeData;
 use crate::gui::screen::{Cx, Vcx};
 use crate::gui::theme::{blend, dim, radius, size, Colors};
 use crate::gui::widgets::{self, MONO, SANS};
 
+const HIDDEN_NAME_WIDTH: f32 = 220.0;
+
 #[derive(Debug, Clone)]
 pub enum ToolMsg {
     AutoLayout,
+    Unhide(String),
+    Swallow,
     Help,
     ToggleMixer,
     Crumb(String),
@@ -28,6 +33,8 @@ pub(super) fn update(state: &mut State, msg: ToolMsg, graph: &mut GraphView, cx:
             let all = graph.shift_held;
             graph.auto_layout(all, cx);
         }
+        ToolMsg::Unhide(key) => cx.ctl().desk(move |desk, _| desk.unhide(&key)),
+        ToolMsg::Swallow => {}
         ToolMsg::Help => graph.show_shortcuts = true,
         ToolMsg::ToggleMixer => {
             graph.toggle_mixer();
@@ -93,6 +100,70 @@ fn auto_layout_button<'a>(state: &State, c: Colors) -> Element<'a, Msg> {
         "Auto layout (L). Pinned nodes stay put; Shift+click (Shift+L) lays them out too.",
     );
     framed(cell, 34.0, 34.0, radius::CONTROL, c.bg_panel, c.border_strong)
+}
+
+fn hidden_badge<'a>(c: Colors, count: usize, open: bool) -> Element<'a, Msg> {
+    let label = if count > 99 { "99+".to_string() } else { count.to_string() };
+    let number = container(text(label).size(9).font(widgets::sans(widgets::SEMIBOLD)).color(c.bg_panel))
+        .padding(Padding::from([0.0, 4.0]))
+        .height(13)
+        .center_y(13)
+        .style(move |_| container::Style {
+            background: Some(c.bypass.into()),
+            border: Border { radius: 6.5.into(), ..Border::default() },
+            ..container::Style::default()
+        });
+    let number = container(number)
+        .width(34)
+        .height(34)
+        .align_x(Horizontal::Right)
+        .align_y(Vertical::Top)
+        .padding(Padding { top: 2.0, right: 2.0, ..Padding::ZERO });
+    let border = if open { c.bypass } else { c.border_strong };
+    let sign = framed(widgets::icon("warning", 18.0, c.bypass), 34.0, 34.0, radius::CONTROL, c.bg_panel, border);
+    opaque(stack![sign, number])
+}
+
+fn hidden_list<'a>(graph: &GraphView, c: Colors, cards: &[&NodeData]) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(2);
+    for n in cards {
+        let look = graph.node_category(n);
+        let name = widgets::elide(&graph.node_title(n), SANS, size::BODY, HIDDEN_NAME_WIDTH);
+        let name = text(name).size(size::BODY).font(SANS).color(c.text_primary).wrapping(text::Wrapping::None);
+        let show = widgets::icon_button(c, "eyeOff")
+            .flat()
+            .height(26.0)
+            .on_press(t(ToolMsg::Unhide(n.key().to_string())))
+            .tooltip("Show this node again");
+        rows = rows.push(
+            row![widgets::icon(look.glyph, 14.0, look.color), container(name).width(HIDDEN_NAME_WIDTH), show]
+                .spacing(8)
+                .align_y(Vertical::Center),
+        );
+    }
+    let heading = text("Hidden nodes").size(size::BODY).font(widgets::sans(widgets::SEMIBOLD)).color(c.text_primary);
+    let room = (graph.height() - 130.0).clamp(60.0, 320.0);
+    let panel = container(column![heading, container(widgets::scroll(c, rows)).max_height(room)].spacing(8))
+        .padding(Padding { top: 10.0, right: 8.0, bottom: 8.0, left: 12.0 })
+        .style(move |_| container::Style {
+            background: Some(c.bg_panel.into()),
+            border: Border { color: c.border_strong, width: 1.0, radius: radius::CONTROL.into() },
+            ..container::Style::default()
+        });
+    opaque(mouse_area(panel).on_scroll(|_| t(ToolMsg::Swallow)))
+}
+
+fn hidden_nodes<'a>(state: &State, graph: &GraphView, c: Colors) -> Element<'a, Msg> {
+    let cards = graph.hidden_cards();
+    let open = state.hover.contains(&Hover::Hidden);
+    let mut content = column![].align_x(Horizontal::Right);
+    if !cards.is_empty() {
+        content = content.push(hidden_badge(c, cards.len(), open));
+        if open {
+            content = content.push(space().height(6)).push(hidden_list(graph, c, &cards));
+        }
+    }
+    hoverable(content, Hover::Hidden)
 }
 
 fn help_button<'a>(state: &State, c: Colors) -> Element<'a, Msg> {
@@ -319,7 +390,7 @@ pub(super) fn view<'a>(state: &'a State, graph: &'a GraphView, vcx: &Vcx<'a>) ->
     let bar_room = dim::SCROLL_BAR_WIDTH;
     let mut layers = stack![].width(Length::Fill).height(Length::Fill);
     layers = layers.push(
-        container(auto_layout_button(state, c))
+        container(row![hidden_nodes(state, graph, c), auto_layout_button(state, c)].spacing(8))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Horizontal::Right)

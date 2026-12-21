@@ -53,7 +53,7 @@ pub const SECTIONS: &[Section] = &[
             Row { keys: &[&["Right-drag"]], text: "From a pin to a pin: never connect these (a red line)" },
             Row { keys: &[&["Shift"]], text: "Hold while dragging a wire: connect all of the node's ports, starting at the port you drop on" },
             Row { keys: &[&["Wheel"]], text: "Over a volume slider: change it in 5 % steps. Double-click the slider for 100 %" },
-            Row { keys: &[&["Delete"], &["Backspace"]], text: "Disconnect the selected wires, remove the selected plugins, subgraphs and virtual devices (it asks first), hide the other selected nodes, and remove the selected do-not-connect rules" },
+            Row { keys: &[&["Delete"], &["Backspace"]], text: "Disconnect the selected wires, remove the selected plugins, subgraphs and virtual devices, hide the other selected nodes (it asks before removing or hiding), and remove the selected do-not-connect rules" },
             Row { keys: &[&["\u{2190}", "\u{2191}", "\u{2192}", "\u{2193}"]], text: "Nudge the selected nodes one grid step (1 px, or 10 px with Shift, when snap to grid is off)" },
             Row { keys: &[&["Shift", "Drag"]], text: "Snap a node to nearby nodes (when snap to grid is off)" },
             Row { keys: &[&["Ctrl", "Z"]], text: "Undo a move, a wire, an Auto layout or a hidden node" },

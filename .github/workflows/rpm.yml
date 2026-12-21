@@ -9,6 +9,16 @@ on:
         description: "Release tag to build and attach the .rpms to (e.g. v1.1.2); empty builds the selected branch without attaching"
         required: false
         default: ""
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build as, for nightly and dev builds"
+        required: true
+        type: string
+      ref:
+        description: "Commit to build, for nightly and dev builds"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -27,13 +37,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.ref }}
+          ref: ${{ env.TAG || inputs.ref || github.sha }}
 
       - name: Use this branch's packaging
         if: env.TAG != ''
         run: |
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout "$GITHUB_SHA" -- pkg/
+
+      - name: Set the build version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: pkg/set-version.sh "$VERSION"
 
       - name: Build .rpm
         run: pkg/rpm/build-rpm.sh --container "${{ matrix.image }}"
@@ -48,6 +64,7 @@ jobs:
             pkg/rpm/rpmbuild/RPMS/x86_64/zestbay-[0-9]*.rpm
             pkg/rpm/rpmbuild/RPMS/x86_64/zestins-[0-9]*.rpm
           if-no-files-found: error
+          retention-days: ${{ inputs.version != '' && 14 || 0 }}
 
   publish:
     name: Attach .rpms to release

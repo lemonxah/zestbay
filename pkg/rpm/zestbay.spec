@@ -1,5 +1,5 @@
 Name:           zestbay
-Version:        1.6.4
+Version:        1.6.5
 Release:        1%{?dist}
 Summary:        PipeWire patchbay and audio routing manager
 
@@ -7,8 +7,8 @@ License:        MIT
 URL:            https://github.com/lemonxah/zestbay
 Source0:        %{name}-%{version}.tar.gz
 
-BuildRequires:  rust >= 1.88
-BuildRequires:  cargo >= 1.88
+BuildRequires:  rust >= 1.97
+BuildRequires:  cargo >= 1.97
 BuildRequires:  clang
 BuildRequires:  cmake
 BuildRequires:  pkg-config

@@ -37,6 +37,8 @@ pub struct Entry {
     pub homepage: String,
     #[serde(default = "one")]
     pub protocol: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub zestbay: String,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default)]
@@ -46,6 +48,12 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
     pub files: Vec<FileEntry>,
+}
+
+impl Entry {
+    pub fn unmet(&self) -> Option<String> {
+        super::manifest::unmet(self.protocol, &self.zestbay)
+    }
 }
 
 fn one() -> u32 {
@@ -181,8 +189,8 @@ pub fn check_entry(entry: &Entry) -> Result<(), String> {
             return Err(format!("{} lists {} without a valid size and checksum", entry.id, f.path));
         }
     }
-    if entry.protocol > zestbay_ctl::ext::PROTOCOL {
-        return Err(format!("{} needs a newer ZestBay", entry.name));
+    if let Some(why) = entry.unmet() {
+        return Err(format!("{} {} {why}", entry.name, entry.version));
     }
     Ok(())
 }
@@ -306,6 +314,7 @@ mod tests {
             license: String::new(),
             homepage: String::new(),
             protocol: 1,
+            zestbay: String::new(),
             permissions: Vec::new(),
             requires: Vec::new(),
             tags: Vec::new(),
@@ -387,6 +396,7 @@ mod tests {
             license: String::new(),
             homepage: String::new(),
             protocol: 1,
+            zestbay: String::new(),
             permissions: Vec::new(),
             requires: Vec::new(),
             tags: Vec::new(),

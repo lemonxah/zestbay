@@ -1,11 +1,16 @@
 use super::*;
 use crate::control::ConnId;
 use crate::extensions::events::Snapshot;
-use zestbay_ctl::{ActionDef, MenuItem, MenuKind, NodeMenuItem, Switch};
+use zestbay_ctl::{ActionDef, Card, CardPart, CardPartKind, MenuItem, MenuKind, NodeMenuItem, Switch};
 
 const MAX_MENU_ITEMS: usize = 200;
 const MAX_NODE_ITEMS: usize = 50;
 const MAX_ACTIONS: usize = 100;
+const MAX_CARDS: usize = 300;
+const MAX_CARD_PARTS: usize = 6;
+const MAX_CARD_ROWS: usize = 12;
+const MAX_CARD_TEXT: usize = 200;
+const CARD_WIDTHS: std::ops::RangeInclusive<u32> = 120..=800;
 const SAY_HELLO: &str = "Send hello with your extension id first.";
 
 fn count(items: &[MenuItem]) -> usize {
@@ -43,6 +48,41 @@ fn check_actions(actions: &[ActionDef]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn check_part(part: &CardPart) -> Result<(), String> {
+    if part.label.trim().is_empty() && part.icon.is_empty() {
+        return Err("Every button and text on a card needs a label or an icon.".into());
+    }
+    if part.kind == CardPartKind::Button && part.id.is_empty() && part.action.is_none() {
+        return Err(format!("The card button \"{}\" needs an id or an action.", part.label));
+    }
+    if [&part.id, &part.label, &part.tip].iter().any(|t| t.chars().count() > MAX_CARD_TEXT) {
+        return Err(format!("Texts on a card can have at most {MAX_CARD_TEXT} characters."));
+    }
+    Ok(())
+}
+
+fn check_card(card: &Card) -> Result<(), String> {
+    if card.subgraph.is_none() && card.node.is_none() && card.nodes.is_empty() {
+        return Err("Every card needs a subgraph, a node or nodes: which cards it is for.".into());
+    }
+    if card.width.is_some_and(|w| !CARD_WIDTHS.contains(&w)) {
+        return Err(format!("A card's width must be from {} to {}.", CARD_WIDTHS.start(), CARD_WIDTHS.end()));
+    }
+    if card.rows.len() > MAX_CARD_ROWS {
+        return Err(format!("A card can have at most {MAX_CARD_ROWS} rows."));
+    }
+    let footer = card.footer.iter();
+    if [&card.header, &card.center].into_iter().chain(&card.rows).chain(footer).any(|p| p.len() > MAX_CARD_PARTS) {
+        return Err(format!("Each place on a card can have at most {MAX_CARD_PARTS} buttons and texts."));
+    }
+    let badge = card.badge.iter().map(|b| &b.text);
+    let names = card.title.iter().chain(&card.inputs).chain(&card.outputs).chain(badge).chain([&card.click]);
+    if names.into_iter().any(|t| t.chars().count() > MAX_CARD_TEXT) {
+        return Err(format!("Texts on a card can have at most {MAX_CARD_TEXT} characters."));
+    }
+    card.parts().try_for_each(check_part)
 }
 
 impl AppController {
@@ -133,6 +173,25 @@ impl AppController {
         }
         self.as_mut().extension_contributions_changed();
         Ok((json!({ "actions": n }), false))
+    }
+
+    pub(super) fn control_extension_cards(mut self: Pin<&mut Self>, conn: ConnId, cards: Vec<Card>) -> Reply {
+        if cards.len() > MAX_CARDS {
+            return Err(format!("At most {MAX_CARDS} cards."));
+        }
+        cards.iter().try_for_each(check_card)?;
+        let n = cards.len();
+        let changed = {
+            let mut rust = self.as_mut().rust_mut();
+            let live = rust.extensions.as_mut().and_then(|e| e.live_by_conn_mut(conn)).ok_or(SAY_HELLO)?;
+            let changed = live.cards != cards;
+            live.cards = cards;
+            changed
+        };
+        if changed {
+            self.as_mut().extensions_changed();
+        }
+        Ok((json!({ "cards": n }), false))
     }
 
     pub(super) fn control_extensions(mut self: Pin<&mut Self>) -> Reply {
@@ -288,6 +347,26 @@ mod tests {
             ..MenuItem::default()
         }];
         assert!(check_menu(&nested_bad).is_err());
+    }
+
+    #[test]
+    fn cards_need_a_target_and_working_buttons() {
+        let card = |json: &str| check_card(&serde_json::from_str(json).unwrap());
+        assert!(card(r#"{"subgraph":"a","header":[{"id":"on","label":"ON"}],"rows":[[{"kind":"text","label":"hint"}]]}"#).is_ok());
+        assert!(card(r#"{"nodes":["plugin"],"footer":[{"icon":"enter","action":"params"}]}"#).is_ok());
+        for bad in [
+            r#"{"title":"nowhere"}"#,
+            r#"{"node":1,"center":[{"label":"does nothing"}]}"#,
+            r#"{"node":1,"center":[{"id":"empty"}]}"#,
+            r#"{"node":1,"width":5000}"#,
+            r#"{"node":1,"rows":[[],[],[],[],[],[],[],[],[],[],[],[],[]]}"#,
+        ] {
+            assert!(card(bad).is_err(), "{bad}");
+        }
+        let crowd = vec![CardPart { id: "x".into(), label: "X".into(), ..CardPart::default() }; MAX_CARD_PARTS + 1];
+        assert!(check_card(&Card { nodes: vec![zestbay_ctl::NodeKind::App], footer: Some(crowd), ..Card::default() }).is_err());
+        let title = Some("x".repeat(MAX_CARD_TEXT + 1));
+        assert!(check_card(&Card { nodes: vec![zestbay_ctl::NodeKind::App], title, ..Card::default() }).is_err());
     }
 
     #[test]
