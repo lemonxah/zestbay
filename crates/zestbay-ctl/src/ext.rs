@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CallError, Request, Response};
 
-pub const PROTOCOL: u32 = 1;
-pub const FEATURES: &[&str] = &["request-id", "notify", "menu", "node-menu", "actions", "events", "market"];
+pub const PROTOCOL: u32 = 2;
+pub const FEATURES: &[&str] = &["request-id", "notify", "menu", "node-menu", "actions", "cards", "events", "market"];
 pub const EXTENSION_ENV: &str = "ZESTBAY_EXTENSION";
 pub const PROTOCOL_ENV: &str = "ZESTBAY_PROTOCOL";
 pub const DATA_ENV: &str = "ZESTBAY_EXTENSION_DATA";
@@ -92,6 +92,191 @@ pub struct ActionDef {
     pub id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Accent,
+    Good,
+    Warning,
+    Danger,
+    Muted,
+    Custom([u8; 3]),
+}
+
+impl TryFrom<String> for Tone {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let custom = || {
+            let hex = text.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+            let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+            Some(Tone::Custom([r, g, b]))
+        };
+        Ok(match text.as_str() {
+            "neutral" => Tone::Neutral,
+            "accent" => Tone::Accent,
+            "good" => Tone::Good,
+            "warning" => Tone::Warning,
+            "danger" => Tone::Danger,
+            "muted" => Tone::Muted,
+            _ => custom().ok_or_else(|| {
+                format!("unknown tone \"{text}\": use neutral, accent, good, warning, danger, muted or #rrggbb")
+            })?,
+        })
+    }
+}
+
+impl From<Tone> for String {
+    fn from(tone: Tone) -> String {
+        match tone {
+            Tone::Neutral => "neutral".into(),
+            Tone::Accent => "accent".into(),
+            Tone::Good => "good".into(),
+            Tone::Warning => "warning".into(),
+            Tone::Danger => "danger".into(),
+            Tone::Muted => "muted".into(),
+            Tone::Custom([r, g, b]) => format!("#{r:02x}{g:02x}{b:02x}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardPartKind {
+    #[default]
+    Button,
+    Text,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardAction {
+    Open,
+    Bypass,
+    Power,
+    Ui,
+    Params,
+}
+
+impl CardAction {
+    pub fn works_on(self, kind: NodeKind) -> bool {
+        match self {
+            CardAction::Open => kind == NodeKind::Subgraph,
+            CardAction::Bypass | CardAction::Power => matches!(kind, NodeKind::Subgraph | NodeKind::Plugin),
+            CardAction::Ui | CardAction::Params => kind == NodeKind::Plugin,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardPart {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default)]
+    pub kind: CardPartKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tip: String,
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<CardAction>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardBadge {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardHide {
+    Pin,
+    Tags,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CardWires {
+    Dashed,
+    Faint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NodeRef {
+    Id(u32),
+    Name(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Card {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subgraph: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<NodeRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<NodeKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<CardBadge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<Tone>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dim: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_wires: Option<CardWires>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_wires: Option<CardWires>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub header: Vec<CardPart>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub center: Vec<CardPart>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Vec<CardPart>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footer: Option<Vec<CardPart>>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub click: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hide: Vec<CardHide>,
+}
+
+impl Card {
+    pub fn hides(&self, what: CardHide) -> bool {
+        self.hide.contains(&what)
+    }
+
+    pub fn parts(&self) -> impl Iterator<Item = &CardPart> {
+        let footer = self.footer.iter().flatten();
+        self.header.iter().chain(&self.center).chain(self.rows.iter().flatten()).chain(footer)
+    }
 }
 
 pub fn event_matches(event: &str, filter: &[String]) -> bool {
@@ -188,6 +373,30 @@ mod tests {
         let sub: NodeMenuItem = serde_json::from_str(r#"{"id":"x","label":"X","nodes":["subgraph","plugin"]}"#).unwrap();
         assert!(sub.applies_to(NodeKind::Subgraph));
         assert!(!sub.applies_to(NodeKind::Device));
+    }
+
+    #[test]
+    fn cards_read_with_defaults_and_write_back_the_same() {
+        let text = r##"{"subgraph":"sg-1","badge":{"text":"SG"},"tone":"#10ff80","width":336,"inputs":["IN (1ch)"],"input_wires":"dashed","output_wires":"faint","header":[{"id":"on","label":"ON","kind":"button","tone":"accent"}],"footer":[{"label":"Open","kind":"button","action":"open"}],"hide":["pin","tags"]}"##;
+        let card: Card = serde_json::from_str(text).unwrap();
+        assert_eq!(card.tone, Some(Tone::Custom([0x10, 0xff, 0x80])));
+        assert!(card.header[0].enabled && card.hides(CardHide::Tags) && !card.dim);
+        assert_eq!(card.parts().count(), 2);
+        assert_eq!(serde_json::to_string(&card).unwrap(), text);
+        let by_id: Card = serde_json::from_str(r#"{"node":42,"footer":[]}"#).unwrap();
+        assert_eq!((by_id.node, by_id.footer), (Some(NodeRef::Id(42)), Some(Vec::new())));
+        let by_name: Card = serde_json::from_str(r#"{"node":"Sink:Speakers"}"#).unwrap();
+        assert_eq!((by_name.node, by_name.footer), (Some(NodeRef::Name("Sink:Speakers".into())), None));
+        for bad in [r#"{"tone":"pink"}"#, r##"{"tone":"#12345"}"##, r##"{"tone":"#+12345"}"##, r#"{"hide":["all"]}"#] {
+            assert!(serde_json::from_str::<Card>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn card_actions_only_work_where_they_mean_something() {
+        assert!(CardAction::Open.works_on(NodeKind::Subgraph) && !CardAction::Open.works_on(NodeKind::Plugin));
+        assert!(CardAction::Params.works_on(NodeKind::Plugin) && !CardAction::Params.works_on(NodeKind::Device));
+        assert!(CardAction::Bypass.works_on(NodeKind::Subgraph) && !CardAction::Bypass.works_on(NodeKind::App));
     }
 
     #[test]

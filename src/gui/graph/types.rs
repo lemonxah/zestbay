@@ -3,6 +3,7 @@ use std::pin::Pin;
 use serde::Deserialize;
 
 use crate::gui::backend::shown::parse;
+use super::cards::CardSpot;
 use crate::ui::controller::AppController;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -242,6 +243,7 @@ pub enum Button {
     Bypass,
     Ui,
     Params,
+    Card(CardSpot),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -306,6 +308,8 @@ pub struct NodeLayout {
     pub expanded: bool,
     pub hidden_in: usize,
     pub hidden_out: usize,
+    pub ports_top: f32,
+    pub body_bottom: f32,
     pub height: f32,
 }
 

@@ -262,15 +262,27 @@ impl AppController {
         String::from(&rows.to_string())
     }
 
-    pub fn run_extension_node_item(mut self: Pin<&mut Self>, ext: String, item: String, node_json: String) {
-        let node: Value = serde_json::from_str(&node_json.to_string()).unwrap_or(Value::Null);
+    pub fn extension_cards(&self) -> Vec<(String, zestbay_ctl::Card)> {
+        self.rust().extensions.as_ref().map(|e| e.cards()).unwrap_or_default()
+    }
+
+    pub fn run_extension_node_item(self: Pin<&mut Self>, ext: String, item: String, node_json: String) {
+        self.tell_extension_about_node("node-menu-item", ext, item, node_json);
+    }
+
+    pub fn run_extension_card_item(self: Pin<&mut Self>, ext: String, item: String, node_json: String) {
+        self.tell_extension_about_node("card-item", ext, item, node_json);
+    }
+
+    fn tell_extension_about_node(mut self: Pin<&mut Self>, what: &str, ext: String, item: String, node_json: String) {
+        let node: Value = serde_json::from_str(&node_json).unwrap_or(Value::Null);
         let mut event = self.as_mut().extension_node_payload(&node);
-        event["event"] = json!("node-menu-item");
-        event["item"] = json!(item.to_string());
+        event["event"] = json!(what);
+        event["item"] = json!(item);
         event["kind"] = node["kind"].clone();
-        if let Err(e) = self.send_extension_event(&ext.to_string(), event) {
-            log::warn!("Node menu: {e}");
-            self.as_mut().notice(String::from(&e));
+        if let Err(e) = self.send_extension_event(&ext, event) {
+            log::warn!("Node: {e}");
+            self.as_mut().notice(e);
         }
     }
 }

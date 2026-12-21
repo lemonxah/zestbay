@@ -290,6 +290,7 @@ mod tests {
                 version: String::new(),
                 command: command.iter().map(|s| s.to_string()).collect(),
                 protocol: 1,
+                zestbay: String::new(),
                 permissions: Vec::new(),
                 requires: Vec::new(),
                 author: String::new(),

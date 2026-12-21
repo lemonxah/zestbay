@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use zestbay_ctl::{ActionDef, MenuItem, NodeKind, NodeMenuItem};
+use zestbay_ctl::{ActionDef, Card, MenuItem, NodeKind, NodeMenuItem};
 
 use crate::control::ConnId;
 
@@ -30,6 +30,7 @@ pub struct Live {
     pub inline: bool,
     pub node_menu: Vec<NodeMenuItem>,
     pub actions: Vec<ActionDef>,
+    pub cards: Vec<Card>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -139,6 +140,7 @@ impl Extensions {
             inline: false,
             node_menu: Vec::new(),
             actions: Vec::new(),
+            cards: Vec::new(),
         };
         self.live.push(live.clone());
         Ok(live)
@@ -283,8 +285,9 @@ impl Extensions {
                 "actions": l.actions,
                 "menuItems": l.menu.len(),
                 "nodeMenuItems": l.node_menu.len(),
+                "cards": l.cards.len(),
             }),
-            None => json!({ "connected": false, "actions": [], "menuItems": 0, "nodeMenuItems": 0 }),
+            None => json!({ "connected": false, "actions": [], "menuItems": 0, "nodeMenuItems": 0, "cards": 0 }),
         }
     }
 
@@ -308,6 +311,7 @@ impl Extensions {
                 v["homepage"] = json!(m.map(|m| m.homepage.as_str()).unwrap_or(""));
                 v["missing"] = json!(m.map(|m| market::missing_programs(&m.requires)).unwrap_or_default());
                 v["update"] = json!(self.catalog.update_for(i));
+                v["held"] = json!(self.catalog.held_update(i).unwrap_or_default());
                 v["dir"] = json!(i.dir.to_string_lossy());
                 v["installed"] = json!(true);
                 v["enabled"] = json!(enabled);
@@ -339,6 +343,10 @@ impl Extensions {
             }
         }
         json!(ids.iter().map(|id| self.entry_json(id)).collect::<Vec<_>>())
+    }
+
+    pub fn cards(&self) -> Vec<(String, Card)> {
+        self.live.iter().flat_map(|l| l.cards.iter().map(|c| (l.id.clone(), c.clone()))).collect()
     }
 
     pub fn tray_menus(&self) -> Vec<TrayMenu> {
@@ -406,7 +414,7 @@ mod tests {
         assert!(ext.hello(2, "reader", 0).unwrap_err().contains("already connected"));
         assert_eq!(ext.live.len(), 1);
         assert!(ext.hello(1, "writer", 1).is_err());
-        assert!(ext.hello(3, "writer", 2).is_err());
+        assert!(ext.hello(3, "writer", zestbay_ctl::ext::PROTOCOL + 1).is_err());
         assert!(ext.hello(3, "bad id", 1).is_err());
         let dev = ext.hello(4, "devtool", 1).unwrap();
         assert!(dev.control && !dev.managed);
@@ -459,7 +467,11 @@ mod tests {
         let nodes = ext.node_menu_json();
         assert_eq!(nodes[0]["nodes"], json!(["subgraph"]));
         assert_eq!(nodes[1]["nodes"].as_array().unwrap().len(), 5);
+        let card = Card { subgraph: Some("sg".into()), ..Card::default() };
+        ext.live_by_conn_mut(7).unwrap().cards = vec![card.clone()];
+        assert_eq!(ext.cards(), [("dev".to_string(), card)]);
         let entry = ext.entry_json("dev");
+        assert_eq!(entry["cards"], 1);
         assert_eq!(entry["state"], "running outside ZestBay");
         assert_eq!(entry["menuItems"], 1);
         std::fs::remove_dir_all(root).unwrap();

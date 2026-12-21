@@ -133,6 +133,7 @@ fn installed_list<'a>(state: &'a State, c: Colors, card_width: f32) -> Element<'
             let mut info = column![title_row(c, ext, false)].spacing(dim::GRID).width(Length::Fill);
             info = push_caption(info, c, ext.description.clone(), c.text_secondary);
             info = push_caption(info, c, ext.missing_line(), c.text_destructive);
+            info = push_caption(info, c, ext.held_line(), c.text_muted);
             info = push_caption(
                 info,
                 c,

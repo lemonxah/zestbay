@@ -8,6 +8,7 @@ pub mod tests;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::Point;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use super::board::Board;
 use super::shown::{Graph, Layout};
+use crate::gui::graph::cards::{Look, pick_look};
 use crate::gui::graph::GraphView;
 use crate::gui::graph::types::AudioDevice;
 use crate::gui::model::{pref_bool, pref_f32};
@@ -63,6 +65,7 @@ pub struct Desk {
     saved_layout: BTreeMap<String, [f32; 2]>,
     unsaved: Unsaved,
     remarks: Vec<Remark>,
+    looks: Vec<Look>,
     view: Option<View>,
     settle_window: Option<Duration>,
 
@@ -158,6 +161,7 @@ impl Desk {
         self.ports_by_node = ports;
         self.meter_node_ids = self.nodes.iter().filter(|n| self.is_meter_node(n)).map(|n| n.id).collect();
         self.mark_connected_ports();
+        self.match_looks();
         self.rebuild_node_layouts();
         self.update_snap_states();
         self.unique_key_by_id = self.build_unique_layout_keys();
@@ -166,6 +170,20 @@ impl Desk {
         self.forget_gone_nodes();
         self.place();
         self.process_pending_meter_attach(ctl);
+    }
+
+    pub fn set_cards(&mut self, cards: Vec<(String, zestbay_ctl::Card)>) {
+        let looks: Vec<Look> = cards.into_iter().map(|(ext, card)| Look { ext, card }).collect();
+        if looks != self.looks {
+            self.looks = looks;
+            self.match_looks();
+            self.measure();
+        }
+    }
+
+    fn match_looks(&mut self) {
+        let nodes = self.board.nodes.iter().filter(|n| !self.board.is_meter_node(n));
+        self.board.looks = nodes.filter_map(|n| Some((n.id, Arc::new(pick_look(&self.looks, n)?.clone())))).collect();
     }
 
     fn place(&mut self) {

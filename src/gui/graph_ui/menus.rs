@@ -4,6 +4,7 @@ use serde::Deserialize;
 use super::dialogs::Dialog;
 use super::{Focus, MenuKind, Msg, State};
 use crate::gui::backend::desk::Delete;
+use crate::gui::graph::cards::{node_kind, node_payload};
 use crate::gui::graph::types::NodeData;
 use crate::gui::graph::GraphView;
 use crate::gui::screen::Cx;
@@ -144,16 +145,7 @@ pub fn extension_kind(graph: &GraphView) -> &'static str {
     if graph.context_is_meter() {
         return "";
     }
-    if graph.context_is_subgraph() {
-        return "subgraph";
-    }
-    if graph.context_is_vdev() {
-        return "virtual";
-    }
-    if graph.context_is_plugin() {
-        return "plugin";
-    }
-    if n.kind == "StreamOutput" || n.kind == "StreamInput" { "app" } else { "device" }
+    node_kind(n).as_str()
 }
 
 pub fn shown_extensions<'a>(items: &'a [ExtensionItem], kind: &str) -> Vec<&'a ExtensionItem> {
@@ -672,15 +664,7 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         Act::RemoveVdev => cx.ctl().remove_virtual_device(vdev_id),
         Act::Extension(ext, id) => {
             if let Some(n) = &node {
-                let payload = serde_json::json!({
-                    "id": n.id,
-                    "name": n.name,
-                    "type": n.kind,
-                    "subgraphId": n.subgraph_id.clone().unwrap_or_default(),
-                    "vdevId": n.vdev_id.clone().unwrap_or_default(),
-                    "kind": extension_kind(graph),
-                });
-                cx.ctl().run_extension_node_item(ext, id, payload.to_string());
+                cx.ctl().run_extension_node_item(ext, id, node_payload(n));
             }
         }
         Act::RenamePort => {

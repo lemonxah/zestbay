@@ -369,6 +369,7 @@ orders! {
     reset_plugin_params_by_stable_id(stable_id: String);
     restart_pipewire();
     restore_rule_backup(filename: String);
+    run_extension_card_item(ext: String, item: String, node_json: String);
     run_extension_node_item(ext: String, item: String, node_json: String);
     save_plugin_preset(node_id: u32, name: String);
     save_subgraph_template(id: String, name: String);

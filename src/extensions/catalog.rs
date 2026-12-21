@@ -167,10 +167,19 @@ impl Catalog {
         }
     }
 
-    pub fn update_for(&self, installed: &Installed) -> Option<String> {
+    fn newer_entry(&self, installed: &Installed) -> Option<&Entry> {
         let entry = self.index.as_ref()?.find(&installed.id)?;
         let have = installed.manifest.as_ref().ok().map(|m| m.version.as_str()).unwrap_or("");
-        market::version_newer(&entry.version, have).then(|| entry.version.clone())
+        market::version_newer(&entry.version, have).then_some(entry)
+    }
+
+    pub fn update_for(&self, installed: &Installed) -> Option<String> {
+        self.newer_entry(installed).filter(|e| e.unmet().is_none()).map(|e| e.version.clone())
+    }
+
+    pub fn held_update(&self, installed: &Installed) -> Option<String> {
+        let entry = self.newer_entry(installed)?;
+        entry.unmet().map(|why| format!("Version {} {why}", entry.version))
     }
 
     pub fn json(&self, query: Option<&str>, installed: &[Installed], enabled: &std::collections::BTreeSet<String>) -> Value {
@@ -193,7 +202,8 @@ impl Catalog {
             .map(|e| {
                 let local = installed.iter().find(|i| i.id == e.id);
                 let have = local.and_then(|i| i.manifest.as_ref().ok()).map(|m| m.version.clone());
-                let update = have.as_deref().is_some_and(|v| market::version_newer(&e.version, v));
+                let unmet = e.unmet();
+                let update = unmet.is_none() && have.as_deref().is_some_and(|v| market::version_newer(&e.version, v));
                 json!({
                     "id": e.id,
                     "name": e.name,
@@ -206,7 +216,9 @@ impl Catalog {
                     "control": e.permissions.iter().any(|p| p == "control"),
                     "requires": e.requires,
                     "missing": market::missing_programs(&e.requires),
-                    "compatible": e.protocol <= zestbay_ctl::ext::PROTOCOL,
+                    "compatible": unmet.is_none(),
+                    "zestbay": e.zestbay,
+                    "unmet": unmet.unwrap_or_default(),
                     "installed": local.is_some(),
                     "installedVersion": have,
                     "update": update,
@@ -294,6 +306,26 @@ mod tests {
         let listed = c.json(None, &installed, &Default::default());
         assert_eq!(listed["entries"][0]["installedVersion"], "1.2.0");
         assert_eq!(listed["last"]["message"], "installed version 1.2.0");
+
+        let newer = |wanted: &str| {
+            let mut index = c.index.clone().unwrap();
+            index.extensions[0].version = "1.3.0".into();
+            index.extensions[0].zestbay = wanted.into();
+            let mut other = Catalog::new(String::new());
+            other.index = Some(index);
+            other
+        };
+        let fits = newer("1.0");
+        assert_eq!(fits.update_for(&installed[0]).as_deref(), Some("1.3.0"));
+        assert!(fits.held_update(&installed[0]).is_none());
+        let held = newer("999.0");
+        assert!(held.update_for(&installed[0]).is_none());
+        assert!(held.held_update(&installed[0]).unwrap().starts_with("Version 1.3.0 needs ZestBay 999.0 or newer"));
+        let listed = held.json(None, &installed, &Default::default());
+        assert_eq!((&listed["entries"][0]["compatible"], &listed["entries"][0]["update"]), (&json!(false), &json!(false)));
+        let index = held.index.as_ref().unwrap();
+        assert!(market::install(index, &index.extensions[0], &dir).unwrap_err().contains("needs ZestBay 999.0"));
+        assert_eq!(super::super::manifest::scan(&dir)[0].manifest.as_ref().unwrap().version, "1.2.0");
 
         c.install("ghost", &dir).unwrap();
         let done = wait(&mut c).unwrap();

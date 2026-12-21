@@ -6,6 +6,8 @@ use super::types::{
     BlockGeom, Button, ButtonHit, FooterButton, FooterKey, InsertPlan, InsertPreview, LinkSig, NodeData, NodeLayout,
     PresetList, PresetRects, ProfileRects, VolKind, VolumeRects, WireId, in_rect,
 };
+use zestbay_ctl::CardHide;
+
 use super::{ContextRequest, GraphView, LINK_HIT_PX};
 use crate::gui::backend::shown::parse;
 use crate::gui::screen::Cx;
@@ -232,7 +234,7 @@ impl GraphView {
         let m = &self.metrics;
         let h = m.node_footer_btn;
         let w = self.get_node_width(n.id);
-        let y = ny + nh - m.node_footer - m.node_preset_row + (m.node_preset_row - h) / 2.0;
+        let y = ny + nh - self.footer_height(n) - m.node_preset_row + (m.node_preset_row - h) / 2.0;
         PresetRects {
             name: rect(nx + margin, y, w - 2.0 * margin - gap - save_w, h),
             save: rect(nx + w - margin - save_w, y, save_w, h),
@@ -250,8 +252,7 @@ impl GraphView {
             1.0 + below + if self.has_profile_row(n) { 1.0 } else { 0.0 }
         };
         let plugin = n.kind == "Plugin" && !self.is_meter_node(n);
-        let chrome = (if plugin || n.kind == "Subgraph" { m.node_footer } else { 0.0 })
-            + if plugin { m.node_preset_row } else { 0.0 };
+        let chrome = self.footer_height(n) + if plugin { m.node_preset_row } else { 0.0 };
         let y0 = ny + nh - chrome - row * from_bottom;
         let cy = y0 + row / 2.0;
         let pad = m.node_pad_x;
@@ -276,7 +277,7 @@ impl GraphView {
         let m = &self.metrics;
         let row = m.node_volume_row;
         let w = self.get_node_width(n.id);
-        let y0 = ny + nh - row * (1.0 + if self.has_hw_volume(n) { 1.0 } else { 0.0 });
+        let y0 = ny + nh - self.footer_height(n) - row * (1.0 + if self.has_hw_volume(n) { 1.0 } else { 0.0 });
         let h = m.node_footer_btn;
         let pad = m.node_pad_x;
         ProfileRects {
@@ -321,6 +322,9 @@ impl GraphView {
     }
 
     pub fn footer_buttons(&self, n: &NodeData, nx: f32, ny: f32, nh: f32) -> Vec<FooterButton> {
+        if self.card(n).is_some_and(|c| c.footer.is_some()) {
+            return Vec::new();
+        }
         let m = &self.metrics;
         let y = ny + nh - m.node_footer + (m.node_footer - m.node_footer_btn) / 2.0;
         let base: &[(FooterKey, f32)] = if n.kind == "Subgraph" {
@@ -354,7 +358,8 @@ impl GraphView {
 
     pub fn ports_rect(&self, n: &NodeData, nx: f32, ny: f32) -> Rectangle {
         let r = self.pin_rect(n, nx, ny);
-        rect(r.x - r.width, r.y, r.width, r.height)
+        let left = if self.card_header_need(n) > 0.0 { self.card_header_left(n, nx) - 2.0 } else { r.x };
+        rect(left - r.width, r.y, r.width, r.height)
     }
 
     pub fn has_unconnected_ports(&self, node: &NodeData) -> bool {
@@ -367,7 +372,7 @@ impl GraphView {
     }
 
     pub fn show_ports_button(&self, node: &NodeData) -> bool {
-        if node.key().is_empty() || self.is_meter_node(node) {
+        if node.key().is_empty() || self.is_meter_node(node) || self.card_hides(node, CardHide::Pin) {
             return false;
         }
         if self.is_connected_only(node) {
@@ -383,7 +388,7 @@ impl GraphView {
         let m = &self.metrics;
         Some(rect(
             nx,
-            ny + m.node_header + m.node_ports_top + lay.rows as f32 * m.node_port_row,
+            ny + lay.body_bottom,
             self.get_node_width(n.id),
             m.node_port_row,
         ))
@@ -402,7 +407,7 @@ impl GraphView {
             bypassed: false,
             has_ui: false,
         };
-        if in_rect(c, self.pin_rect(n, pos.x, pos.y)) {
+        if !self.card_hides(n, CardHide::Pin) && in_rect(c, self.pin_rect(n, pos.x, pos.y)) {
             return Some(hit(Button::Pin));
         }
         if self.show_ports_button(n) && in_rect(c, self.ports_rect(n, pos.x, pos.y)) {
@@ -413,6 +418,9 @@ impl GraphView {
             && in_rect(c, tr)
         {
             return Some(hit(Button::Toggle));
+        }
+        if let Some(spot) = self.card_button_at(n, &lay, pos, c) {
+            return Some(hit(Button::Card(spot)));
         }
         let nh = self.calculate_node_height(n);
         if self.has_profile_row(n) && in_rect(c, self.profile_rect(n, pos.x, pos.y, nh).b) {

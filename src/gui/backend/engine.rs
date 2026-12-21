@@ -27,6 +27,7 @@ pub struct Sections(u8);
 impl Sections {
     const NONE: Self = Self(0);
     pub const GRAPH: Self = Self(1);
+    const CARDS: Self = Self(2);
     pub const RULES: Self = Self(4);
     pub const PRESETS: Self = Self(16);
     const SESSION: Self = Self(32);
@@ -46,6 +47,7 @@ impl Sections {
             UiSignal::GraphChanged | UiSignal::ShowWindowRequested => Self::CANVAS,
             UiSignal::SubgraphsChanged | UiSignal::SubgraphDuplicated(_) => Self::GRAPH,
             UiSignal::RulesChanged => Self::RULES,
+            UiSignal::ExtensionsChanged => Self::CARDS,
             UiSignal::SessionChanged => Self::ALL,
             _ => Self::NONE,
         }
@@ -337,6 +339,9 @@ impl Engine {
         }
         if put(&mut self.devices_text, ctl.as_mut().get_devices_json()) {
             self.desk.devices_changed(shown::parse(&self.devices_text));
+        }
+        if stale.has(Sections::CARDS) {
+            self.desk.set_cards(ctl.extension_cards());
         }
         if stale.has(Sections::GRAPH) {
             self.desk.refresh(Graph::read(ctl.as_mut()), &mut ctl);

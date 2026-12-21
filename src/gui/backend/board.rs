@@ -1,11 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use iced::Point;
+use zestbay_ctl::CardHide;
 use serde_json::{Map, Value};
 
 use super::routing::js_round;
-use crate::gui::graph::nodes::{COLLAPSE_MIN_HIDDEN, node_title, port_font, subgraph_count_tag, tag_font, title_font};
+use crate::gui::graph::nodes::{COLLAPSE_MIN_HIDDEN, port_font, subgraph_count_tag, tag_font, title_font};
 use crate::gui::backend::landing::Obstacle;
+use crate::gui::graph::cards::{Look, rename};
 use crate::gui::graph::types::{AudioDevice, LinkData, NodeData, NodeLayout, PortData, SortedPorts, VolKind};
 use crate::gui::graph::viewport::Bounds;
 use crate::gui::theme::Metrics;
@@ -59,6 +62,7 @@ pub struct Board {
     pub pinned_nodes: BTreeSet<String>,
     pub node_styles: BTreeMap<String, Map<String, Value>>,
     pub docked_meters: BTreeMap<String, String>,
+    pub looks: HashMap<u32, Arc<Look>>,
     pub default_node_key: String,
     pub undo: Option<String>,
     pub redo: Option<String>,
@@ -97,6 +101,7 @@ impl Default for Board {
             pinned_nodes: BTreeSet::new(),
             node_styles: BTreeMap::new(),
             docked_meters: BTreeMap::new(),
+            looks: HashMap::new(),
             default_node_key: String::new(),
             undo: None,
             redo: None,
@@ -221,19 +226,23 @@ impl Board {
             outs.truncate(outs.len() - hidden_out);
         }
         let rows = ins.len().max(outs.len()).max(1);
-        let mut h = m.node_header
-            + m.node_ports_top
-            + m.node_port_row * (rows + usize::from(expandable)) as f32
-            + m.node_ports_bottom
-            + 2.0;
-        if (node.kind == "Plugin" && !meter) || node.kind == "Subgraph" {
-            h += m.node_footer;
+        let card = self.card(node);
+        let top = m.node_header + m.node_ports_top;
+        let ports = rows as f32 * m.node_port_row;
+        let body = card.map_or(ports, |c| ports.max(self.center_height(c)));
+        let (ports_top, body_bottom) = (top + (body - ports) / 2.0, top + body);
+        let more = if expandable { m.node_port_row } else { 0.0 };
+        let mut h = body_bottom + more + m.node_ports_bottom + 2.0 + self.footer_height(node);
+        if let Some(c) = card {
+            h += self.card_rows_height(c);
+            rename(&mut ins, &c.inputs);
+            rename(&mut outs, &c.outputs);
         }
         if node.kind == "Plugin" && !meter {
             h += m.node_preset_row;
         }
         h += m.node_volume_row * (self.volume_kinds(node).len() + usize::from(self.has_profile_row(node))) as f32;
-        NodeLayout { inputs: ins, outputs: outs, rows, expandable, expanded, hidden_in, hidden_out, height: h }
+        NodeLayout { inputs: ins, outputs: outs, rows, expandable, expanded, hidden_in, hidden_out, ports_top, body_bottom, height: h }
     }
 
     pub fn node_layout(&self, node: &NodeData) -> NodeLayout {
@@ -258,18 +267,23 @@ impl Board {
         let m = &self.metrics;
         let is_meter = self.is_meter_node(node);
         let tag = |t: &str| Self::tag_need(t, m.size_node_tag);
-        let mut need = 10.0 + m.node_chip + 8.0 + 2.0;
-        need += widgets::text_width(&node_title(node), title_font(), m.size_node_title);
-        need += 8.0 + 18.0 + 4.0;
-        if !node.key().is_empty() && !is_meter {
+        let hides_pin = self.card_hides(node, CardHide::Pin);
+        let tagged = !self.card_hides(node, CardHide::Tags);
+        let mut need = 10.0 + self.badge_width(node) + 8.0 + 2.0;
+        need += widgets::text_width(&self.card_title(node), title_font(), m.size_node_title);
+        need += self.card_header_need(node);
+        need += if hides_pin { 10.0 } else { 8.0 + 18.0 + 4.0 };
+        if !node.key().is_empty() && !is_meter && !hides_pin {
             need += 16.0;
         }
-        if node.kind == "Plugin" && !is_meter
+        if tagged
+            && node.kind == "Plugin"
+            && !is_meter
             && let Some(f) = node.plugin_format.as_deref().filter(|f| !f.is_empty())
         {
             need += tag(f);
         }
-        if node.kind == "Subgraph" {
+        if tagged && node.kind == "Subgraph" {
             need += tag(&subgraph_count_tag(node));
             if node.as_sink == Some(true) || node.as_source == Some(true) {
                 need += tag("DEV");
@@ -306,11 +320,13 @@ impl Board {
     }
 
     pub fn fitted_node_width(&self, node: &NodeData, base: f32) -> f32 {
+        let base = self.card(node).and_then(|c| c.width).map_or(base, |w| base.max(w as f32));
         let max = base.max(self.node_max_width);
         if max <= base {
             return base;
         }
-        let need = self.header_need(node).max(self.ports_need(node));
+        let body = self.card(node).map_or(0.0, |_| self.card_body_need(node, &self.node_layout(node)));
+        let need = self.header_need(node).max(self.ports_need(node)).max(body);
         max.min(base.max(need.ceil()))
     }
 

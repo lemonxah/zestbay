@@ -9,6 +9,49 @@ fn one() -> u32 {
     1
 }
 
+type Release = (u64, u64, u64);
+
+fn release(version: &str) -> Option<Release> {
+    let parts: Vec<u64> = version
+        .split('.')
+        .map(|p| if p.chars().all(|c| c.is_ascii_digit()) { p.parse().ok() } else { None })
+        .collect::<Option<_>>()?;
+    match parts[..] {
+        [major] => Some((major, 0, 0)),
+        [major, minor] => Some((major, minor, 0)),
+        [major, minor, patch] => Some((major, minor, patch)),
+        _ => None,
+    }
+}
+
+fn build_release(version: &str) -> Release {
+    let base = version.split(['-', '+']).next().unwrap_or(version);
+    let (major, minor, patch) = release(base).unwrap_or_default();
+    (major, minor, patch + u64::from(version.contains("+nightly")))
+}
+
+fn unmet_by(build: &str, protocol: u32, zestbay: &str) -> Option<String> {
+    if !zestbay.is_empty() {
+        match release(zestbay) {
+            None => return Some(format!("has \"{zestbay}\" as the ZestBay it needs, which is not a version such as 1.6.5")),
+            Some(wanted) if wanted > build_release(build) => {
+                return Some(format!("needs ZestBay {zestbay} or newer (this is {build})"));
+            }
+            Some(_) => {}
+        }
+    }
+    (protocol > zestbay_ctl::ext::PROTOCOL).then(|| {
+        format!(
+            "needs a newer ZestBay (extension protocol {protocol}, this ZestBay has {})",
+            zestbay_ctl::ext::PROTOCOL
+        )
+    })
+}
+
+pub fn unmet(protocol: u32, zestbay: &str) -> Option<String> {
+    unmet_by(env!("CARGO_PKG_VERSION"), protocol, zestbay)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
     pub name: String,
@@ -19,6 +62,8 @@ pub struct Manifest {
     pub command: Vec<String>,
     #[serde(default = "one")]
     pub protocol: u32,
+    #[serde(default)]
+    pub zestbay: String,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default)]
@@ -45,12 +90,8 @@ impl Manifest {
         if self.command.first().is_none_or(|c| c.trim().is_empty()) {
             return Err("its extension.json has no command to run".into());
         }
-        if self.protocol > zestbay_ctl::ext::PROTOCOL {
-            return Err(format!(
-                "it needs a newer ZestBay (extension protocol {}, this ZestBay has {})",
-                self.protocol,
-                zestbay_ctl::ext::PROTOCOL
-            ));
+        if let Some(why) = unmet(self.protocol, &self.zestbay) {
+            return Err(format!("it {why}"));
         }
         if let Some(p) = self.permissions.iter().find(|p| p.as_str() != "control") {
             return Err(format!("its extension.json asks for an unknown permission \"{p}\""));
@@ -152,23 +193,47 @@ mod tests {
     }
 
     #[test]
+    fn the_zestbay_an_extension_needs() {
+        let ok = |build: &str, wanted: &str| unmet_by(build, 1, wanted).is_none();
+        assert!(ok("1.6.4", ""));
+        assert!(ok("1.6.4", "1.6.4"));
+        assert!(ok("1.10.0", "1.9.3"));
+        assert!(ok("2.0.0", "1.6"));
+        assert!(!ok("1.6.4", "1.6.5"));
+        assert!(!ok("1.6.4", "2"));
+        assert!(ok("1.6.5-dev.20261221.g9260256", "1.6.5"));
+        assert!(!ok("1.6.5-dev.20261221.g9260256", "1.6.6"));
+        assert!(ok("1.6.4+nightly.20261221.760c322", "1.6.5"));
+        assert!(!ok("1.6.4+nightly.20261221.760c322", "1.7.0"));
+        assert_eq!(unmet_by("1.6.4", 1, "1.7.0").unwrap(), "needs ZestBay 1.7.0 or newer (this is 1.6.4)");
+        for bad in [">=1.6", "1.6.x", "1..2", "1.2.3.4", "+1.2", "new"] {
+            assert!(unmet_by("9.0.0", 1, bad).unwrap().contains("not a version"), "{bad}");
+        }
+        assert!(unmet_by("9.0.0", 99, "1.0").unwrap().contains("protocol 99"));
+        assert_ne!(build_release(env!("CARGO_PKG_VERSION")), (0, 0, 0));
+    }
+
+    #[test]
     fn scan_reads_good_and_reports_bad_manifests() {
         let root = temp();
         write(&root, "good", r#"{"name":"Good","command":["./run"],"permissions":["control"]}"#);
         write(&root, "nocmd", r#"{"name":"No command","command":[]}"#);
         write(&root, "future", r#"{"name":"Future","command":["x"],"protocol":99}"#);
+        write(&root, "later", r#"{"name":"Later","command":["x"],"zestbay":"999.0.0"}"#);
         write(&root, "perm", r#"{"name":"Perm","command":["x"],"permissions":["root"]}"#);
         write(&root, "broken", "{");
         std::fs::create_dir_all(root.join("empty")).unwrap();
         let found = scan(&root);
         let ids: Vec<&str> = found.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(ids, ["broken", "future", "good", "nocmd", "perm"]);
+        assert_eq!(ids, ["broken", "future", "good", "later", "nocmd", "perm"]);
         let good = found.iter().find(|i| i.id == "good").unwrap();
         let m = good.manifest.as_ref().unwrap();
         assert!(m.can_control());
         assert_eq!(m.protocol, 1);
         assert_eq!(good.name(), "Good");
         assert!(found.iter().find(|i| i.id == "future").unwrap().manifest.as_ref().unwrap_err().contains("newer"));
+        let later = found.iter().find(|i| i.id == "later").unwrap();
+        assert!(later.manifest.as_ref().unwrap_err().starts_with("it needs ZestBay 999.0.0 or newer"));
         assert!(found.iter().find(|i| i.id == "nocmd").unwrap().manifest.is_err());
         assert!(found.iter().find(|i| i.id == "perm").unwrap().manifest.is_err());
         let broken = found.iter().find(|i| i.id == "broken").unwrap();

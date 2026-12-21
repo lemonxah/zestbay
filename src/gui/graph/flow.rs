@@ -232,7 +232,7 @@ impl GraphView {
             let (Some(a), Some(b)) = (self.port_positions.get(&link.output_port_id), self.port_positions.get(&link.input_port_id)) else {
                 continue;
             };
-            if self.is_snap_internal(a, b) {
+            if self.is_snap_internal(a, b) || self.link_wires(link).is_some() {
                 continue;
             }
             let wid = WireId::Link(link.id);
