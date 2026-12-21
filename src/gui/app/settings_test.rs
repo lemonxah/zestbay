@@ -152,6 +152,7 @@ impl Desk {
             "wire_style": g.wire_style,
             "flow": g.flow,
             "flow_style": g.flow_style.key(),
+            "meter_speed": g.meter_speed,
             "gradient_wires": g.gradient_wires,
             "volume_in_db": g.volume_db,
             "volume_step_percent": g.volume_step_percent,
@@ -183,6 +184,7 @@ fn choice(msg: &Msg) -> Option<(&'static str, Value)> {
         Msg::DragAction(i) => pick("drag_action", &["pan", "select"], i),
         Msg::FlowStyle(0) => Some(("flow", json!(false))),
         Msg::FlowStyle(i) => pick("flow_style", &["plasma", "comets", "pulse", "dots"], i - 1),
+        Msg::MeterSpeed(i) => pick("meter_speed", &["slow", "medium", "smooth"], i),
         Msg::Density(i) => Some(("node_spacing_px", json!([8, 20, 40][i]))),
         Msg::CardDensity(i) => Some(("card_row_px", json!([18, 22, 26][i]))),
         _ => None,
@@ -265,7 +267,7 @@ fn click_every_setting() {
     assert!(missing.is_empty(), "no control in the window changes {missing:?}");
     let count = |what: &str| tried.iter().filter(|t| t.starts_with(what)).count();
     for (what, options) in [
-        ("Recovery(", 3), ("Theme(", 3), ("WireStyle(", 4), ("Renderer(", 2), ("WheelMode(", 2), ("DragAction(", 2), ("FlowStyle(", 5),
+        ("Recovery(", 3), ("Theme(", 3), ("WireStyle(", 4), ("Renderer(", 2), ("WheelMode(", 2), ("DragAction(", 2), ("FlowStyle(", 5), ("MeterSpeed(", 3),
         ("Density(", 3), ("CardDensity(", 3), ("folder field", 5), ("standard folders", 5), ("AddPath(", 5), ("Browse(", 5),
         ("session field", 1), ("CreateSession", 1), ("SwitchSession(", 2), ("AskDeleteSession(", 2),
         ("PaletteMenu", 1), ("OpenThemesFolder", 1), ("Reset", 1), ("search field", 1),

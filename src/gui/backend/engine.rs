@@ -9,14 +9,13 @@ use super::board::Board;
 use super::desk::{Ctl, Desk};
 use super::shown::{self, Facts, Graph, Layout, Rules, Shown, Status};
 use super::{Inbox, Item, News, Order, Reply};
-use crate::gui::graph::meters::level_mark;
+use crate::gui::graph::meters::meter_every;
 use crate::gui::screen::{Cx, Place};
 use crate::gui::screens::{cpu_overlay, plugin_manager};
 use crate::ui::controller::{AppController, UiSignal};
 use crate::wake;
 
 const FLOW_EVERY: Duration = Duration::from_millis(250);
-const LEVELS_EVERY: Duration = Duration::from_millis(200);
 const USAGE_EVERY: Duration = Duration::from_millis(250);
 const PLUGINS_EVERY: Duration = Duration::from_millis(500);
 const SAVE_TIME: Duration = Duration::from_millis(1000);
@@ -77,7 +76,7 @@ pub struct Engine {
     watch: Watch,
     flow_at: Option<Instant>,
     levels_at: Option<Instant>,
-    levels_mark: u64,
+    levels_every: Duration,
     usage_at: Option<Instant>,
     plugins_at: Option<Instant>,
     plugins_text: String,
@@ -131,7 +130,7 @@ impl Engine {
             watch: Watch::default(),
             flow_at: None,
             levels_at: None,
-            levels_mark: 0,
+            levels_every: meter_every(""),
             usage_at: None,
             plugins_at: None,
             plugins_text: String::new(),
@@ -283,12 +282,8 @@ impl Engine {
             let flowing = self.ctl().flowing_links();
             changed |= put_shared(&mut self.shown.flowing, flowing);
         }
-        if due(&mut self.levels_at, self.watch.meters, LEVELS_EVERY, now) {
-            let levels = self.controller.meter_levels();
-            if put(&mut self.levels_mark, level_mark(&levels)) {
-                self.shown.levels = Arc::new(levels);
-                changed = true;
-            }
+        if due(&mut self.levels_at, self.watch.meters, self.levels_every, now) {
+            changed |= self.shown.levels.put(self.controller.meter_levels(), self.levels_at);
         }
         changed
     }
@@ -329,6 +324,8 @@ impl Engine {
         if put(&mut self.prefs_text, ctl.as_mut().get_preferences_json()) {
             shown.prefs = Arc::new(shown::parse(&self.prefs_text));
             self.desk.apply_prefs(&shown.prefs);
+            self.levels_every = meter_every(shown.prefs["meter_speed"].as_str().unwrap_or_default());
+            self.levels_at = None;
             changed = true;
         }
         if stale.has(Sections::SESSION) {

@@ -10,6 +10,7 @@ use iced::{mouse, window, Event, Point, Size, Subscription, Task};
 use crate::gui::Element;
 
 use crate::gui::graph::flow::FlowStyle;
+use crate::gui::graph::meters::METER_SPEEDS;
 use crate::gui::backend::shown;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::theme::{PALETTE_IDS, PALETTE_NAMES};
@@ -64,6 +65,7 @@ pub enum Msg {
     WireStyle(usize),
     Renderer(usize),
     FlowStyle(usize),
+    MeterSpeed(usize),
     WheelMode(usize),
     DragAction(usize),
     PaletteMenu,
@@ -227,6 +229,11 @@ impl State {
                     self.set_pref("flow_style", style.key().to_string(), cx);
                 }
                 self.set_pref("flow", style.is_some().to_string(), cx);
+            }
+            Msg::MeterSpeed(i) => {
+                if let Some(speed) = METER_SPEEDS.get(i) {
+                    self.set_pref("meter_speed", speed.to_string(), cx);
+                }
             }
             Msg::WheelMode(i) => {
                 if let Some(mode) = WHEEL_MODES.get(i) {

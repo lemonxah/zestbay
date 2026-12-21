@@ -561,7 +561,7 @@ impl App {
         let visible = self.main_shown() != Sight::Hidden;
         let watch = Watch {
             flow: visible && self.main.graph.flow_wanted(),
-            meters: visible && self.main.graph.meters_active(),
+            meters: visible && self.main.graph.meters_in_view(),
             parameters: self.is_open(Window::PluginParams),
             usage: self.is_open(Window::CpuOverlay),
             plugins: self.is_open(Window::PluginManager),

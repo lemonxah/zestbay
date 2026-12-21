@@ -220,6 +220,14 @@ impl AppController {
                     return Some(PrefOutcome::Rejected);
                 }
             }
+            "meter_speed" => {
+                if matches!(val_str, "slow" | "medium" | "smooth") {
+                    self.as_mut().rust_mut().prefs.meter_speed = val_str.to_string();
+                } else {
+                    log::warn!("Unknown meter speed '{}'", val_str);
+                    return Some(PrefOutcome::Rejected);
+                }
+            }
             "gradient_wires" => {
                 if let Ok(v) = val_str.parse::<bool>() {
                     self.as_mut().rust_mut().prefs.gradient_wires = v;

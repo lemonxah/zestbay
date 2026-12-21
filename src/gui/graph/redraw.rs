@@ -84,7 +84,7 @@ impl Report {
             let times = format!("{rate:.0} times a second");
             issues.extend(match cause {
                 Cause::Flow => Some(format!("Moving sound redraws the window {times}. Turn it off in the top bar to stop this.")),
-                Cause::Meters => Some(format!("Level meters redraw the window {times}. They rest when the level is steady.")),
+                Cause::Meters => Some(format!("Level meters redraw the window {times}. They rest when the level is steady. Preferences has slower ones.")),
                 Cause::Pulse => Some(format!("A new node or a message is fading, {times}. This should stop within ten seconds.")),
                 Cause::Check => Some(format!("The graph or the status changes {times}. This should stop when nothing changes any more.")),
                 Cause::Timer => Some(format!("Delayed work redraws the window {times}. This should not last.")),

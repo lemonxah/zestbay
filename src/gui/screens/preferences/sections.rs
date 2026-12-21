@@ -9,6 +9,7 @@ use super::{
     SEARCH_ID, THEME_MODES, WHEEL_MODES, WIRE_STYLES,
 };
 use crate::gui::graph::flow::FlowStyle;
+use crate::gui::graph::meters::METER_SPEEDS;
 use crate::gui::screen::Vcx;
 use crate::gui::theme::{dim, radius, size, Colors};
 use crate::gui::widgets::{
@@ -694,6 +695,8 @@ impl State {
         let wire = self.pref_str("wire_style", "bezier");
         let wire_index = WIRE_STYLES.iter().position(|w| *w == wire).unwrap_or(0);
         let flow = FlowStyle::from_key(&self.pref_str("flow_style", "plasma"));
+        let speed = self.pref_str("meter_speed", "slow");
+        let speed_index = METER_SPEEDS.iter().position(|s| *s == speed).unwrap_or(0);
         let on_cpu = crate::renderer::on_cpu();
         let flow_items: &[&str] = if on_cpu { &["Off"] } else { &["Off", "Plasma", "Comets", "Pulse", "Dots"] };
         let flow_index = if self.pref_bool("flow", false) && !on_cpu {
@@ -796,6 +799,15 @@ impl State {
                     flow_items,
                     Some(flow_index),
                     Msg::FlowStyle,
+                ),
+                divider(c),
+                self.segmented_row(
+                    c,
+                    "Level meters",
+                    "How often the level meters move: Slow 5, Medium 15 and Smooth 30 times a second, and at most 15 while another window is in front. Faster looks smoother but uses more of the graphics card. They rest while the level is steady.",
+                    &["Slow", "Medium", "Smooth"],
+                    Some(speed_index),
+                    Msg::MeterSpeed,
                 ),
                 divider(c),
                 self.segmented_row(

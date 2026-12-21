@@ -1252,11 +1252,12 @@ impl GraphView {
 
     pub fn meter_bars(&self) -> Vec<Bar> {
         let mut out = Vec::new();
+        let live = self.meter_levels.now();
         for id in &self.meter_node_ids {
             let Some(mf) = self.meter_frames.get(id) else {
                 continue;
             };
-            let levels = self.meter_levels.get(id);
+            let levels = live.get(id);
             for index in 0..mf.channels as usize {
                 let row = mf.rows.get(index).copied().unwrap_or(index);
                 let r = self.meter_bar_rect(mf.w, row);
@@ -1269,7 +1270,7 @@ impl GraphView {
             let Some(df) = self.dock_bar_frames.get(key) else {
                 continue;
             };
-            let level = self.meter_levels.get(&df.meter_id).and_then(|l| l.get(df.channel)).copied().unwrap_or(0.0);
+            let level = live.get(&df.meter_id).and_then(|l| l.get(df.channel)).copied().unwrap_or(0.0);
             let r = self.dock_bar_rect(df.cx, df.cy, df.output);
             let size = Size::new(DOCK_BAR_W, DOCK_BAR_H);
             let at = self.to_screen(r.x, r.y);

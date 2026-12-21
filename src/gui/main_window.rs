@@ -180,9 +180,6 @@ impl State {
         if !Arc::ptr_eq(&before.flowing, &now.flowing) {
             self.graph.set_flowing((*now.flowing).clone());
         }
-        if !Arc::ptr_eq(&before.levels, &now.levels) {
-            self.graph.meter_levels = (*now.levels).clone();
-        }
         self.settle(cx);
     }
 
@@ -216,6 +213,10 @@ impl State {
         }
         if let Some(v) = pref_bool(&prefs, "flow") {
             g.set_flow(v);
+        }
+        g.meter_levels = cx.shown.levels.clone();
+        if let Some(v) = pref_str(&prefs, "meter_speed") {
+            g.meter_speed = v;
         }
         if let Some(v) = pref_str(&prefs, "flow_style") {
             g.flow_style = FlowStyle::from_key(&v);
