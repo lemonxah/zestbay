@@ -8,6 +8,20 @@ pub struct Glyph {
 
 pub const GLYPHS: &[Glyph] = &[
     Glyph {
+        name: "warning",
+        view_box: 16.00,
+        stroke: 1.50,
+        fill: false,
+        path: "M7.13 2.5a1 1 0 0 1 1.74 0l5.6 9.8a1 1 0 0 1-.87 1.5H2.4a1 1 0 0 1-.87-1.5zM8 6.2v3.2M8 11.6v.05",
+    },
+    Glyph {
+        name: "eyeOff",
+        view_box: 16.00,
+        stroke: 1.50,
+        fill: false,
+        path: "M1.5 8c1.4-2.7 3.7-4.2 6.5-4.2s5.1 1.5 6.5 4.2c-1.4 2.7-3.7 4.2-6.5 4.2S2.9 10.7 1.5 8zM6 8a2 2 0 0 1 4 0a2 2 0 0 1-4 0zM2.5 13.5l11-11",
+    },
+    Glyph {
         name: "speaker",
         view_box: 12.00,
         stroke: 1.50,

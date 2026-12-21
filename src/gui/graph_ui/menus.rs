@@ -3,6 +3,7 @@ use serde::Deserialize;
 
 use super::dialogs::Dialog;
 use super::{Focus, MenuKind, Msg, State};
+use crate::gui::backend::desk::Delete;
 use crate::gui::graph::types::NodeData;
 use crate::gui::graph::GraphView;
 use crate::gui::screen::Cx;
@@ -602,8 +603,7 @@ pub(super) fn apply(state: &mut State, act: Act, graph: &mut GraphView, cx: &mut
         }
         Act::Hide => {
             if let Some(n) = node.as_ref().filter(|n| !n.key().is_empty()) {
-                let key = n.key().to_string();
-                cx.ctl().desk(move |desk, _| desk.hide(vec![key]));
+                graph.confirm_delete(Delete::hiding(n));
             }
         }
         Act::Pin => {

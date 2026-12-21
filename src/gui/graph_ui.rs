@@ -31,6 +31,7 @@ const FIELD_ID: &str = "graph-ui-dialog-field";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Hover {
     AutoLayout,
+    Hidden,
     Help,
     Mixer,
     MixerClose,

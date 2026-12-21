@@ -434,6 +434,16 @@ impl Board {
         })
     }
 
+    pub fn hidden_cards(&self) -> Vec<&NodeData> {
+        let mut cards: Vec<&NodeData> = self
+            .nodes
+            .iter()
+            .filter(|n| self.is_hidden_key(n.layout_key.as_deref()) && !self.docked_meters.contains_key(n.key()))
+            .collect();
+        cards.sort_by_cached_key(|n| (n.name.to_lowercase(), n.id));
+        cards
+    }
+
     pub fn visible_node_count(&self) -> usize {
         self.nodes.iter().filter(|n| !self.is_hidden_key(n.layout_key.as_deref())).count()
     }

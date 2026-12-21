@@ -181,6 +181,22 @@ fn hidden_cards_come_back_with_undo() {
 }
 
 #[test]
+fn hidden_cards_are_listed_and_come_back_one_at_a_time() {
+    let card = |id, name: &str| plugin(id, name, &format!("LV2:{name}"));
+    let mut meter = card(4, "Meter");
+    meter.meter_channels = Some(1);
+    let mut b = Bench::with(vec![card(1, "gate"), card(2, "Echo"), card(3, "Shown"), meter]);
+    b.desk.docked_meters.insert("LV2:Meter".into(), "source".into());
+    b.desk.hide(["LV2:gate", "LV2:Echo", "LV2:Meter", "LV2:Unplugged"].map(String::from).into());
+    let names = |b: &Bench| b.desk.hidden_cards().iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&b), ["Echo", "gate"]);
+    b.desk.unsaved.hidden = false;
+    b.desk.unhide("LV2:Echo");
+    assert_eq!(names(&b), ["gate"]);
+    assert!(b.desk.unsaved.hidden && !b.desk.node_id_is_hidden(2) && b.desk.docked_meters.contains_key("LV2:Meter"));
+}
+
+#[test]
 fn a_new_session_starts_with_its_own_places() {
     let mut b = Bench::new();
     b.add_gate(PLUGIN);
@@ -224,8 +240,8 @@ fn a_card_in_the_hand_stays_there_until_the_drop_is_answered() {
 }
 
 #[test]
-fn deleting_asks_only_before_something_goes_for_good() {
-    let device = NodeData { id: 3, kind: "Sink".into(), layout_key: Some("Sink:Out".into()), ..NodeData::default() };
+fn deleting_asks_before_a_node_is_removed_or_hidden() {
+    let device = NodeData { id: 3, name: "Speakers".into(), kind: "Sink".into(), layout_key: Some("Sink:Out".into()), ..NodeData::default() };
     let mut bench = Bench::with(vec![plugin(1, "Gate", "LV2:Gate"), device.clone(), plugin(2, "Echo", "LV2:Echo")]);
     let link = |id, from, to| LinkData { id, output_node_id: from, input_node_id: to, ..LinkData::default() };
     let nodes = bench.desk.nodes.clone();
@@ -243,8 +259,15 @@ fn deleting_asks_only_before_something_goes_for_good() {
     let chosen = Chosen { nodes: vec![1], ..Chosen::default() };
     assert!(matches!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Confirm(_)));
     let chosen = Chosen { nodes: vec![3], ..Chosen::default() };
-    assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Done);
+    let Deletion::Confirm(plan) = bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)) else {
+        panic!("a device was hidden without asking");
+    };
+    assert!(plan.only_hides() && plan.lines[0].starts_with("Hide \u{201c}Speakers\u{201d}"));
+    assert!(!bench.desk.is_hidden_key(Some("Sink:Out")));
+    bench.act(|desk, ctl| desk.delete(*plan, ctl));
     assert!(bench.desk.is_hidden_key(Some("Sink:Out")));
+    let chosen = Chosen { links: vec![10], ..Chosen::default() };
+    assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&chosen, ctl)), Deletion::Done);
     assert_eq!(bench.act(|desk, ctl| desk.delete_chosen(&Chosen::default(), ctl)), Deletion::Nothing);
 }
 
