@@ -447,6 +447,6 @@ pub enum PluginEvent {
     },
     PluginStatesDone,
     GraphTempo {
-        meter: Option<crate::tempo::Meter>,
+        time: crate::tempo::GraphTime,
     },
 }

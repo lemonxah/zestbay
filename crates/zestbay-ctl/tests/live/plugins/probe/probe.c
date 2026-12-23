@@ -39,6 +39,8 @@ enum {
     LOST,
     REPEATED,
     ZEROED,
+    SPEED,
+    BEAT,
     FIELDS
 };
 
@@ -52,6 +54,8 @@ enum {
     PORT_OUT_COUNT,
     PORTS
 };
+
+enum { SOURCE_SPEED = 3, SOURCE_BEAT = 4 };
 
 enum { KIND_SOURCE = 1, KIND_CHECK = 2 };
 
@@ -174,6 +178,12 @@ static void run_source(LV2_Handle instance, uint32_t frames)
 {
     Probe *self = instance;
     clock_in(self, frames);
+    if (self->port[SOURCE_SPEED] && self->port[SOURCE_BEAT]) {
+        double speed = *self->port[SOURCE_SPEED];
+        double beat = *self->port[SOURCE_BEAT];
+        memcpy(&self->report[SPEED], &speed, sizeof speed);
+        memcpy(&self->report[BEAT], &beat, sizeof beat);
+    }
     for (uint32_t i = 0; i < frames; i++) {
         float sample = (float)(LEVEL * sin(self->phase));
         self->phase += self->step;

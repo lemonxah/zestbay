@@ -251,6 +251,7 @@ properties! {
     graph_tempo_bpm, set_graph_tempo_bpm: f64;
     graph_tempo_beats_per_bar, set_graph_tempo_beats_per_bar: i32;
     graph_tempo_beat_unit, set_graph_tempo_beat_unit: i32;
+    graph_transport, set_graph_transport: i32;
     clock, set_clock: crate::pipewire::clock::ClockStatus;
 }
 
@@ -328,6 +329,7 @@ pub struct AppControllerRust {
     graph_tempo_bpm: f64,
     graph_tempo_beats_per_bar: i32,
     graph_tempo_beat_unit: i32,
+    graph_transport: i32,
     clock: crate::pipewire::clock::ClockStatus,
     tempo: crate::tempo::Tempo,
     tap: crate::tempo::TapTempo,
@@ -483,6 +485,7 @@ impl Default for AppControllerRust {
             tempo_beat_unit: 4,
             tempo_follow_graph: true,
             graph_tempo_bpm: 0.0,
+            graph_transport: 0,
             graph_tempo_beats_per_bar: 0,
             graph_tempo_beat_unit: 0,
             clock: Default::default(),

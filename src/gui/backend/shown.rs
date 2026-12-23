@@ -48,6 +48,7 @@ status! {
     graph_tempo_bpm: f64;
     graph_tempo_beats_per_bar: i32;
     graph_tempo_beat_unit: i32;
+    graph_transport: i32;
     clock: crate::pipewire::clock::ClockStatus;
 }
 

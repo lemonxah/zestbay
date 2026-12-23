@@ -231,8 +231,8 @@ impl FilterMain {
         }
         drop(events);
 
-        if let Some(meter) = crate::tempo::take_graph_change() {
-            let _ = event_tx.send(PwEvent::Plugin(PluginEvent::GraphTempo { meter }));
+        if let Some(time) = crate::tempo::take_graph_change() {
+            let _ = event_tx.send(PwEvent::Plugin(PluginEvent::GraphTempo { time }));
         }
 
         self.release_retired();

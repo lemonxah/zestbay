@@ -1,5 +1,5 @@
 use super::*;
-use crate::tempo::{Meter, Tempo};
+use crate::tempo::{GraphTime, Meter, Tempo};
 
 pub(super) const TEMPO_FILE: &str = "tempo.json";
 
@@ -30,8 +30,13 @@ impl AppController {
         }
     }
 
-    pub(super) fn show_graph_tempo(mut self: Pin<&mut Self>, meter: Option<Meter>) {
-        let (bpm, beats_per_bar, beat_unit) = match meter {
+    pub(super) fn show_graph_tempo(mut self: Pin<&mut Self>, time: GraphTime) {
+        self.as_mut().set_graph_transport(match time.playing {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        });
+        let (bpm, beats_per_bar, beat_unit) = match time.meter {
             Some(m) => (m.bpm, m.beats_per_bar as i32, m.beat_unit as i32),
             None => (0.0, 0, 0),
         };
@@ -66,6 +71,11 @@ impl AppController {
                 "beatsPerBar": m.beats_per_bar,
                 "beatUnit": m.beat_unit,
             })),
+            "transport": match self.rust().graph_transport {
+                1 => serde_json::json!("stopped"),
+                2 => serde_json::json!("playing"),
+                _ => serde_json::Value::Null,
+            },
             "effective": {
                 "bpm": effective.bpm,
                 "beatsPerBar": effective.beats_per_bar,

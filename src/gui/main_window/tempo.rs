@@ -106,8 +106,25 @@ pub fn label(s: &Shown) -> String {
 
 pub fn caption(status: &Status) -> String {
     let s = shown(status);
+    let transport = match status.graph_transport {
+        1 => Some("stopped"),
+        2 => Some("playing"),
+        _ => None,
+    };
+    if let Some(state) = transport.filter(|_| status.active_plugin_count > 0) {
+        return match (status.tempo_follow_graph, s.graph_tempo) {
+            (true, true) => format!(
+                "Plugins follow the transport ({state}) at {} BPM, {}/{} from the graph.",
+                bpm_text(status.graph_tempo_bpm),
+                status.graph_tempo_beats_per_bar,
+                status.graph_tempo_beat_unit
+            ),
+            (true, false) => format!("Plugins follow the transport ({state}) at the tempo above."),
+            (false, _) => format!("Another app runs the transport ({state}); plugins ignore it."),
+        };
+    }
     if !s.graph_tempo {
-        "Only used when another app sets a tempo on the PipeWire graph.".to_string()
+        "Only used when another app sets a tempo or runs the transport on the PipeWire graph.".to_string()
     } else if s.following {
         format!(
             "Plugins follow {} BPM, {}/{} from the graph.",
@@ -270,7 +287,7 @@ impl Tempo {
             grid = grid.push(line);
         }
         let follow = row![
-            text("Follow the PipeWire graph tempo")
+            text("Follow tempo and transport from other apps")
                 .size(size::BODY)
                 .font(SANS)
                 .color(c.text_primary)
