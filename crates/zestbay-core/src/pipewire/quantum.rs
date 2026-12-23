@@ -104,9 +104,12 @@ impl Mark {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClockSettings {
     pub rate: Option<u32>,
+    pub quantum: Option<u32>,
     pub min: Option<u32>,
     pub max: Option<u32>,
     pub forced: Option<u32>,
+    pub forced_rate: Option<u32>,
+    pub allowed_rates: Vec<u32>,
     pub mark: Option<Mark>,
 }
 
@@ -116,6 +119,11 @@ impl ClockSettings {
         match key {
             None => *self = Self::default(),
             Some("clock.rate") => self.rate = number,
+            Some("clock.quantum") => self.quantum = number,
+            Some("clock.force-rate") => self.forced_rate = number,
+            Some("clock.allowed-rates") => {
+                self.allowed_rates = value.map(super::clock::parse_rates).unwrap_or_default()
+            }
             Some("clock.min-quantum") => self.min = number,
             Some(MAX_KEY) => self.max = number,
             Some("clock.force-quantum") => self.forced = number,

@@ -44,6 +44,8 @@ pub(super) struct SharedTime {
     frame: AtomicU64,
     bpm: AtomicU64,
     signature: AtomicU32,
+    playing: AtomicBool,
+    quarter_offset: AtomicU64,
 }
 
 impl SharedTime {
@@ -52,6 +54,8 @@ impl SharedTime {
             frame: AtomicU64::new(0),
             bpm: AtomicU64::new(0),
             signature: AtomicU32::new(0),
+            playing: AtomicBool::new(true),
+            quarter_offset: AtomicU64::new(0),
         };
         time.store(&crate::tempo::BlockTime::default());
         time
@@ -64,19 +68,25 @@ impl SharedTime {
             (time.beats_per_bar << 16) | (time.beat_unit & 0xffff),
             Ordering::Relaxed,
         );
+        self.playing.store(time.playing, Ordering::Relaxed);
+        self.quarter_offset.store(time.quarter_offset.to_bits(), Ordering::Relaxed);
     }
 
     fn load(&self, sample_rate: f64) -> crate::tempo::BlockTime {
         let signature = self.signature.load(Ordering::Relaxed);
-        crate::tempo::BlockTime::at(
-            self.frame.load(Ordering::Relaxed),
-            sample_rate,
-            crate::tempo::Meter {
-                bpm: f64::from_bits(self.bpm.load(Ordering::Relaxed)),
-                beats_per_bar: signature >> 16,
-                beat_unit: signature & 0xffff,
-            },
-        )
+        crate::tempo::BlockTime {
+            playing: self.playing.load(Ordering::Relaxed),
+            quarter_offset: f64::from_bits(self.quarter_offset.load(Ordering::Relaxed)),
+            ..crate::tempo::BlockTime::at(
+                self.frame.load(Ordering::Relaxed),
+                sample_rate,
+                crate::tempo::Meter {
+                    bpm: f64::from_bits(self.bpm.load(Ordering::Relaxed)),
+                    beats_per_bar: signature >> 16,
+                    beat_unit: signature & 0xffff,
+                },
+            )
+        }
     }
 }
 

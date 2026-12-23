@@ -2,7 +2,7 @@ use iced::Rectangle;
 
 use super::edits::Moved;
 use super::*;
-use crate::gui::backend::board::Board;
+use crate::gui::backend::board::{Board, DefaultRole};
 use crate::gui::backend::planner::Planner;
 use crate::gui::backend::landing::{Aim, Drag, Drawn, Obstacle};
 use crate::gui::graph::types::{BlockedPair, LinkData, NodeData, PortData};
@@ -479,4 +479,73 @@ fn card_parts_stay_inside_the_card_and_answer_to_the_mouse() {
         assert!(graph.card_clicks(1) && !graph.card_clicks(2));
         assert_eq!(graph.card_tip(1, placed[0].0).unwrap().0, "Turn it off");
     });
+}
+
+#[test]
+fn a_midi_device_becomes_the_midi_default_and_leaves_the_audio_one() {
+    let port = |id: u32, node_id: u32, direction: &str, media: &str| PortData {
+        id,
+        node_id,
+        direction: direction.into(),
+        media_type: media.into(),
+        ..PortData::default()
+    };
+    let card = |id: u32, kind: &str, media: &str, key: &str| NodeData {
+        kind: kind.into(),
+        media_type: media.into(),
+        ..plugin(id, key, key)
+    };
+    let nodes = vec![
+        card(1, "Duplex", "Midi", "MidiBridge:Piano"),
+        card(2, "Sink", "Midi", "MidiBridge:Module"),
+        card(3, "Sink", "Audio", "Sink:Speakers"),
+        card(4, "Plugin", "", "LV2:Synth"),
+    ];
+    let ports = HashMap::from([
+        (1, vec![port(10, 1, "Input", "Midi"), port(11, 1, "Output", "Midi")]),
+        (2, vec![port(20, 2, "Input", "Midi")]),
+        (3, vec![port(30, 3, "Input", "Audio")]),
+        (4, vec![port(40, 4, "Input", "Midi"), port(41, 4, "Output", "Audio")]),
+    ]);
+    let mut b = Bench::new();
+    b.show_graph(Graph { nodes, ports, ..Graph::default() });
+    let roles = [1, 2, 3, 4].map(|id| b.desk.default_role(b.desk.find_node_data(id).unwrap()));
+    assert_eq!(roles, [Some(DefaultRole::Midi), None, Some(DefaultRole::Audio), None]);
+}
+
+fn drag_to(to: Point, steps: impl FnOnce(&mut GraphView, &mut Cx, Instant)) {
+    with_cx(|cx| {
+        let mut b = Bench::new();
+        let mut g = GraphView::new(Colors::resolve("zest", true));
+        g.bounds = Rectangle { x: 0.0, y: 0.0, width: 1200.0, height: 800.0 };
+        b.add_gate(PLUGIN);
+        b.publish(&mut g, cx);
+        g.press_node(PLUGIN, CLICK);
+        g.drag_cards(to);
+        steps(&mut g, cx, Instant::now());
+    });
+}
+
+#[test]
+fn a_card_held_at_the_edge_scrolls_the_canvas() {
+    drag_to(Point::new(1195.0, 400.0), |g, cx, now| {
+        assert!(g.edge_scrolling());
+        let held = g.drag.pointer;
+        for step in 0..10 {
+            g.tick(now + Duration::from_millis(16 * step), cx);
+        }
+        assert!(g.pan_x < -50.0, "{}", g.pan_x);
+        assert_eq!(g.pan_y, 0.0);
+        assert!((g.drag.pointer.x - held.x + g.pan_x / g.zoom).abs() < 0.01);
+        g.finish_drag(cx);
+        assert!(!g.edge_scrolling());
+    });
+    drag_to(Point::new(-300.0, -300.0), |g, cx, now| {
+        g.tick(now, cx);
+        g.tick(now + Duration::from_secs(5), cx);
+        assert!(g.pan_x > 0.0 && g.pan_x < 60.0 && g.pan_y > 0.0, "{} {}", g.pan_x, g.pan_y);
+        g.focus_lost();
+        assert!(!g.edge_scrolling());
+    });
+    drag_to(Point::new(600.0, 400.0), |g, _, _| assert!(!g.edge_scrolling()));
 }

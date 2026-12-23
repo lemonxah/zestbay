@@ -216,6 +216,7 @@ pub enum PwEvent {
         device: String,
         frames: u32,
     },
+    Clock(super::clock::ClockStatus),
     Plugin(PluginEvent),
 }
 
@@ -310,6 +311,13 @@ pub enum PwCommand {
     SetMediaNames {
         enabled: bool,
     },
+    ForceQuantum {
+        frames: u32,
+    },
+    ForceRate {
+        rate: u32,
+    },
+    ResetXruns,
     SetNodeVolume {
         node_id: ObjectId,
         volume: f32,
@@ -439,6 +447,6 @@ pub enum PluginEvent {
     },
     PluginStatesDone,
     GraphTempo {
-        meter: Option<crate::tempo::Meter>,
+        time: crate::tempo::GraphTime,
     },
 }

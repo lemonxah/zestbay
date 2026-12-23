@@ -445,6 +445,10 @@ impl App {
                     queue.extend(more);
                     tasks.push(self.open_screen(Window::PluginParams));
                 }
+                Action::OpenPipewireTiming => {
+                    self.screens.cpu_overlay.show_pipewire();
+                    tasks.push(self.open_screen(Window::CpuOverlay));
+                }
                 Action::Close(which) => tasks.push(self.close_screen(which)),
                 Action::Toast(text) => self.main.toast(text),
                 Action::ReopenWindows => tasks.push(self.reopen_windows()),
@@ -564,6 +568,7 @@ impl App {
             meters: visible && self.main.graph.meters_in_view(),
             parameters: self.is_open(Window::PluginParams),
             usage: self.is_open(Window::CpuOverlay),
+            pipewire: self.is_open(Window::CpuOverlay) && self.screens.cpu_overlay.on_pipewire(),
             plugins: self.is_open(Window::PluginManager),
         };
         if watch != self.watch {

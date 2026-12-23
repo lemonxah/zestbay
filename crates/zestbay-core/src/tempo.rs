@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,14 @@ static FOLLOW_GRAPH: AtomicBool = AtomicBool::new(true);
 
 static GRAPH_BPM_BITS: AtomicU64 = AtomicU64::new(0);
 static GRAPH_SIGNATURE: AtomicU32 = AtomicU32::new(0);
-static REPORTED_GRAPH: Mutex<Option<Meter>> = Mutex::new(None);
+static GRAPH_TRANSPORT: AtomicU8 = AtomicU8::new(0);
+static REPORTED_GRAPH: Mutex<GraphTime> = Mutex::new(GraphTime { meter: None, playing: None });
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct GraphTime {
+    pub meter: Option<Meter>,
+    pub playing: Option<bool>,
+}
 
 pub fn publish(tempo: Tempo) {
     let tempo = tempo.sanitized();
@@ -138,14 +145,33 @@ pub fn graph_meter() -> Option<Meter> {
     Some(Meter::from_parts(bits, GRAPH_SIGNATURE.load(Ordering::Relaxed)))
 }
 
-pub fn take_graph_change() -> Option<Option<Meter>> {
-    let now = graph_meter();
+pub fn graph_playing() -> Option<bool> {
+    match GRAPH_TRANSPORT.load(Ordering::Relaxed) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
+pub fn take_graph_change() -> Option<GraphTime> {
+    let now = GraphTime { meter: graph_meter(), playing: graph_playing() };
     let mut reported = REPORTED_GRAPH.lock().unwrap_or_else(|e| e.into_inner());
     if *reported == now {
         return None;
     }
     *reported = now;
     Some(now)
+}
+
+fn record_transport(playing: Option<bool>) {
+    let code = match playing {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    if GRAPH_TRANSPORT.load(Ordering::Relaxed) != code {
+        GRAPH_TRANSPORT.store(code, Ordering::Relaxed);
+    }
 }
 
 fn record_graph(meter: Option<Meter>) {
@@ -193,17 +219,46 @@ pub fn meter_from_bar(bar: &libspa::sys::spa_io_segment_bar) -> Option<Meter> {
 pub unsafe fn cycle_time(position: *const libspa::sys::spa_io_position, rate: u32) -> BlockTime {
     let tempo = current();
     let pos = unsafe { &*position };
-    let graph = if pos.n_segments > 0 {
-        meter_from_bar(&pos.segments[0].bar)
-    } else {
-        None
-    };
+    let segment = (pos.n_segments > 0).then(|| &pos.segments[0]);
+    let graph = segment.and_then(|s| meter_from_bar(&s.bar));
+    let transport = Transport::read(pos);
     record_graph(graph);
+    record_transport(transport.map(|t| t.playing));
     let meter = match graph {
         Some(m) if tempo.follow_graph => m,
         _ => tempo.meter(),
     };
-    BlockTime::at(pos.clock.position, rate as f64, meter)
+    let free = BlockTime::at(pos.clock.position, rate as f64, meter);
+    match transport {
+        Some(t) if tempo.follow_graph => free.following(t),
+        _ => free,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transport {
+    pub frame: u64,
+    pub playing: bool,
+    pub beat: Option<f64>,
+}
+
+impl Transport {
+    pub fn read(pos: &libspa::sys::spa_io_position) -> Option<Self> {
+        let segment = (pos.n_segments > 0).then(|| &pos.segments[0])?;
+        let running = pos.clock.position as i64 - pos.offset;
+        let start = segment.start as i64;
+        let inside = running >= start && (segment.duration == 0 || running < start + segment.duration as i64);
+        let frame = if running >= 0 && inside && segment.rate.is_finite() {
+            ((running - start) as f64 * segment.rate + segment.position as f64).max(0.0) as u64
+        } else {
+            segment.position
+        };
+        let playing = pos.state != libspa::sys::SPA_IO_POSITION_STATE_STOPPED;
+        let bar = &segment.bar;
+        let beat = (bar.flags & libspa::sys::SPA_IO_SEGMENT_BAR_FLAG_VALID != 0 && bar.beat.is_finite()).then_some(bar.beat);
+        let in_use = playing || frame != 0 || beat.is_some();
+        in_use.then_some(Self { frame, playing, beat })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -214,6 +269,7 @@ pub struct BlockTime {
     pub beats_per_bar: u32,
     pub beat_unit: u32,
     pub playing: bool,
+    pub quarter_offset: f64,
 }
 
 impl Default for BlockTime {
@@ -236,10 +292,23 @@ impl BlockTime {
             beats_per_bar: meter.beats_per_bar,
             beat_unit: meter.beat_unit,
             playing: true,
+            quarter_offset: 0.0,
         }
     }
 
+    pub fn following(self, transport: Transport) -> Self {
+        let moved = Self { frame: transport.frame, playing: transport.playing, quarter_offset: 0.0, ..self };
+        let quarter_offset = match transport.beat {
+            Some(beat) => beat / moved.unit_beats_per_quarter() - moved.quarters(),
+            None => 0.0,
+        };
+        Self { quarter_offset, ..moved }
+    }
+
     pub fn advanced(self, frames: usize) -> Self {
+        if !self.playing {
+            return self;
+        }
         Self {
             frame: self.frame.wrapping_add(frames as u64),
             ..self
@@ -251,7 +320,7 @@ impl BlockTime {
     }
 
     pub fn quarters(&self) -> f64 {
-        self.seconds() * self.bpm / 60.0
+        self.seconds() * self.bpm / 60.0 + self.quarter_offset
     }
 
     pub fn quarters_per_bar(&self) -> f64 {

@@ -7,7 +7,7 @@ pub(crate) const CHECK_NAME: &str = "Probe Check";
 pub(crate) const CHANNELS: u64 = 2;
 
 const MAGIC: u64 = 0x5a42_5052_4245_3031;
-const FIELDS: usize = 19;
+const FIELDS: usize = 21;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Report {
@@ -29,6 +29,8 @@ pub(crate) struct Report {
     pub(crate) lost: u64,
     pub(crate) repeated: u64,
     pub(crate) zeroed: u64,
+    pub(crate) speed: f64,
+    pub(crate) beat: f64,
 }
 
 impl Report {
@@ -66,6 +68,8 @@ fn parse(pid: u32, bytes: &[u8]) -> Option<Report> {
         lost: field(16),
         repeated: field(17),
         zeroed: field(18),
+        speed: f64::from_bits(field(19)),
+        beat: f64::from_bits(field(20)),
     })
 }
 

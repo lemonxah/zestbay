@@ -7,6 +7,7 @@ use crate::pipewire::{GraphState, Link, MediaType, Node, NodeType, ObjectId, Por
 
 mod blocks;
 mod learn;
+mod midi;
 mod names;
 mod remap;
 mod routing;
@@ -31,6 +32,7 @@ pub struct PatchbayManager {
     standby_ports: HashSet<ObjectId>,
     pass_through_nodes: HashSet<String>,
     awaited_nodes: HashSet<String>,
+    midi: midi::DefaultMidi,
 }
 
 const MAX_REDIRECT_HOPS: usize = 8;
@@ -52,6 +54,7 @@ impl PatchbayManager {
             standby_ports: HashSet::new(),
             pass_through_nodes: HashSet::new(),
             awaited_nodes: HashSet::new(),
+            midi: midi::DefaultMidi::default(),
         }
     }
 

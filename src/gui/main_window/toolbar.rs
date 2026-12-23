@@ -384,6 +384,7 @@ pub fn menu(state: &State, vcx: &Vcx, bar: &Bar, kind: MenuKind) -> Menu {
                 position: Point::new(bar.tools_x + view_tools::card_cell_x(), cell_y),
             }
         }
+        MenuKind::Clock => super::status_bar::clock_menu(vcx),
         MenuKind::Flow => Menu {
             entries: FlowStyle::ALL
                 .iter()

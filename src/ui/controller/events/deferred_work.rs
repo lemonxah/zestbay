@@ -21,6 +21,7 @@ impl AppController {
         if should_apply {
             self.as_mut().rust_mut().rules_apply_pending = false;
             self.as_mut().refresh_meter_redirects();
+            self.as_mut().refresh_midi_state();
             let commands = if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
                 patchbay.scan()
             } else {

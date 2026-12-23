@@ -20,6 +20,7 @@ impl Host {
             }
             ObjectType::Port => self.on_port_global(global),
             ObjectType::Metadata if !self.isolated => self.watch_settings(global),
+            ObjectType::Other(_) if !self.isolated => self.note_profiler(global),
             ObjectType::Link => {
                 if let Some(link) = parse_link_from_props(global) {
                     self.graph.insert_link(link.clone());
@@ -158,6 +159,7 @@ impl Host {
         self.hw_controls.borrow_mut().remove(&id);
         self.mix.timings.borrow_mut().remove(&id);
         self.forget_settings(id);
+        self.forget_profiler(id);
         if self.graph.remove_device(id) {
             let _ = self.event_tx.send(PwEvent::DevicesChanged);
         }

@@ -34,6 +34,7 @@ use tempo::{Tempo, TempoMsg};
 
 const SHORTEST_WAIT: Duration = Duration::from_millis(5);
 const PULSE_FRAME: Duration = Duration::from_millis(33);
+const SCROLL_FRAME: Duration = Duration::from_millis(16);
 const FLOW_FRAME: Duration = Duration::from_millis(33);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(66);
 
@@ -52,6 +53,7 @@ pub enum MenuKind {
     Density,
     Card,
     Flow,
+    Clock,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +106,10 @@ pub enum Msg {
     StoppedAccept,
     StoppedReject,
     Tempo(TempoMsg),
+    ForceQuantum(u32),
+    ForceRate(u32),
+    ResetXruns,
+    OpenPipewireTiming,
 }
 
 impl From<GraphEvent> for Msg {
@@ -345,6 +351,7 @@ impl State {
     fn frame_every(&self, shown: Sight, now: Instant) -> Option<Duration> {
         match shown {
             Sight::Hidden => None,
+            _ if self.graph.edge_scrolling() => Some(SCROLL_FRAME),
             _ if self.graph.animating(now) => Some(PULSE_FRAME),
             _ if !(self.graph.flow_in_view() && self.graph.flow_fading()) => None,
             Sight::Background => Some(BACKGROUND_FRAME),
@@ -498,6 +505,10 @@ impl State {
                 cx.ctl().toggle_patchbay_exclusive(!on);
             }
             Msg::ApplyRules => cx.ctl().apply_rules(),
+            Msg::ForceQuantum(frames) => cx.ctl().force_quantum(frames),
+            Msg::ForceRate(rate) => cx.ctl().force_rate(rate),
+            Msg::ResetXruns => cx.ctl().reset_xruns(),
+            Msg::OpenPipewireTiming => cx.act(Action::OpenPipewireTiming),
             Msg::ToggleRedraws => {
                 let on = !self.graph.redraws.on();
                 self.graph.redraws.turn(on, Instant::now());

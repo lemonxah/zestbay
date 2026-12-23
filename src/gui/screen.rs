@@ -33,6 +33,7 @@ pub enum GraphCommand {
 pub enum Action {
     Open(Window),
     OpenPluginParams(u32),
+    OpenPipewireTiming,
     Close(Window),
     Toast(String),
     ReopenWindows,

@@ -48,6 +48,8 @@ status! {
     graph_tempo_bpm: f64;
     graph_tempo_beats_per_bar: i32;
     graph_tempo_beat_unit: i32;
+    graph_transport: i32;
+    clock: crate::pipewire::clock::ClockStatus;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -75,6 +77,7 @@ pub struct Graph {
 pub struct Layout {
     pub places: BTreeMap<String, [f32; 2]>,
     pub default_node: String,
+    pub default_midi: String,
     pub hidden: Vec<String>,
     pub docked: BTreeMap<String, String>,
     pub pinned: Vec<String>,
@@ -150,6 +153,7 @@ impl Layout {
         Self {
             places: parse(&ctl.as_mut().get_layout_json()),
             default_node: ctl.as_mut().get_default_node(),
+            default_midi: ctl.as_mut().get_default_midi(),
             hidden: parse(&ctl.as_mut().get_hidden_json()),
             docked: parse(&ctl.as_mut().get_docked_meters_json()),
             pinned: parse(&ctl.as_mut().get_pinned_json()),

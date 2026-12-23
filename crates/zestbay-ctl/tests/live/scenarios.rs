@@ -12,6 +12,7 @@ mod plugin_formats;
 mod quantum_guard;
 mod quitting;
 mod stalled_host;
+mod transport;
 
 const FIRST: &str = "Zestins Utility";
 const MIDDLE: &str = "Zestins Utility #2";

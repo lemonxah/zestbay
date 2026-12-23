@@ -8,6 +8,7 @@ use iced::{Color, Size};
 
 use super::picture::{Area, Picture};
 use super::Renderer;
+use super::exposed::Exposed;
 
 pub const NAME: &str = "tiny-skia";
 const REMEMBERED: usize = 4;
@@ -25,6 +26,7 @@ pub struct Surface {
     window: softbuffer::Surface<Box<dyn compositor::Display>, Box<dyn compositor::Window>>,
     picture: Picture,
     changes: VecDeque<Vec<Area>>,
+    exposed: Option<Exposed>,
 }
 
 fn stale(changes: &VecDeque<Vec<Area>>, age: usize, whole: Area) -> Vec<Area> {
@@ -82,9 +84,10 @@ impl graphics::Compositor for Compositor {
     }
 
     fn create_surface<W: compositor::Window + Clone>(&mut self, window: W, width: u32, height: u32) -> Surface {
+        let exposed = Exposed::watch(&window);
         let window = softbuffer::Surface::new(&self.context, Box::new(window) as Box<dyn compositor::Window>)
             .expect("The window system offers no way to draw on the CPU");
-        let mut surface = Surface { window, picture: Picture::new(Size::new(0, 0)), changes: VecDeque::new() };
+        let mut surface = Surface { window, picture: Picture::new(Size::new(0, 0)), changes: VecDeque::new(), exposed };
         self.configure_surface(&mut surface, width, height);
         surface
     }
@@ -115,6 +118,7 @@ impl graphics::Compositor for Compositor {
         if surface.picture.size() != viewport.physical_size() {
             return Err(SurfaceError::Outdated);
         }
+        let lost = surface.exposed.as_mut().is_some_and(Exposed::lost);
         let mut buffer = surface.window.buffer_mut().map_err(|_| SurfaceError::Lost)?;
         renderer.scale = viewport.scale_factor();
         let scene = renderer.recording.scene();
@@ -124,7 +128,7 @@ impl graphics::Compositor for Compositor {
         for area in stale(&surface.changes, usize::from(buffer.age()), surface.picture.whole()) {
             surface.picture.copy_to(&mut buffer, area);
         }
-        let damage = damage(&surface.changes[0]);
+        let damage = if lost { damage(&[surface.picture.whole()]) } else { damage(&surface.changes[0]) };
         on_pre_present();
         buffer.present_with_damage(&damage).map_err(|_| SurfaceError::Lost)
     }

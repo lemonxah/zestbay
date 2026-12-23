@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use iced::Point;
+use iced::{Point, Vector};
 
 use super::GraphView;
 use super::types::NodeData;
@@ -13,6 +13,10 @@ pub const CUE_PULSE: Duration = Duration::from_millis(1600);
 pub const CUE_MARKER: Duration = Duration::from_millis(12_000);
 pub const CUE_QUIET: Duration = Duration::from_millis(2500);
 pub const CUE_TICK: Duration = Duration::from_millis(250);
+
+const EDGE_ZONE: f32 = 48.0;
+const EDGE_SPEED: f32 = 1100.0;
+const EDGE_LONGEST_STEP: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bounds {
@@ -81,6 +85,42 @@ impl GraphView {
         if let Some([lx, ly]) = self.pan_limits() {
             self.pan_x = self.pan_x.min(lx.1.max(x)).max(lx.0.min(x));
             self.pan_y = self.pan_y.min(ly.1.max(y)).max(ly.0.min(y));
+        }
+    }
+
+    fn edge_push(&self) -> Vector {
+        let Some(at) = self.edge_pointer.filter(|_| self.is_dragging_cards()) else {
+            return Vector::ZERO;
+        };
+        let push = |at: f32, size: f32| {
+            let zone = EDGE_ZONE.min(size / 4.0).max(1.0);
+            let before = ((zone - at) / zone).clamp(0.0, 1.0);
+            let after = ((at - size + zone) / zone).clamp(0.0, 1.0);
+            before * before - after * after
+        };
+        Vector::new(push(at.x, self.width()), push(at.y, self.height()))
+    }
+
+    pub fn edge_scrolling(&self) -> bool {
+        self.edge_push() != Vector::ZERO
+    }
+
+    pub(super) fn step_edge_scroll(&mut self, now: Instant) {
+        let push = self.edge_push();
+        if push == Vector::ZERO {
+            self.edge_stepped = None;
+            return;
+        }
+        let Some(last) = self.edge_stepped.replace(now) else {
+            return;
+        };
+        let step = EDGE_SPEED * now.duration_since(last).min(EDGE_LONGEST_STEP).as_secs_f32();
+        let before = (self.pan_x, self.pan_y);
+        self.pan_by(push.x * step, push.y * step);
+        if before != (self.pan_x, self.pan_y)
+            && let Some(at) = self.edge_pointer
+        {
+            self.drag_cards(at);
         }
     }
 

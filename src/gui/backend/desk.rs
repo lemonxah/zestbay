@@ -121,7 +121,7 @@ impl Desk {
     pub fn open(&mut self, layout: Layout, session: u64) {
         let old = std::mem::take(self);
         self.remarks = old.remarks;
-        let Layout { places, default_node, hidden, docked, pinned, styles } = layout;
+        let Layout { places, default_node, default_midi, hidden, docked, pinned, styles } = layout;
         self.saved_layout = places;
         self.settle_window = old.settle_window;
         self.view = old.view;
@@ -144,6 +144,7 @@ impl Desk {
             pinned_nodes: pinned.into_iter().collect(),
             node_styles: styles,
             default_node_key: default_node,
+            default_midi_key: default_midi,
             ..Board::default()
         };
     }

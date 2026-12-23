@@ -6072,7 +6072,7 @@ checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zestbay"
-version = "1.6.5"
+version = "1.7.0"
 dependencies = [
  "alsa",
  "base64 0.23.1",
@@ -6104,6 +6104,7 @@ dependencies = [
  "ureq",
  "uuid",
  "vst3",
+ "x11rb",
  "zbus",
  "zestbay-core",
  "zestbay-ctl",
@@ -6111,7 +6112,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-core"
-version = "1.6.5"
+version = "1.7.0"
 dependencies = [
  "alsa",
  "base64 0.23.1",
@@ -6135,7 +6136,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ctl"
-version = "1.6.5"
+version = "1.7.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6147,11 +6148,9 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-bridge"
-version = "1.6.5"
+version = "1.7.0"
 dependencies = [
- "env_logger",
  "libc",
- "log",
  "serde",
  "serde_json",
  "zestbay-ui-toolkit",
@@ -6159,7 +6158,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-toolkit"
-version = "1.6.5"
+version = "1.7.0"
 dependencies = [
  "libc",
 ]

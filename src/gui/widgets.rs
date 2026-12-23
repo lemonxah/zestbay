@@ -22,7 +22,7 @@ use crate::gui::Element;
 
 pub use dialog::{dialog, layered, modal, DialogSpec};
 pub use escape::escape_catcher;
-pub use menu::{menu_overlay, MenuEntry, MenuItem, MenuKey, MenuState};
+pub use menu::{menu_overlay, menu_size, MenuEntry, MenuItem, MenuKey, MenuState};
 pub use paced::paced;
 
 use super::glyphs;

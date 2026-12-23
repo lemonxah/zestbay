@@ -90,5 +90,9 @@ pub(super) fn tempo(data: &Value) {
         println!("Tempo     {}", meter_text(data));
         println!("Graph     {} (not followed)", meter_text(graph));
     }
+    if let Some(state) = data["transport"].as_str() {
+        let followed = if follow { "" } else { " (not followed)" };
+        println!("Transport {state}{followed}");
+    }
     println!("Follow    {}", on_off(follow));
 }

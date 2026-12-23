@@ -91,7 +91,7 @@ impl Host {
         }
     }
 
-    fn put_setting(&self, key: &str, value: Option<&str>) {
+    pub(super) fn put_setting(&self, key: &str, value: Option<&str>) {
         if let Some((_, _, metadata)) = self.settings.borrow().as_ref() {
             self.clock.borrow_mut().set(Some(key), value);
             metadata.set_property(pipewire::core::PW_ID_CORE, key, None, value);

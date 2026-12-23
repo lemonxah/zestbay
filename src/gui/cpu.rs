@@ -2,6 +2,7 @@ mod changes;
 mod blend;
 mod brush;
 mod canvas;
+mod exposed;
 mod icons;
 mod item;
 mod letters;

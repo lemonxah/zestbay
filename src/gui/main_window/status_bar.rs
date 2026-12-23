@@ -7,16 +7,24 @@ use iced::widget::{button, column, container, row, space, stack, text};
 use iced::{Border, Color, Length, Padding, Point, Rectangle, Size, Theme, Vector};
 use crate::gui::{Element, Renderer};
 
-use super::{style, Msg};
+use super::toolbar::Menu;
+use super::{style, MenuKind, Msg};
+use crate::gui::backend::shown::Status;
 use crate::gui::screen::{Vcx, Window};
 use crate::gui::theme::{dim, radius, size, Colors};
-use crate::gui::widgets::{self, MONO};
+use crate::gui::widgets::{self, MenuEntry, MenuItem, MONO};
+use crate::pipewire::clock::{latency_ms, rate_text, ClockStatus};
 
 const SPARK_W: f32 = 64.0;
 const SPARK_H: f32 = 14.0;
 const SPARK_LINE: f32 = 1.5;
-const LEGEND_FROM: f32 = 950.0;
+const LEGEND_FROM: f32 = 1180.0;
+const SCANNING_LEGEND_FROM: f32 = 1430.0;
 const FALLBACK_NOTE_W: f32 = 130.0;
+const ITEM_GAP: f32 = 16.0;
+const CHIP_PAD: f32 = 6.0;
+const MENU_GAP: f32 = 6.0;
+const CLOCK_MENU_W: f32 = 200.0;
 
 pub fn scan_text(progress: f64) -> String {
     if progress < 0.0 {
@@ -32,6 +40,113 @@ pub fn rules_text(enabled: bool, exclusive: bool) -> &'static str {
         (true, false) => "Rules active \u{b7} non-exclusive",
         (false, _) => "Rules off",
     }
+}
+
+pub fn counts_text(nodes: i32, links: i32) -> String {
+    format!("{nodes} nodes \u{b7} {links} links")
+}
+
+pub fn clock_text(clock: &ClockStatus) -> String {
+    let rate = clock.running_rate();
+    let quantum = clock.running_quantum();
+    format!("{} \u{b7} {} \u{b7} {}", rate_text(rate), quantum, ms_text(latency_ms(quantum, rate)))
+}
+
+pub fn ms_text(ms: f64) -> String {
+    if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else {
+        format!("{ms:.0} ms")
+    }
+}
+
+pub fn xrun_text(xruns: u64) -> String {
+    match xruns {
+        1 => "1 xrun".to_string(),
+        n => format!("{n} xruns"),
+    }
+}
+
+pub fn clock_x(status: &Status) -> f32 {
+    dim::TOOLBAR_PADDING + widgets::text_width(&counts_text(status.node_count, status.link_count), MONO, size::MONO) + ITEM_GAP - CHIP_PAD
+}
+
+fn quantum_entries(clock: &ClockStatus) -> Vec<MenuEntry<Msg>> {
+    let rate = clock.running_rate();
+    let mut entries = vec![MenuItem::new("Auto").selected(clock.forced_quantum.is_none()).on(Msg::ForceQuantum(0)).entry()];
+    for frames in clock.quantum_choices() {
+        entries.push(
+            MenuItem::new(frames.to_string())
+                .hint(ms_text(latency_ms(frames, rate)))
+                .selected(clock.forced_quantum == Some(frames))
+                .on(Msg::ForceQuantum(frames))
+                .entry(),
+        );
+    }
+    entries
+}
+
+fn rate_entries(clock: &ClockStatus) -> Vec<MenuEntry<Msg>> {
+    let mut entries = vec![MenuItem::new("Auto").selected(clock.forced_rate.is_none()).on(Msg::ForceRate(0)).entry()];
+    for rate in clock.rate_choices() {
+        entries.push(
+            MenuItem::new(rate_text(rate))
+                .selected(clock.forced_rate == Some(rate))
+                .on(Msg::ForceRate(rate))
+                .entry(),
+        );
+    }
+    entries
+}
+
+pub fn clock_entries(clock: &ClockStatus) -> Vec<MenuEntry<Msg>> {
+    let quantum = clock.running_quantum().to_string();
+    let rate = rate_text(clock.running_rate());
+    vec![
+        MenuItem::new("Buffer size")
+            .hint(quantum)
+            .submenu(quantum_entries(clock))
+            .entry(),
+        MenuItem::new("Sample rate")
+            .hint(rate)
+            .submenu(rate_entries(clock))
+            .entry(),
+        MenuEntry::Separator,
+        MenuItem::new("PipeWire timing\u{2026}").on(Msg::OpenPipewireTiming).entry(),
+        MenuItem::new("Reset xrun count")
+            .enabled(clock.xruns > 0)
+            .on(Msg::ResetXruns)
+            .entry(),
+    ]
+}
+
+pub fn clock_menu(vcx: &Vcx) -> Menu {
+    let status = &vcx.shown.status;
+    let entries = clock_entries(&status.clock);
+    let height = widgets::menu_size(&entries, CLOCK_MENU_W).height;
+    let y = (vcx.size.height - dim::STATUS_BAR_HEIGHT - height - MENU_GAP).max(0.0);
+    Menu {
+        entries,
+        width: CLOCK_MENU_W,
+        position: Point::new(clock_x(status), y),
+    }
+}
+
+fn clock_chip<'a>(c: Colors, clock: &ClockStatus) -> Element<'a, Msg> {
+    let xrun_color = if clock.xruns > 0 { c.meter_hot } else { c.text_muted };
+    let label = row![
+        status_text(c, clock_text(clock)),
+        status_text(c, "\u{b7}"),
+        status_text(c, xrun_text(clock.xruns)).color(xrun_color)
+    ]
+    .spacing(6)
+    .align_y(Vertical::Center);
+    button(container(label).padding(Padding::from([0.0, CHIP_PAD])).center_y(20))
+        .padding(0)
+        .height(20)
+        .style(style::chip(Color::TRANSPARENT, c.hover_overlay, None, radius::SMALL))
+        .on_press(Msg::OpenMenu(MenuKind::Clock))
+        .into()
 }
 
 pub fn spark_points(data: &[f64], width: f32, height: f32) -> Vec<Point> {
@@ -155,11 +270,12 @@ pub fn view<'a>(vcx: &Vcx<'a>) -> Element<'a, Msg> {
     let status = &vcx.shown.status;
     let scanning = status.plugins_scanning;
     let progress = status.plugin_scan_progress;
-    let mut items = row![status_text(c, format!("{} nodes \u{b7} {} links", status.node_count, status.link_count))]
-        .spacing(16)
+    let counts = row![status_text(c, counts_text(status.node_count, status.link_count)), clock_chip(c, &status.clock)]
+        .spacing(ITEM_GAP - CHIP_PAD)
         .align_y(Vertical::Center);
+    let mut items = row![counts].spacing(ITEM_GAP).align_y(Vertical::Center);
     let note = if crate::renderer::gpu_missing() { FALLBACK_NOTE_W } else { 0.0 };
-    if vcx.size.width >= note + if scanning { 1200.0 } else { LEGEND_FROM } {
+    if vcx.size.width >= note + if scanning { SCANNING_LEGEND_FROM } else { LEGEND_FROM } {
         let legend = [
             ("Audio", c.sig_audio, false),
             ("MIDI", c.sig_midi, false),
@@ -262,6 +378,86 @@ mod tests {
         assert_eq!(renderer_text(false, false, "").0, "GPU renderer");
         assert_eq!(renderer_text(true, false, "").0, "CPU renderer");
         assert_eq!(renderer_text(true, true, "").0, "CPU renderer (GPU unavailable)");
+    }
+
+    fn running() -> ClockStatus {
+        ClockStatus {
+            drivers: vec![crate::pipewire::clock::DriverClock {
+                id: 40,
+                name: "USB Audio".into(),
+                quantum: 256,
+                rate: 48000,
+                followers: 3,
+            }],
+            watching: true,
+            rate: Some(48000),
+            quantum: Some(1024),
+            min_quantum: Some(32),
+            max_quantum: Some(2048),
+            allowed_rates: vec![48000],
+            ..ClockStatus::default()
+        }
+    }
+
+    #[test]
+    fn clock_chip_reads_rate_buffer_and_latency() {
+        assert_eq!(clock_text(&running()), "48 kHz \u{b7} 256 \u{b7} 5.3 ms");
+        let idle = ClockStatus { drivers: Vec::new(), ..running() };
+        assert_eq!(clock_text(&idle), "48 kHz \u{b7} 1024 \u{b7} 21 ms");
+        assert_eq!(xrun_text(0), "0 xruns");
+        assert_eq!(xrun_text(1), "1 xrun");
+        assert_eq!(xrun_text(12), "12 xruns");
+    }
+
+    fn labels(entries: &[MenuEntry<Msg>]) -> Vec<(String, bool)> {
+        entries
+            .iter()
+            .filter_map(|e| match e {
+                MenuEntry::Item(item) => Some((item.label.clone(), item.selected)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn submenu(entries: &[MenuEntry<Msg>], label: &str) -> Vec<(String, bool)> {
+        entries
+            .iter()
+            .find_map(|e| match e {
+                MenuEntry::Item(item) if item.label == label => item.submenu.as_deref().map(labels),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn clock_menu_offers_auto_and_marks_what_is_fixed() {
+        let entries = clock_entries(&running());
+        let sizes = submenu(&entries, "Buffer size");
+        assert_eq!(sizes.first(), Some(&("Auto".to_string(), true)));
+        assert_eq!(sizes.len(), 1 + 7);
+        assert!(sizes.iter().skip(1).all(|(_, selected)| !selected));
+        let fixed = clock_entries(&ClockStatus { forced_quantum: Some(512), forced_rate: Some(96000), ..running() });
+        assert!(submenu(&fixed, "Buffer size").contains(&("512".to_string(), true)));
+        let rates = submenu(&fixed, "Sample rate");
+        assert_eq!(rates.first(), Some(&("Auto".to_string(), false)));
+        assert!(rates.contains(&("96 kHz".to_string(), true)));
+        assert!(rates.contains(&("44.1 kHz".to_string(), false)));
+        assert!(labels(&entries).iter().any(|(label, _)| label == "PipeWire timing\u{2026}"));
+    }
+
+    #[test]
+    fn reset_is_only_offered_after_an_xrun() {
+        let reset = |xruns| {
+            clock_entries(&ClockStatus { xruns, ..running() })
+                .iter()
+                .find_map(|e| match e {
+                    MenuEntry::Item(item) if item.label == "Reset xrun count" => Some(item.enabled),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(!reset(0));
+        assert!(reset(3));
     }
 
     #[test]

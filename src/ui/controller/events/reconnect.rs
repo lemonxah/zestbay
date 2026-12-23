@@ -3,6 +3,9 @@ use super::*;
 impl AppController {
     pub(in crate::ui::controller) fn begin_pipewire_reconnect(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().pw_reconnecting = true;
+        if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
+            patchbay.expect_midi_to_return();
+        }
         let lost: Vec<u64> = self
             .rust()
             .plugin_manager

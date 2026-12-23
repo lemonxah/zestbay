@@ -6,6 +6,7 @@ mod default_target;
 mod exclusive;
 mod learn;
 mod meters;
+mod midi;
 mod names;
 mod recovery;
 mod remap;

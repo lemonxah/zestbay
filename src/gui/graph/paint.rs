@@ -491,7 +491,7 @@ impl GraphView {
             }
         }
         let mut default_right = None;
-        if !self.default_node_key.is_empty() && node.key() == self.default_node_key {
+        if self.is_default_node(node) {
             default_right = Some(tag_right);
             tag_right = tag_right - (widgets::text_width("default", tag_font(), m.size_node_tag) + 8.0 + 9.0) - 6.0;
         }
@@ -710,7 +710,7 @@ impl GraphView {
         let is_meter = self.is_meter_node(node);
         let is_subgraph = node.kind == "Subgraph";
         let selected = self.selected_nodes.contains_key(&node.id);
-        let is_default = !self.default_node_key.is_empty() && node.key() == self.default_node_key;
+        let is_default = self.is_default_node(node);
         let mut cat = self.node_category(node);
         let custom = self.custom_node_color(node);
         if let Some(cc) = custom {

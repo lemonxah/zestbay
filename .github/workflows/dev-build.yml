@@ -31,7 +31,20 @@ jobs:
           fi
           version="$next-dev.$(date -u +%Y%m%d).g${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. The newest build of dev is also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/dev-build" >> "$GITHUB_STEP_SUMMARY"
+          echo "Packages for \`$version\` are under Artifacts on this page for 14 days. They are also at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases?q=tag%3Adev-build" >> "$GITHUB_STEP_SUMMARY"
+
+  announce:
+    name: Create the release
+    needs: plan
+    if: github.ref == 'refs/heads/dev'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: dev-build
+      kind: start
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ github.sha }}
 
   appimage:
     name: AppImage
@@ -63,28 +76,44 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       ref: ${{ github.sha }}
 
-  publish:
-    name: Replace the dev build on the Releases page
-    needs: [plan, appimage, deb, rpm]
-    if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
+  publish-appimage:
+    name: Publish AppImage
+    needs: [plan, announce, appimage]
+    if: ${{ !cancelled() && needs.appimage.result == 'success' && github.ref == 'refs/heads/dev' }}
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: .github/scripts
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: dev-build
+      kind: appimage
+      artifacts: appimage
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ github.sha }}
 
-      - uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/dev-build
+  publish-deb:
+    name: Publish Debian
+    needs: [plan, deb, publish-appimage]
+    if: ${{ !cancelled() && needs.deb.result == 'success' && github.ref == 'refs/heads/dev' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: dev-build
+      kind: deb
+      artifacts: '{deb-*,executables-*}'
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ github.sha }}
 
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          mkdir "$RUNNER_TEMP/flat"
-          find "$RUNNER_TEMP/dev-build" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
-          .github/scripts/publish-prerelease.sh dev-build "$RUNNER_TEMP/flat"
+  publish-rpm:
+    name: Publish Fedora
+    needs: [plan, rpm, publish-deb]
+    if: ${{ !cancelled() && needs.rpm.result == 'success' && github.ref == 'refs/heads/dev' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: dev-build
+      kind: rpm
+      artifacts: rpm-*
+      version: ${{ needs.plan.outputs.version }}
+      commit: ${{ github.sha }}

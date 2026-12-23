@@ -1,0 +1,58 @@
+name: Publish a nightly or dev package
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "nightly or dev-build"
+        required: true
+        type: string
+      kind:
+        description: "start, appimage, deb or rpm"
+        required: true
+        type: string
+      artifacts:
+        description: "Pattern of the artifacts to publish"
+        required: false
+        default: ""
+        type: string
+      version:
+        description: "Version the packages were built as"
+        required: true
+        type: string
+      commit:
+        description: "Commit the packages were built from"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Update the release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v8
+        if: inputs.kind != 'start'
+        with:
+          path: ${{ runner.temp }}/packages
+          pattern: ${{ inputs.artifacts }}
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          KIND: ${{ inputs.kind }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/flat"
+          find "$RUNNER_TEMP/packages" -type f -exec mv -t "$RUNNER_TEMP/flat" {} +
+          .github/scripts/publish-prerelease.sh "$CHANNEL" "$KIND" "$RUNNER_TEMP/flat"

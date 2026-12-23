@@ -1,6 +1,6 @@
 [package]
 name = "zestbay"
-version = "1.6.5"
+version = "1.7.0"
 edition = "2024"
 rust-version = "1.97"
 description = "A PipeWire patchbay application"
@@ -16,6 +16,7 @@ iced_tiny_skia = { version = "0.14", default-features = false, features = ["geom
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 softbuffer = { version = "0.4", default-features = false }
 bytemuck = "1"
+x11rb = "0.13"
 
 pipewire = "0.10"
 libspa = "0.10"

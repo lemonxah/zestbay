@@ -13,8 +13,8 @@
   &middot; <a href="https://github.com/lemonxah/zestbay/wiki/Installation">Install</a>
   &middot; <a href="https://github.com/lemonxah/zestbay/wiki/">Documentation</a>
   &middot; <a href="https://github.com/lemonxah/zestbay/releases/latest">Releases</a>
-  &middot; <a href="https://github.com/lemonxah/zestbay/releases/tag/nightly">Nightly</a>
-  &middot; <a href="https://github.com/lemonxah/zestbay/releases/tag/dev-build">Dev build</a>
+  &middot; <a href="https://github.com/lemonxah/zestbay/releases?q=tag%3Anightly">Nightly</a>
+  &middot; <a href="https://github.com/lemonxah/zestbay/releases?q=tag%3Adev-build">Dev build</a>
 </p>
 
 <p align="center">
@@ -34,8 +34,8 @@ See every node on your system, wire them by dragging, drop plugins into any conn
 <table>
   <tr><th>Distro and Repo</th><th>Version</th></tr>
   <tr><td><a href="https://github.com/lemonxah/zestbay/releases/latest">Latest release</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td><a href="https://github.com/lemonxah/zestbay/releases/latest"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Frelease.json" alt="Latest release version"></a></td></tr>
-  <tr><td><a href="https://github.com/lemonxah/zestbay/releases/tag/nightly">Nightly build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New every night</td></tr>
-  <tr><td><a href="https://github.com/lemonxah/zestbay/releases/tag/dev-build">Dev build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New after every change</td></tr>
+  <tr><td><a href="https://github.com/lemonxah/zestbay/releases?q=tag%3Anightly">Nightly build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New every night</td></tr>
+  <tr><td><a href="https://github.com/lemonxah/zestbay/releases?q=tag%3Adev-build">Dev build</a> <sub>AppImage, Fedora RPM, Debian 12/13 .deb</sub></td><td>New after every change</td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 24.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-24.04.json" alt="Ubuntu 24.04 version"></a></td></tr>
   <tr><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools">Ubuntu 26.04</a> <sub>PPA</sub></td><td><a href="https://launchpad.net/~lemonxah/+archive/ubuntu/tools"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Fubuntu-26.04.json" alt="Ubuntu 26.04 version"></a></td></tr>
   <tr><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/">Arch Linux</a> <sub>extra</sub></td><td><a href="https://archlinux.org/packages/extra/x86_64/zestbay/"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Flemonxah%2Fzestbay%2Fbadges%2Farch.json" alt="Arch Linux version"></a></td></tr>
@@ -55,7 +55,7 @@ sudo add-apt-repository ppa:lemonxah/tools && sudo apt install zestbay  # Ubuntu
 
 Debian, Fedora, AppImage and building from source: [Installation](https://github.com/lemonxah/zestbay/wiki/Installation).
 
-The [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly) and the [dev build](https://github.com/lemonxah/zestbay/releases/tag/dev-build) have the newest changes before they are released. They may be broken.
+The [nightly build](https://github.com/lemonxah/zestbay/releases?q=tag%3Anightly) and the [dev build](https://github.com/lemonxah/zestbay/releases?q=tag%3Adev-build) have the newest changes before they are released. They may be broken.
 
 ### Nix Flake
 
@@ -77,7 +77,7 @@ Everything is in the [wiki](https://github.com/lemonxah/zestbay/wiki/). Start wi
 
 ## Contributing
 
-Bug reports, fixes, packaging and documentation are all welcome. Testing a [nightly build](https://github.com/lemonxah/zestbay/releases/tag/nightly) and [reporting what breaks](https://github.com/lemonxah/zestbay/issues) helps too.
+Bug reports, fixes, packaging and documentation are all welcome. Testing a [nightly build](https://github.com/lemonxah/zestbay/releases?q=tag%3Anightly) and [reporting what breaks](https://github.com/lemonxah/zestbay/issues) helps too.
 
 **Open pull requests against `dev`, not `main`.** New work is built and tested on `dev`. `main` is only for what is about to be released.
 

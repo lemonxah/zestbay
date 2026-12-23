@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::history::{HistoryEntry, LinkRecord};
 use super::{Ctl, Desk, json};
+use crate::gui::backend::board::DefaultRole;
 use crate::gui::backend::shown::{parse, parse_list};
 use crate::gui::backend::landing::{Drag, Drawn, Landing, SnapPreview};
 use crate::gui::graph::history::{counted, plural};
@@ -138,9 +139,24 @@ impl Desk {
         if key.is_empty() {
             return;
         }
-        let key = if key == self.default_node_key { "" } else { key };
-        self.default_node_key = key.to_string();
-        ctl.as_mut().set_default_node(key.to_string());
+        let role = match self.find_node_by_layout_key(key) {
+            _ if key == self.default_node_key => Some(DefaultRole::Audio),
+            _ if key == self.default_midi_key => Some(DefaultRole::Midi),
+            Some(node) => self.default_role(node),
+            None => None,
+        };
+        let toggled = |current: &str| if key == current { String::new() } else { key.to_string() };
+        match role {
+            Some(DefaultRole::Audio) => {
+                self.default_node_key = toggled(&self.default_node_key);
+                ctl.as_mut().set_default_node(self.default_node_key.clone());
+            }
+            Some(DefaultRole::Midi) => {
+                self.default_midi_key = toggled(&self.default_midi_key);
+                ctl.as_mut().set_default_midi(self.default_midi_key.clone());
+            }
+            None => return,
+        }
         self.measure();
     }
 

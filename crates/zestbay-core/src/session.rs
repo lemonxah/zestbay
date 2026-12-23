@@ -15,6 +15,7 @@ const SESSION_ENTRIES: &[&str] = &[
     "midi_mappings.json",
     "volume.json",
     "default_node.txt",
+    "default_midi.txt",
     "layout.json",
     "hidden.json",
     "docked-meters.json",

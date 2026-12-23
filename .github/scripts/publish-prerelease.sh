@@ -1,59 +1,95 @@
 #!/bin/bash
 set -euo pipefail
 
-CHANNEL="${1:?usage: publish-prerelease.sh nightly|dev-build DIRECTORY}"
-cd "${2:?usage: publish-prerelease.sh nightly|dev-build DIRECTORY}"
+USAGE="usage: publish-prerelease.sh nightly|dev-build start | nightly|dev-build appimage|deb|rpm DIRECTORY"
+CHANNEL="${1:?$USAGE}"
+KIND="${2:?$USAGE}"
+[ "$KIND" = start ] || cd "${3:?$USAGE}"
 : "${VERSION:?}" "${COMMIT:?}" "${GITHUB_REPOSITORY:?}"
 export GH_REPO="$GITHUB_REPOSITORY"
 SITE="https://github.com/$GITHUB_REPOSITORY"
 
 case "$CHANNEL" in
-    nightly)   NAME="Nightly build"; WHEN="Rebuilt every night from the newest code on the \`dev\` branch." ;;
-    dev-build) NAME="Dev build"; WHEN="Rebuilt after every change to the \`dev\` branch." ;;
+    nightly)   NAME="Nightly build"; WHEN="Built at night from the newest code on the \`dev\` branch."; KEEP=14 ;;
+    dev-build) NAME="Dev build"; WHEN="Built after a change to the \`dev\` branch."; KEEP=10 ;;
     *)         echo "unknown channel $CHANNEL" >&2; exit 1 ;;
+esac
+case "$KIND" in
+    start|appimage|deb|rpm) ;;
+    *) echo "unknown kind $KIND" >&2; exit 1 ;;
 esac
 
 BASE="${VERSION%%+*}+"
 LABEL="${VERSION#"$BASE"}"
-for file in *; do
-    name="${file/"$BASE"/}"
-    name="${name//\~/-}"
-    [ "$name" = "$file" ] || mv -- "$file" "$name"
-done
+TAG="$CHANNEL-$(grep -oE '[0-9]{8}\.g?[0-9a-f]+$' <<< "$VERSION" | tr . -)"
 
-rm -f SHA256SUMS
-sha256sum -- * > SHA256SUMS
-
-row() {
-    local file
-    for file in $2; do
-        [ -e "$file" ] || continue
-        echo "| $1 | [$file]($SITE/releases/download/$CHANNEL/${file//+/%2B}) |"
-    done
+builds() {
+    gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+        ".[] | select(.prerelease and (.tag_name | test(\"^$CHANNEL-[0-9]{8}-\"))) | \"\(.published_at) \(.tag_name) \(.assets | length)\"" \
+        | sort -r
 }
 
-NOTES="$WHEN It may be broken; use the [latest release]($SITE/releases/latest) for anything important.
+remove() {
+    echo "Removing $1"
+    gh release delete "$1" --cleanup-tag --yes || echo "::warning::$1 could not be removed"
+}
+
+if ! gh release view "$TAG" >/dev/null 2>&1; then
+    gh release create "$TAG" --prerelease --latest=false --target "$COMMIT" \
+        --title "$NAME" --notes "The packages are being built."
+fi
+
+if [ "$KIND" = start ]; then
+    kept=0
+    while read -r _ tag files; do
+        [ -n "$tag" ] && [ "$tag" != "$TAG" ] || continue
+        if [ "$files" = 0 ] || [ $((kept += 1)) -ge "$KEEP" ]; then
+            remove "$tag"
+        fi
+    done <<< "$(builds)"
+else
+    for file in *; do
+        name="${file/"$BASE"/}"
+        name="${name//\~/-}"
+        [ "$name" = "$file" ] || mv -- "$file" "$name"
+    done
+    sums=$(sha256sum -- *)
+    echo "$sums" > "SHA256SUMS.$KIND"
+    gh release upload "$TAG" --clobber -- *
+fi
+
+published=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+ROWS=""
+READY=true
+row() {
+    local asset found=false
+    while read -r asset; do
+        [[ "$asset" == $2 ]] || continue
+        found=true
+        ROWS+="| $1 | [$asset]($SITE/releases/download/$TAG/${asset//+/%2B}) |"$'\n'
+    done <<< "$published"
+    if [ "$found" = false ]; then
+        READY=false
+        ROWS+="| $1 | Not ready yet |"$'\n'
+    fi
+}
+row "Any distro (AppImage)" "zestbay-*.AppImage"
+row "Debian 12" "*-debian12_amd64.deb"
+row "Debian 13" "*-debian13_amd64.deb"
+row "Fedora" "zest*.rpm"
+
+if [ "$READY" = true ]; then
+    STATE="Commit: $COMMIT"
+else
+    STATE="Commit (some packages are not ready yet): $COMMIT"
+fi
+
+NOTES="$WHEN It may be broken; use the [latest release]($SITE/releases/latest) for anything important, or go back to an [earlier build]($SITE/releases?q=tag%3A$CHANNEL).
 
 | For | Download |
 |---|---|
-$(row "Any distro (AppImage)" "zestbay-*.AppImage")
-$(row "Debian 12" "*-debian12_amd64.deb")
-$(row "Debian 13" "*-debian13_amd64.deb")
-$(row "Fedora" "*.rpm")
-
+$ROWS
 Version: \`$LABEL\`
-Commit: $COMMIT"
+$STATE"
 
-if ! gh release view "$CHANNEL" >/dev/null 2>&1; then
-    gh release create "$CHANNEL" --prerelease --latest=false --target main \
-        --title "$NAME" --notes "The first build is being uploaded."
-fi
-
-gh release upload "$CHANNEL" --clobber -- *
-gh release view "$CHANNEL" --json assets --jq '.assets[].name' | while read -r asset; do
-    [ -e "$asset" ] || gh release delete-asset "$CHANNEL" "$asset" --yes
-done
-
-gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$CHANNEL" -f sha="$COMMIT" -F force=true \
-    || echo "::warning::GitHub did not let the $CHANNEL tag move to $COMMIT. The packages are up to date."
-gh release edit "$CHANNEL" --prerelease --latest=false --title "$NAME (${LABEL#nightly.})" --notes "$NOTES"
+gh release edit "$TAG" --prerelease --latest=false --title "$NAME (${LABEL#nightly.})" --notes "$NOTES"

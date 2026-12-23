@@ -54,6 +54,7 @@ fn clock(max: u32) -> ClockSettings {
         max: Some(max),
         forced: None,
         mark: None,
+        ..ClockSettings::default()
     }
 }
 
@@ -243,4 +244,17 @@ fn settings_are_read_from_pipewire() {
     assert_eq!(settings.mark, None);
     settings.set(None, None);
     assert_eq!(settings, ClockSettings::default());
+}
+
+#[test]
+fn the_rate_and_quantum_settings_are_read() {
+    let mut clock = ClockSettings::default();
+    clock.set(Some("clock.quantum"), Some("1024"));
+    clock.set(Some("clock.force-rate"), Some("96000"));
+    clock.set(Some("clock.allowed-rates"), Some("[ 44100, 48000 ]"));
+    assert_eq!(clock.quantum, Some(1024));
+    assert_eq!(clock.forced_rate, Some(96000));
+    assert_eq!(clock.allowed_rates, vec![44100, 48000]);
+    clock.set(Some("clock.force-rate"), Some("0"));
+    assert_eq!(clock.forced_rate, None);
 }

@@ -162,11 +162,11 @@ pub(crate) enum Command {
         #[arg(long, value_name = "LETTER", requires = "node", help = "Badge letter, auto or none")]
         letter: Option<String>,
     },
-    #[command(about = "Show or set the default node new streams are routed to")]
+    #[command(about = "Show or set the default node new streams are routed to, or the default MIDI device new MIDI inputs take")]
     Default {
         #[arg(conflicts_with = "clear")]
         node: Option<String>,
-        #[arg(long, help = "Clear the default node")]
+        #[arg(long, help = "Clear the default node and the default MIDI device")]
         clear: bool,
     },
     #[command(about = "List the loaded plugins, search the catalog or rescan it")]

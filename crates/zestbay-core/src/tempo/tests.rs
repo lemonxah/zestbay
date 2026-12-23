@@ -126,3 +126,61 @@ fn tap_tempo_keeps_only_the_last_taps() {
     }
     assert_eq!(last, Some(120.0));
 }
+
+fn position(state: u32, clock: u64, offset: i64, segment: (u64, f64, u64), bar_beat: Option<f64>) -> libspa::sys::spa_io_position {
+    let mut pos: libspa::sys::spa_io_position = unsafe { std::mem::zeroed() };
+    pos.state = state;
+    pos.clock.position = clock;
+    pos.offset = offset;
+    pos.n_segments = 1;
+    let (start, rate, at) = segment;
+    pos.segments[0].start = start;
+    pos.segments[0].rate = rate;
+    pos.segments[0].position = at;
+    if let Some(beat) = bar_beat {
+        pos.segments[0].bar = bar(libspa::sys::SPA_IO_SEGMENT_BAR_FLAG_VALID, 120.0, 4.0, 4.0);
+        pos.segments[0].bar.beat = beat;
+    }
+    pos
+}
+
+const STOPPED: u32 = libspa::sys::SPA_IO_POSITION_STATE_STOPPED;
+const RUNNING: u32 = libspa::sys::SPA_IO_POSITION_STATE_RUNNING;
+
+#[test]
+fn a_transport_nobody_uses_leaves_the_free_clock() {
+    assert_eq!(Transport::read(&position(STOPPED, 99_000, 99_000, (0, 1.0, 0), None)), None);
+    let mut none: libspa::sys::spa_io_position = unsafe { std::mem::zeroed() };
+    none.state = RUNNING;
+    assert_eq!(Transport::read(&none), None);
+}
+
+#[test]
+fn a_rolling_transport_counts_from_its_own_position() {
+    let t = Transport::read(&position(RUNNING, 10_000, 4_000, (2_000, 1.0, 48_000), None)).unwrap();
+    assert_eq!(t, Transport { frame: 52_000, playing: true, beat: None });
+    let time = BlockTime::at(10_000, 48_000.0, meter(120.0, 4, 4)).following(t);
+    assert!(time.playing);
+    assert!((time.quarters() - 52_000.0 / 48_000.0 * 2.0).abs() < 1e-9);
+    assert_eq!(time.advanced(100).frame, 52_100);
+}
+
+#[test]
+fn a_stopped_transport_holds_still_where_it_stopped() {
+    let t = Transport::read(&position(STOPPED, 90_000, 0, (0, 0.0, 72_704), None)).unwrap();
+    assert_eq!(t, Transport { frame: 72_704, playing: false, beat: None });
+    let time = BlockTime::default().following(t);
+    assert!(!time.playing);
+    assert_eq!(time.advanced(256), time);
+}
+
+#[test]
+fn a_timebase_leader_sets_the_beat() {
+    let t = Transport::read(&position(STOPPED, 5, 0, (0, 0.0, 0), Some(10.0))).unwrap();
+    let time = BlockTime::at(0, 48_000.0, meter(120.0, 6, 8)).following(t);
+    assert!((time.beats() - 10.0).abs() < 1e-9, "{}", time.beats());
+    assert!((time.quarters() - 5.0).abs() < 1e-9);
+    assert_eq!(time.bar(), 1);
+    let rolling = BlockTime { playing: true, ..time }.advanced(24_000);
+    assert!((rolling.quarters() - 6.0).abs() < 1e-9);
+}

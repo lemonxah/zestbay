@@ -65,6 +65,9 @@ fn while_disconnected(cmd: &PwCommand) -> WhileDisconnected {
         | PwCommand::StartMidiLearn { .. }
         | PwCommand::CancelMidiLearn
         | PwCommand::SetMediaNames { .. }
+        | PwCommand::ForceQuantum { .. }
+        | PwCommand::ForceRate { .. }
+        | PwCommand::ResetXruns
         | PwCommand::SetNodeVolume { .. }
         | PwCommand::SetNodeMute { .. }
         | PwCommand::SetNodeHwVolume { .. }
