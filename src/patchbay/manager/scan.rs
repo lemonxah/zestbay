@@ -26,7 +26,11 @@ impl Changes {
 
 impl PatchbayManager {
     pub fn scan(&mut self) -> Vec<PwCommand> {
-        if !self.enabled || (self.rules.is_empty() && self.default_target.is_none()) {
+        if !self.enabled {
+            return Vec::new();
+        }
+        let settling = self.midi.take_settling();
+        if self.rules.is_empty() && self.default_target.is_none() && !self.midi.is_set() {
             return Vec::new();
         }
 
@@ -36,7 +40,10 @@ impl PatchbayManager {
         let mut changes = Changes::default();
         let nodes = self.graph.get_all_nodes();
 
-        let wanted = self.wanted_connections(&nodes);
+        let mut wanted = self.wanted_connections(&nodes);
+        if self.midi.is_set() {
+            self.want_default_midi(&nodes, settling, &mut wanted);
+        }
         self.connect_wanted(wanted, &mut changes);
 
         let now = Instant::now();
@@ -243,6 +250,10 @@ impl PatchbayManager {
             return Verdict::Ungoverned;
         }
         if Self::is_subgraph_internal(&source_node, &target_node) {
+            return Verdict::Ungoverned;
+        }
+
+        if self.is_default_midi_link(&source_node, &out_p, &in_p) {
             return Verdict::Ungoverned;
         }
 

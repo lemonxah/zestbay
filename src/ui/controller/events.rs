@@ -104,6 +104,7 @@ impl AppController {
             PwEvent::QuantumLimited { device, frames } => {
                 self.announce_quantum_limit(&device, frames)
             }
+            PwEvent::Clock(status) => self.set_clock(status),
             PwEvent::Plugin(plugin_event) => {
                 plugin_events.push(plugin_event);
             }

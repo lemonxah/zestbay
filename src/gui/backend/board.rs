@@ -64,8 +64,15 @@ pub struct Board {
     pub docked_meters: BTreeMap<String, String>,
     pub looks: HashMap<u32, Arc<Look>>,
     pub default_node_key: String,
+    pub default_midi_key: String,
     pub undo: Option<String>,
     pub redo: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefaultRole {
+    Audio,
+    Midi,
 }
 
 impl Default for Board {
@@ -103,6 +110,7 @@ impl Default for Board {
             docked_meters: BTreeMap::new(),
             looks: HashMap::new(),
             default_node_key: String::new(),
+            default_midi_key: String::new(),
             undo: None,
             redo: None,
         }
@@ -127,6 +135,24 @@ impl Board {
 
     pub fn can_redo(&self) -> bool {
         self.redo.is_some()
+    }
+
+    pub fn is_default_node(&self, node: &NodeData) -> bool {
+        !node.key().is_empty() && (node.key() == self.default_node_key || node.key() == self.default_midi_key)
+    }
+
+    pub fn default_role(&self, node: &NodeData) -> Option<DefaultRole> {
+        if node.kind == "Subgraph" || self.is_meter_node(node) {
+            return None;
+        }
+        let ports = self.ports_by_node.get(&node.id).map_or(&[][..], Vec::as_slice);
+        let midi_only = node.media_type == "Midi" || (!ports.is_empty() && ports.iter().all(|p| p.media() == "Midi"));
+        if midi_only {
+            let sends = ports.iter().any(|p| p.media() == "Midi" && p.direction == "Output");
+            return sends.then_some(DefaultRole::Midi);
+        }
+        let takes = ports.is_empty() || ports.iter().any(|p| p.media() != "Midi" && p.direction == "Input");
+        (takes && matches!(node.kind.as_str(), "Sink" | "Duplex" | "Plugin")).then_some(DefaultRole::Audio)
     }
 
     pub fn is_hidden_key(&self, key: Option<&str>) -> bool {
@@ -292,7 +318,7 @@ impl Board {
                 need += tag("OFF");
             }
         }
-        if !self.default_node_key.is_empty() && node.key() == self.default_node_key {
+        if self.is_default_node(node) {
             need += widgets::text_width("default", tag_font(), m.size_node_tag) + 17.0 + 6.0;
         }
         need

@@ -85,6 +85,13 @@ pub(super) fn disconnected(data: &Value) {
 }
 
 pub(super) fn default_node(data: &Value) {
+    let midi = s(data, "midi");
+    if !midi.is_empty() {
+        println!("Default MIDI device: {}", midi.split_once(':').map_or(midi.as_str(), |(_, name)| name));
+    }
+    if data["midiName"].is_string() {
+        return;
+    }
     let key = s(data, "key");
     if key.is_empty() {
         println!("No default node");

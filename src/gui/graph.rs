@@ -117,6 +117,8 @@ pub struct GraphView {
 
     pub drag_node_id: Option<u32>,
     pub drag: Drag,
+    edge_pointer: Option<Point>,
+    edge_stepped: Option<Instant>,
     drag_turn: u64,
     drag_changed: bool,
     ground: Ground,
@@ -299,6 +301,8 @@ impl GraphView {
             mixer_open: false,
             drag_node_id: None,
             drag: Drag::default(),
+            edge_pointer: None,
+            edge_stepped: None,
             drag_turn: 0,
             drag_changed: false,
             ground: Ground::default(),
@@ -612,12 +616,6 @@ impl GraphView {
         self.context_node.as_ref().is_some_and(|n| self.is_meter_node(n))
     }
 
-    pub fn context_can_be_default(&self) -> bool {
-        self.context_node
-            .as_ref()
-            .is_some_and(|n| n.kind == "Sink" || n.kind == "Duplex" || n.kind == "Plugin")
-    }
-
     pub fn prepare_profile_menu(&mut self, device_id: u32) -> bool {
         let Some(dev) = self.audio_devices.iter().find(|d| d.id == device_id).cloned() else {
             return false;
@@ -802,6 +800,7 @@ impl GraphView {
     }
 
     pub fn tick(&mut self, now: Instant, cx: &mut Cx) {
+        self.step_edge_scroll(now);
         if Self::due(&mut self.viewport_save_at, now) {
             self.save_viewport_now(cx);
         }

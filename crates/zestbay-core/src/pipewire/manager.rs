@@ -29,6 +29,7 @@ use super::quantum::{ClockSettings, Guard, Timing};
 use super::state::GraphState;
 use super::types::*;
 
+mod clock;
 mod commands;
 mod connection;
 mod graph;
@@ -381,6 +382,14 @@ struct Host {
     quantum_guard: RefCell<Guard>,
     quantum_probes: RefCell<Vec<(NodeListener, PwNode)>>,
     last_quantum_check: Cell<Instant>,
+    profiler: RefCell<Option<super::listen::Profiler>>,
+    profiler_id: Cell<Option<ObjectId>>,
+    profiler_module: Cell<bool>,
+    clock_watch: Rc<RefCell<super::clock::ClockWatch>>,
+    last_clock_report: Cell<Instant>,
+    sent_clock: RefCell<Option<super::clock::ClockStatus>>,
+    graph_published: Cell<bool>,
+    last_graph_report: Cell<Instant>,
     mix: MixCtx,
 }
 
@@ -476,6 +485,14 @@ impl Host {
             quantum_guard: RefCell::new(Guard::default()),
             quantum_probes: RefCell::new(Vec::new()),
             last_quantum_check: Cell::new(Instant::now()),
+            profiler: RefCell::new(None),
+            profiler_id: Cell::new(None),
+            profiler_module: Cell::new(false),
+            clock_watch: Rc::new(RefCell::new(super::clock::ClockWatch::default())),
+            last_clock_report: Cell::new(Instant::now()),
+            sent_clock: RefCell::new(None),
+            graph_published: Cell::new(false),
+            last_graph_report: Cell::new(Instant::now()),
             mix: MixCtx {
                 graph: graph.clone(),
                 event_tx: event_tx.clone(),

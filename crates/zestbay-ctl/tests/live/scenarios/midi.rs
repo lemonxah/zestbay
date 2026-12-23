@@ -125,3 +125,24 @@ fn every_midi_controller_change_reaches_the_plugin() {
     sandbox.wait("the second MIDI player to be gone", SETTLE, |s| s.port("-o", "pw-midiplay:").is_none());
     every_change_arrives_after_the_rate_changes(&sandbox);
 }
+
+#[test]
+#[ignore = "starts a private PipeWire and real plugin hosts: run with `just test-live`"]
+fn a_program_that_starts_takes_the_default_midi_device() {
+    let sandbox = Sandbox::start("midi-default", "silent");
+    let song = sandbox.root.join("notes.mid");
+    fs::write(&song, midi_file()).unwrap();
+    let _player = sandbox.tool("pw-midiplay", &[&song.to_string_lossy()], "midiplay.log");
+    sandbox.wait("the player to be the default MIDI device", SETTLE, |s| {
+        s.try_call(Request::Default { node: Some("pw-midiplay".into()), clear: false })
+            .is_ok_and(|reply| reply["midiName"] == "pw-midiplay")
+    });
+    let _dump = sandbox.tool("pw-mididump", &[], "mididump.log");
+    let dump = sandbox.root.join("mididump.log");
+    sandbox.wait("notes to reach the program nobody wired", SETTLE, |_| {
+        fs::read_to_string(&dump).unwrap_or_default().matches("Note On").count() >= 20
+    });
+    let shown = sandbox.call(Request::Default { node: None, clear: false });
+    assert!(shown["midi"].as_str().is_some_and(|key| key.ends_with(":pw-midiplay")), "{shown}");
+    assert!(shown["key"].is_null(), "{shown}");
+}

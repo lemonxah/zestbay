@@ -6,6 +6,7 @@ impl Host {
         if !self.isolated {
             self.poll_hw(now);
             self.guard_quantum(now);
+            self.watch_clock(now);
         }
         self.tick_remote(now);
 

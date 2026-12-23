@@ -58,6 +58,7 @@ impl AppController {
 
     pub fn apply_rules(mut self: Pin<&mut Self>) {
         self.as_mut().refresh_meter_redirects();
+        self.as_mut().refresh_midi_state();
         let commands = if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
             patchbay.scan()
         } else {
@@ -80,8 +81,10 @@ impl AppController {
     }
 
     pub fn toggle_patchbay(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().refresh_midi_state();
         if let Some(ref mut patchbay) = self.as_mut().rust_mut().patchbay {
             patchbay.enabled = enabled;
+            patchbay.know_running_midi();
         }
         self.as_mut().set_patchbay_enabled(enabled);
         self.as_mut().sync_tray_flags();

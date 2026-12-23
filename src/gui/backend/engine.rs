@@ -17,6 +17,7 @@ use crate::wake;
 
 const FLOW_EVERY: Duration = Duration::from_millis(250);
 const USAGE_EVERY: Duration = Duration::from_millis(250);
+const GRAPH_EVERY: Duration = Duration::from_millis(1000);
 const PLUGINS_EVERY: Duration = Duration::from_millis(500);
 const SAVE_TIME: Duration = Duration::from_millis(1000);
 const SHORTEST_POLL: u64 = 16;
@@ -61,6 +62,7 @@ pub struct Watch {
     pub parameters: bool,
     pub usage: bool,
     pub plugins: bool,
+    pub pipewire: bool,
 }
 
 pub struct Engine {
@@ -80,6 +82,7 @@ pub struct Engine {
     levels_at: Option<Instant>,
     levels_every: Duration,
     usage_at: Option<Instant>,
+    graph_at: Option<Instant>,
     plugins_at: Option<Instant>,
     plugins_text: String,
     check_now: bool,
@@ -134,6 +137,7 @@ impl Engine {
             levels_at: None,
             levels_every: meter_every(""),
             usage_at: None,
+            graph_at: None,
             plugins_at: None,
             plugins_text: String::new(),
             check_now: false,
@@ -158,6 +162,7 @@ impl Engine {
     }
 
     pub fn watch(&mut self, watch: Watch) {
+        crate::pipewire::WATCH_GRAPH.store(watch.pipewire, std::sync::atomic::Ordering::Relaxed);
         self.watch = watch;
     }
 
@@ -185,7 +190,7 @@ impl Engine {
         let mut next_check = Instant::now();
         loop {
             self.publish(Instant::now());
-            let wait = [Some(next_check), self.flow_at, self.levels_at, self.usage_at, self.plugins_at, self.desk.next_deadline()].into_iter().flatten().min().unwrap_or(next_check);
+            let wait = [Some(next_check), self.flow_at, self.levels_at, self.usage_at, self.graph_at, self.plugins_at, self.desk.next_deadline()].into_iter().flatten().min().unwrap_or(next_check);
             match orders.recv_timeout(wait.saturating_duration_since(Instant::now())) {
                 Ok(order) => {
                     self.serve(order);
@@ -294,6 +299,10 @@ impl Engine {
         if due(&mut self.usage_at, self.watch.usage, USAGE_EVERY, now) {
             let usage = cpu_overlay::usage(self.ctl());
             self.tell(move |screen: &mut cpu_overlay::State, cx| screen.show_usage(usage, cx));
+        }
+        if due(&mut self.graph_at, self.watch.pipewire, GRAPH_EVERY, now) {
+            let rows = crate::pipewire::clock::graph_timing();
+            self.tell(move |screen: &mut cpu_overlay::State, cx| screen.show_graph(rows, cx));
         }
         if due(&mut self.plugins_at, self.watch.plugins, PLUGINS_EVERY, now) {
             let text = self.ctl().get_active_plugins_json();

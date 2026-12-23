@@ -642,6 +642,22 @@ pub fn controller(home: &Path, look: &Look) -> AppController {
     }
     this.as_mut().load_subgraphs();
     this.as_mut().set_cpu_usage("1.4%".into());
+    this.as_mut().set_clock(crate::pipewire::clock::ClockStatus {
+        drivers: vec![crate::pipewire::clock::DriverClock {
+            id: 40,
+            name: "Scarlett 2i2 USB".into(),
+            quantum: 256,
+            rate: 48000,
+            followers: 6,
+        }],
+        watching: true,
+        rate: Some(48000),
+        quantum: Some(1024),
+        min_quantum: Some(32),
+        max_quantum: Some(2048),
+        allowed_rates: vec![48000],
+        ..Default::default()
+    });
     this.as_mut().refresh_cache();
     controller
 }

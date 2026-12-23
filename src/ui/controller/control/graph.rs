@@ -192,11 +192,13 @@ impl AppController {
     pub(super) fn control_default(mut self: Pin<&mut Self>, node: Option<String>, clear: bool) -> Reply {
         if clear {
             self.as_mut().set_default_node(String::from(""));
+            self.as_mut().set_default_midi(String::new());
             return Ok((json!({ "default": Value::Null }), true));
         }
         match node {
             None => {
                 let key = self.default_key();
+                let midi = self.as_mut().get_default_midi();
                 let graph = self.graph_state()?;
                 let current = graph
                     .get_all_nodes()
@@ -207,13 +209,24 @@ impl AppController {
                         "key": if key.is_empty() { Value::Null } else { json!(key) },
                         "name": current.as_ref().map(|n| n.display_name().to_string()),
                         "id": current.as_ref().map(|n| n.id),
+                        "midi": if midi.is_empty() { Value::Null } else { json!(midi) },
                     }),
                     false,
                 ))
             }
             Some(q) => {
+                if let Some((key, name)) = self.find_midi_device(&q) {
+                    self.as_mut().set_default_midi(key.clone());
+                    return Ok((json!({ "midi": key, "midiName": name }), true));
+                }
                 let graph = self.graph_state()?;
                 let n = self.resolve_node(&graph, &q)?;
+                if n.media_type == Some(crate::pipewire::MediaType::Midi) {
+                    return Err(match self.midi_device_names() {
+                        names if names.is_empty() => format!("{} has no MIDI outputs.", n.display_name()),
+                        names => format!("Give the name of a MIDI device: {}", names.join(", ")),
+                    });
+                }
                 let key = self.node_key(&n);
                 self.as_mut().set_default_node(String::from(&key));
                 Ok((json!({ "key": key, "name": n.display_name(), "id": n.id }), true))

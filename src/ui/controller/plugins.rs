@@ -105,6 +105,7 @@ impl AppController {
             }
             self.as_mut().connect_bridge(&bridge);
             self.as_mut().forget_meter_rules(instance_id);
+            self.as_mut().forget_midi_plugin(instance_id);
         } else {
             log::warn!(
                 "remove_plugin: no LV2 instance found for node_id={}",
@@ -298,6 +299,7 @@ impl AppController {
             }
             self.as_mut().connect_bridge(&bridge);
             self.as_mut().forget_meter_rules(instance_id);
+            self.as_mut().forget_midi_plugin(instance_id);
             let name = self
                 .rust()
                 .plugin_manager

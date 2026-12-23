@@ -360,6 +360,7 @@ impl AppController {
             patchbay.rules_dirty = false;
             patchbay.set_default_target(default_node);
         }
+        self.as_mut().load_default_midi();
         self.as_mut().rust_mut().docked_meters = load_docked_meters();
     }
 }

@@ -5,6 +5,7 @@ impl PatchbayManager {
         if old == new {
             return false;
         }
+        self.rename_midi_plugin(old, new);
         let is_plugin = |t: Option<NodeType>| matches!(t, None | Some(NodeType::Plugin));
         let mut changed = false;
         for rule in &mut self.rules {

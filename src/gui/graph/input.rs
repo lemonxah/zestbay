@@ -534,6 +534,7 @@ impl GraphView {
     }
 
     pub fn focus_lost(&mut self) {
+        self.edge_pointer = None;
         self.space_held = false;
         self.space_panning = false;
         self.shift_held = false;

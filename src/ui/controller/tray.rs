@@ -3,6 +3,7 @@ use super::*;
 impl AppController {
     pub fn set_window_visible(mut self: Pin<&mut Self>, visible: bool) {
         self.as_mut().rust_mut().window_shown = visible;
+        crate::pipewire::WATCH_CLOCK.store(visible, std::sync::atomic::Ordering::Relaxed);
         if let Some(ref tray) = self.rust().tray_state {
             use std::sync::atomic::Ordering;
             tray.window_visible.store(visible, Ordering::Release);

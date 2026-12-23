@@ -251,6 +251,7 @@ properties! {
     graph_tempo_bpm, set_graph_tempo_bpm: f64;
     graph_tempo_beats_per_bar, set_graph_tempo_beats_per_bar: i32;
     graph_tempo_beat_unit, set_graph_tempo_beat_unit: i32;
+    clock, set_clock: crate::pipewire::clock::ClockStatus;
 }
 
 #[derive(Debug, Default)]
@@ -327,6 +328,7 @@ pub struct AppControllerRust {
     graph_tempo_bpm: f64,
     graph_tempo_beats_per_bar: i32,
     graph_tempo_beat_unit: i32,
+    clock: crate::pipewire::clock::ClockStatus,
     tempo: crate::tempo::Tempo,
     tap: crate::tempo::TapTempo,
     last_plugin_scan: Option<Instant>,
@@ -400,6 +402,7 @@ pub struct AppControllerRust {
     control: Option<crate::control::ControlServer>,
     extensions: Option<crate::extensions::Extensions>,
     default_node_key: Option<String>,
+    default_midi_key: Option<String>,
     window_shown: bool,
 
     volumes: crate::volume::VolumeConfig,
@@ -482,6 +485,7 @@ impl Default for AppControllerRust {
             graph_tempo_bpm: 0.0,
             graph_tempo_beats_per_bar: 0,
             graph_tempo_beat_unit: 0,
+            clock: Default::default(),
             tempo: crate::tempo::Tempo::default(),
             tap: crate::tempo::TapTempo::default(),
             last_plugin_scan: None,
@@ -500,6 +504,7 @@ impl Default for AppControllerRust {
             control: None,
             extensions: None,
             default_node_key: None,
+            default_midi_key: None,
             window_shown: true,
             volumes: crate::volume::VolumeConfig::default(),
             volume_pending: HashMap::new(),
@@ -514,8 +519,10 @@ impl Default for AppControllerRust {
     }
 }
 
+mod clock;
 mod config;
 mod control;
+mod default_midi;
 mod events;
 mod extensions;
 mod flow;

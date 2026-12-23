@@ -3,6 +3,7 @@ use serde::Deserialize;
 
 use super::dialogs::Dialog;
 use super::{Focus, MenuKind, Msg, State};
+use crate::gui::backend::board::DefaultRole;
 use crate::gui::backend::desk::Delete;
 use crate::gui::graph::cards::{node_kind, node_payload};
 use crate::gui::graph::types::NodeData;
@@ -315,10 +316,15 @@ fn node_entries(state: &State, graph: &GraphView) -> Vec<MenuEntry<Msg>> {
         e.push(item("Connected ports only", Act::ConnectedOnly).toggle(on).entry());
     }
     e.push(colour_menu(graph));
-    if graph.context_can_be_default() {
+    let default_label = node.and_then(|n| match graph.default_role(n) {
+        _ if graph.is_default_node(n) => Some("Clear default"),
+        Some(DefaultRole::Audio) => Some("Set as default"),
+        Some(DefaultRole::Midi) => Some("Set as default MIDI device"),
+        None => None,
+    });
+    if let Some(label) = default_label {
         e.push(MenuEntry::Separator);
-        let is_default = node.is_some_and(|n| !graph.default_node_key.is_empty() && n.key() == graph.default_node_key);
-        e.push(item(if is_default { "Clear default" } else { "Set as default" }, Act::ToggleDefault).entry());
+        e.push(item(label, Act::ToggleDefault).entry());
     }
     if is_plugin {
         e.push(MenuEntry::Separator);

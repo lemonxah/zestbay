@@ -6150,9 +6150,7 @@ dependencies = [
 name = "zestbay-ui-bridge"
 version = "1.6.5"
 dependencies = [
- "env_logger",
  "libc",
- "log",
  "serde",
  "serde_json",
  "zestbay-ui-toolkit",

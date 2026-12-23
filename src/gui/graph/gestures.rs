@@ -240,6 +240,7 @@ impl GraphView {
         }
         let from = self.to_canvas(pos.x, pos.y);
         let cards = ids.into_iter().filter_map(|id| Some((id, *self.node_positions.get(&id)?))).collect();
+        self.edge_pointer = None;
         self.drag_turn += 1;
         self.drag_changed = false;
         self.drag = Drag { turn: self.drag_turn, cards, from, pointer: from, ..Drag::default() };
@@ -312,6 +313,7 @@ impl GraphView {
     }
 
     pub fn drag_cards(&mut self, pos: Point) {
+        self.edge_pointer = Some(pos);
         let corner = self.to_canvas(0.0, 0.0);
         self.drag.pointer = self.to_canvas(pos.x, pos.y);
         self.drag.guides = self.modifiers.shift();
@@ -337,6 +339,7 @@ impl GraphView {
     }
 
     pub fn finish_drag(&mut self, cx: &mut Cx) {
+        self.edge_pointer = None;
         self.clear_insert_preview();
         self.group_dragging = false;
         self.drag_node_id = None;

@@ -12,6 +12,9 @@ use pipewire::types::ObjectType;
 type ErrorFn = Box<dyn Fn(u32, i32, i32, &str)>;
 type GlobalFn = Box<dyn Fn(&GlobalObject<&DictRef>)>;
 type RemoveFn = Box<dyn Fn(u32)>;
+type ProfileFn = Box<dyn Fn(&libspa::pod::Pod)>;
+
+pub(super) const PROFILER_TYPE: &str = "PipeWire:Interface:Profiler";
 
 pub(super) struct RegistryFns {
     global: GlobalFn,
@@ -94,6 +97,82 @@ unsafe extern "C" fn registry_global_remove(data: *mut c_void, id: u32) {
     if let Some(fns) = unsafe { (data as *const RegistryFns).as_ref() } {
         (fns.remove)(id);
     }
+}
+
+unsafe extern "C" fn profiler_profile(data: *mut c_void, pod: *const spa_sys::spa_pod) {
+    let Some(callback) = (unsafe { (data as *const ProfileFn).as_ref() }) else {
+        return;
+    };
+    if pod.is_null() {
+        return;
+    }
+    callback(unsafe { libspa::pod::Pod::from_raw(pod) });
+}
+
+pub(super) struct Profiler {
+    listener: Option<Listener<pw_sys::pw_profiler_events, ProfileFn>>,
+    proxy: *mut pw_sys::pw_proxy,
+}
+
+impl Drop for Profiler {
+    fn drop(&mut self) {
+        self.listener = None;
+        unsafe { pw_sys::pw_proxy_destroy(self.proxy) };
+    }
+}
+
+pub(super) fn load_profiler_module(context: &pipewire::context::ContextRc) -> bool {
+    let module = unsafe {
+        pw_sys::pw_context_load_module(
+            context.as_raw_ptr(),
+            c"libpipewire-module-profiler".as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        )
+    };
+    !module.is_null()
+}
+
+pub(super) fn bind_profiler(
+    registry: &RegistryRc,
+    id: u32,
+    callback: impl Fn(&libspa::pod::Pod) + 'static,
+) -> Option<Profiler> {
+    let proxy: *mut c_void = unsafe {
+        libspa::spa_interface_call_method!(
+            registry.as_raw_ptr(),
+            pw_sys::pw_registry_methods,
+            bind,
+            id,
+            c"PipeWire:Interface:Profiler".as_ptr(),
+            pw_sys::PW_VERSION_PROFILER,
+            0
+        )
+    };
+    if proxy.is_null() {
+        return None;
+    }
+    let mut events: Box<pw_sys::pw_profiler_events> = Box::new(unsafe { std::mem::zeroed() });
+    events.version = pw_sys::PW_VERSION_PROFILER_EVENTS;
+    events.profile = Some(profiler_profile);
+    let events = Box::into_raw(events);
+    let hook = Box::into_raw(Box::new(unsafe { std::mem::zeroed::<spa_sys::spa_hook>() }));
+    let callback: ProfileFn = Box::new(callback);
+    let data = Box::into_raw(Box::new(callback));
+    unsafe {
+        libspa::spa_interface_call_method!(
+            proxy,
+            pw_sys::pw_profiler_methods,
+            add_listener,
+            hook.cast(),
+            events,
+            data.cast()
+        );
+    }
+    Some(Profiler {
+        listener: Some(Listener { hook, events, data }),
+        proxy: proxy.cast(),
+    })
 }
 
 pub(super) fn on_core_error(
@@ -235,8 +314,8 @@ mod tests {
             assert_eq!(object_type(known.to_str()), known);
         }
         assert_eq!(
-            object_type("PipeWire:Interface:Profiler"),
-            ObjectType::Other("PipeWire:Interface:Profiler".to_string())
+            object_type(PROFILER_TYPE),
+            ObjectType::Other(PROFILER_TYPE.to_string())
         );
     }
 }

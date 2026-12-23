@@ -340,6 +340,8 @@ orders! {
     tell:
     add_rule(source_pattern: String, source_type: String, target_pattern: String, target_type: String, action: String);
     add_virtual_device(name: String, kind: String, channels: u32);
+    force_quantum(frames: u32);
+    force_rate(rate: u32);
     apply_plugin_preset(node_id: u32, name: String);
     apply_rules();
     backup_rules(name: String);
@@ -367,6 +369,7 @@ orders! {
     rescan_plugins();
     rescan_plugins_if_stale();
     reset_plugin_params_by_stable_id(stable_id: String);
+    reset_xruns();
     restart_pipewire();
     restore_rule_backup(filename: String);
     run_extension_card_item(ext: String, item: String, node_json: String);
