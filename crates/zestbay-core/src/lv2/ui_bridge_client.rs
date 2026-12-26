@@ -211,7 +211,7 @@ impl UiBridgeClient {
             ui_type_uri: ui_type_uri.to_string(),
             bundle_path: bundle_path.to_string(),
             binary_path: binary_path.to_string(),
-            title: format!("ZestBay — {}", display_name),
+            title: format!("ZestBay - {}", display_name),
             control_values,
             urid_map,
             lv2_handle: 0,

@@ -3,7 +3,7 @@ use super::*;
 use zestbay_ui_toolkit::EmbedWindow;
 
 fn window_title(plugin_name: &str) -> String {
-    format!("ZestBay — {}", plugin_name)
+    format!("ZestBay - {}", plugin_name)
 }
 
 unsafe fn connect_destroy_signal(gtk: &zestbay_ui_toolkit::Gtk3, window: *mut c_void, instance_id: u64) {
@@ -38,7 +38,7 @@ pub(super) unsafe fn open_gtk_ui(
         }
 
         let title = CString::new(window_title(plugin_name))
-            .unwrap_or_else(|_| c"ZestBay — Plugin UI".to_owned());
+            .unwrap_or_else(|_| c"ZestBay - Plugin UI".to_owned());
         let window = gtk.new_window(&title);
         if window.is_null() {
             ui.cleanup();
