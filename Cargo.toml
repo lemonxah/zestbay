@@ -59,8 +59,8 @@ iced_runtime = "0.14"
 members = [".", "crates/ui-bridge", "crates/zestbay-core", "crates/zestbay-ctl"]
 
 [workspace.dependencies]
-zest-host = { git = "https://github.com/lemonxah/zest-host", rev = "21bbb8c2a44706f97b51a092f423a42d65970ba2" }
-zestbay-ui-toolkit = { git = "https://github.com/lemonxah/zest-host", rev = "21bbb8c2a44706f97b51a092f423a42d65970ba2" }
+zest-host = { git = "https://github.com/lemonxah/zest-host", rev = "5e6e93d0d0ac72a0911ad438525486b4d9b1355f" }
+zestbay-ui-toolkit = { git = "https://github.com/lemonxah/zest-host", rev = "5e6e93d0d0ac72a0911ad438525486b4d9b1355f" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
