@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 
 use super::filter::ResolvedMappings;
 use super::processing::{
-    LearnFlags, MAX_MIDI_EVENTS, MidiProcessingState, MidiSink, RawMidiEvent, RtEvent,
+    LearnFlags, MAX_MIDI_EVENTS, MidiOutputs, MidiProcessingState, MidiSink, RawMidiEvent, RtEvent,
     chunk_midi_events, extract_midi_events, midi_input, process_midi_buffer, write_midi_sequence,
 };
 use crate::plugin::cpu_stats::PluginTimingSlot;
@@ -20,7 +20,7 @@ pub use cycle::{available_frames, block_chunks, pass_through};
 pub use delay::MAX_DELAY;
 pub use mapping_swap::MappingSwap;
 
-pub const MAX_BLOCK: usize = 8192;
+pub use zest_host::processor::MAX_BLOCK;
 
 pub const RT_EVENT_CAPACITY: usize = 1024;
 
@@ -103,7 +103,7 @@ pub fn new_filter_halves(
         ports,
         has_midi_in,
         cpu_slot,
-        midi_sink: MidiSink::new(plugin_midi_outs),
+        midi_outputs: MidiOutputs::new(plugin_midi_outs),
         midi_state: MidiProcessingState::new(),
         events: producer,
         midi_events: [RawMidiEvent::EMPTY; MAX_MIDI_EVENTS],
@@ -245,7 +245,7 @@ pub struct FilterRt {
     ports: FilterPorts,
     has_midi_in: bool,
     cpu_slot: Arc<PluginTimingSlot>,
-    midi_sink: MidiSink,
+    midi_outputs: MidiOutputs,
     midi_state: MidiProcessingState,
     events: rtrb::Producer<RtEvent>,
     in_bufs: Vec<(*const f32, usize)>,

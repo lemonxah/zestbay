@@ -47,44 +47,6 @@ fn saved_tempo_fills_in_missing_fields() {
 }
 
 #[test]
-fn position_in_four_four() {
-    let t = BlockTime::at(48000 * 3, 48000.0, meter(120.0, 4, 4));
-    assert_eq!(t.seconds(), 3.0);
-    assert_eq!(t.quarters(), 6.0);
-    assert_eq!(t.bar(), 1);
-    assert_eq!(t.bar_start_quarters(), 4.0);
-    assert_eq!(t.bar_beat(), 2.0);
-    assert_eq!(t.beats(), 6.0);
-    assert_eq!(t.unit_bpm(), 120.0);
-    assert!(t.playing);
-}
-
-#[test]
-fn position_in_six_eight_counts_eighths() {
-    let t = BlockTime::at(44100 * 2, 44100.0, meter(90.0, 6, 8));
-    assert_eq!(t.quarters_per_bar(), 3.0);
-    assert_eq!(t.quarters(), 3.0);
-    assert_eq!(t.bar(), 1);
-    assert_eq!(t.bar_beat(), 0.0);
-    assert_eq!(t.beats(), 6.0);
-    assert_eq!(t.unit_bpm(), 180.0);
-}
-
-#[test]
-fn advancing_moves_only_the_frame() {
-    let t = BlockTime::at(100, 48000.0, meter(140.0, 3, 4));
-    let later = t.advanced(256);
-    assert_eq!(later.frame, 356);
-    assert_eq!(later.bpm, 140.0);
-    assert_eq!(later.beats_per_bar, 3);
-}
-
-#[test]
-fn bad_sample_rate_falls_back() {
-    assert_eq!(BlockTime::at(0, 0.0, Meter::default()).sample_rate, 48000.0);
-}
-
-#[test]
 fn graph_bar_needs_the_valid_flag() {
     let valid = libspa::sys::SPA_IO_SEGMENT_BAR_FLAG_VALID;
     assert_eq!(meter_from_bar(&bar(0, 128.0, 4.0, 4.0)), None);
@@ -149,15 +111,15 @@ const RUNNING: u32 = libspa::sys::SPA_IO_POSITION_STATE_RUNNING;
 
 #[test]
 fn a_transport_nobody_uses_leaves_the_free_clock() {
-    assert_eq!(Transport::read(&position(STOPPED, 99_000, 99_000, (0, 1.0, 0), None)), None);
+    assert_eq!(read_transport(&position(STOPPED, 99_000, 99_000, (0, 1.0, 0), None)), None);
     let mut none: libspa::sys::spa_io_position = unsafe { std::mem::zeroed() };
     none.state = RUNNING;
-    assert_eq!(Transport::read(&none), None);
+    assert_eq!(read_transport(&none), None);
 }
 
 #[test]
 fn a_rolling_transport_counts_from_its_own_position() {
-    let t = Transport::read(&position(RUNNING, 10_000, 4_000, (2_000, 1.0, 48_000), None)).unwrap();
+    let t = read_transport(&position(RUNNING, 10_000, 4_000, (2_000, 1.0, 48_000), None)).unwrap();
     assert_eq!(t, Transport { frame: 52_000, playing: true, beat: None });
     let time = BlockTime::at(10_000, 48_000.0, meter(120.0, 4, 4)).following(t);
     assert!(time.playing);
@@ -167,7 +129,7 @@ fn a_rolling_transport_counts_from_its_own_position() {
 
 #[test]
 fn a_stopped_transport_holds_still_where_it_stopped() {
-    let t = Transport::read(&position(STOPPED, 90_000, 0, (0, 0.0, 72_704), None)).unwrap();
+    let t = read_transport(&position(STOPPED, 90_000, 0, (0, 0.0, 72_704), None)).unwrap();
     assert_eq!(t, Transport { frame: 72_704, playing: false, beat: None });
     let time = BlockTime::default().following(t);
     assert!(!time.playing);
@@ -176,7 +138,7 @@ fn a_stopped_transport_holds_still_where_it_stopped() {
 
 #[test]
 fn a_timebase_leader_sets_the_beat() {
-    let t = Transport::read(&position(STOPPED, 5, 0, (0, 0.0, 0), Some(10.0))).unwrap();
+    let t = read_transport(&position(STOPPED, 5, 0, (0, 0.0, 0), Some(10.0))).unwrap();
     let time = BlockTime::at(0, 48_000.0, meter(120.0, 6, 8)).following(t);
     assert!((time.beats() - 10.0).abs() < 1e-9, "{}", time.beats());
     assert!((time.quarters() - 5.0).abs() < 1e-9);

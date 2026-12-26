@@ -37,7 +37,7 @@ tar -c \
     --exclude='./pkg/deb/zestbay_*' --exclude=./pkg/rpm/rpmbuild --exclude=./vendor \
     --exclude=./zestins/build --exclude='__pycache__' --exclude='*.py[cod]' \
     . | tar -x -C "$SRC"
-(cd "$SRC" && cargo vendor --locked -q vendor >/dev/null)
+(cd "$SRC" && cargo vendor --locked vendor > vendor.toml)
 python3 - "$SRC/vendor" <<'PY'
 import json, pathlib, sys
 for ck in pathlib.Path(sys.argv[1]).glob("*/.cargo-checksum.json"):

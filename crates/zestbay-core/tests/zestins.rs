@@ -1,12 +1,14 @@
-use super::host::Lv2PluginInstance;
-use super::scanner;
-use super::urid::UridMapper;
-use crate::midi::processing::{MidiSink, RawMidiEvent};
-use crate::plugin::types::{PluginInfo, PluginPortType};
 use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use zest_host::lv2::host::Lv2PluginInstance;
+use zest_host::lv2::scanner;
+use zest_host::lv2::urid::UridMapper;
+use zest_host::midi::{MidiSink, RawMidiEvent};
+use zest_host::plugin::types::{PluginInfo, PluginPortType};
+use zest_host::tempo::BlockTime;
 
 const RATE: f64 = 48000.0;
 const BLOCK: usize = 256;
@@ -71,7 +73,7 @@ impl Plug {
             .find(|p| p.uri().as_uri() == Some(uri.as_str()))
             .expect("plugin is loaded");
         let inst = unsafe {
-            Lv2PluginInstance::new(world, &plugin, &info, RATE, BLOCK as u32, &Arc::new(UridMapper::new()))
+            Lv2PluginInstance::new(world, &plugin, &info, RATE, BLOCK as u32, &Arc::new(UridMapper::new()), &std::env::temp_dir().join("zest-host-state"))
         }
         .unwrap_or_else(|| panic!("instantiate {uri}"));
         Self { inst, info }
@@ -114,7 +116,7 @@ impl Plug {
             let mut outputs: [&mut [f32]; 2] = [&mut ol[start..start + len], &mut or[start..start + len]];
             sink.begin_cycle();
             sink.set_block(0, len);
-            unsafe { self.inst.process(&inputs, &mut outputs, len, &[], &mut sink, &crate::tempo::BlockTime::default()) };
+            unsafe { self.inst.process(&inputs, &mut outputs, len, &[], &mut sink, &BlockTime::default()) };
         }
         out
     }
@@ -133,28 +135,15 @@ impl Plug {
             let [ol, or] = &mut out;
             let mut outputs: [&mut [f32]; 2] = [&mut ol[..], &mut or[..]];
             let n_out = self.info.audio_outputs.min(2);
-            unsafe { self.inst.process(&[], &mut outputs[..n_out], BLOCK, input, &mut sink, &crate::tempo::BlockTime::default()) };
+            unsafe { self.inst.process(&[], &mut outputs[..n_out], BLOCK, input, &mut sink, &BlockTime::default()) };
         }
-        let midi = (0..sink.port_count()).map(|i| decode(sink.output(i))).collect();
+        let midi = (0..sink.port_count()).map(|i| sink.events(i).map(|(offset, data)| (offset, data.to_vec())).collect()).collect();
         (out, midi)
     }
 }
 
-fn decode(seq: &[u8]) -> MidiEvents {
-    let u32_at = |at: usize| u32::from_ne_bytes(seq[at..at + 4].try_into().unwrap());
-    let end = 8 + u32_at(0) as usize;
-    let mut pos = 16;
-    let mut out = Vec::new();
-    while pos + 16 <= end {
-        let size = u32_at(pos + 8) as usize;
-        out.push((u32_at(pos), seq[pos + 16..pos + 16 + size].to_vec()));
-        pos += (16 + size + 7) & !7;
-    }
-    out
-}
-
 fn ev(offset: u32, data: [u8; 3]) -> RawMidiEvent {
-    RawMidiEvent { offset, data, size: 3 }
+    RawMidiEvent { offset, data, size: 3, ..RawMidiEvent::EMPTY }
 }
 
 fn sine(freq: f32, amp: f32, n: usize) -> Vec<f32> {

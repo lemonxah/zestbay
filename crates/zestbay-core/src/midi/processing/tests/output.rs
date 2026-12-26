@@ -46,32 +46,24 @@ fn midi_out_buffer_drops_when_full() {
 }
 
 #[test]
-fn midi_sink_rebases_blocks_and_ports() {
-    let mut sink = MidiSink::new(2);
-    sink.begin_cycle();
-    sink.set_block(0, 64);
-    sink.push(1, 10, &[0x90, 60, 100]);
-    sink.set_block(64, 32);
-    sink.push(1, 3, &[0x80, 60, 0]);
-    sink.push(0, 500, &[0xB0, 7, 1]);
-    sink.push(2, 0, &[0x90, 1, 1]);
-    assert_eq!(controls(sink.output(0)), vec![(95, vec![0xB0, 7, 1])]);
+fn plugin_output_becomes_one_sequence_per_port() {
+    let mut outs = MidiOutputs::new(2);
+    outs.sink().begin_cycle();
+    outs.sink().set_block(0, 64);
+    outs.sink().push(1, 10, &[0x90, 60, 100]);
+    outs.sink().set_block(64, 32);
+    outs.sink().push(1, 3, &[0x80, 60, 0]);
+    outs.sink().push(0, 500, &[0xB0, 7, 1]);
+    outs.encode();
+    assert_eq!(controls(outs.output(0)), vec![(95, vec![0xB0, 7, 1])]);
     assert_eq!(
-        controls(sink.output(1)),
+        controls(outs.output(1)),
         vec![(10, vec![0x90, 60, 100]), (67, vec![0x80, 60, 0])]
     );
-    sink.begin_cycle();
-    assert!(controls(sink.output(1)).is_empty());
-}
-
-#[test]
-fn midi_sink_thru_goes_to_first_port() {
-    let mut sink = MidiSink::new(2);
-    sink.begin_cycle();
-    sink.set_block(0, 128);
-    sink.thru(&[RawMidiEvent { offset: 4, data: [0xC0, 3, 0], size: 2 }]);
-    assert_eq!(controls(sink.output(0)), vec![(4, vec![0xC0, 3])]);
-    assert!(controls(sink.output(1)).is_empty());
+    outs.sink().begin_cycle();
+    outs.encode();
+    assert!(controls(outs.output(1)).is_empty());
+    assert!(outs.output(2).is_empty());
 }
 
 #[test]

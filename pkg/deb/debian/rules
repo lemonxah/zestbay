@@ -15,10 +15,7 @@ endif
 override_dh_auto_configure:
 	@test -d vendor || { echo "vendor/ is missing. Build from zestbay_<version>.orig.tar.xz from the GitHub release, which includes the vendored crates (see debian/README.source)." >&2; exit 1; }
 	mkdir -p $(CARGO_HOME)
-	printf '%s\n' \
-	  '[source.crates-io]' 'replace-with = "vendored-sources"' \
-	  '[source.vendored-sources]' 'directory = "$(CURDIR)/vendor"' \
-	  > $(CARGO_HOME)/config.toml
+	sed 's|^directory = .*|directory = "$(CURDIR)/vendor"|' vendor.toml > $(CARGO_HOME)/config.toml
 
 override_dh_auto_build:
 	cargo --version

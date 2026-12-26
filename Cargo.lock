@@ -6071,6 +6071,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
+name = "zest-host"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=21bbb8c2a44706f97b51a092f423a42d65970ba2#21bbb8c2a44706f97b51a092f423a42d65970ba2"
+dependencies = [
+ "base64 0.23.1",
+ "clap-sys",
+ "env_logger",
+ "libc",
+ "lilv",
+ "log",
+ "lv2_raw 0.3.2",
+ "parking_lot 0.12.5",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "vst3",
+ "zest-host-ipc",
+ "zestbay-ui-toolkit",
+]
+
+[[package]]
+name = "zest-host-ipc"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=21bbb8c2a44706f97b51a092f423a42d65970ba2#21bbb8c2a44706f97b51a092f423a42d65970ba2"
+dependencies = [
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zestbay"
 version = "1.7.0"
 dependencies = [
@@ -6115,23 +6147,19 @@ name = "zestbay-core"
 version = "1.7.0"
 dependencies = [
  "alsa",
- "base64 0.23.1",
- "clap-sys",
  "dirs",
  "env_logger",
  "libc",
  "libspa",
  "lilv",
  "log",
- "lv2_raw 0.3.2",
  "parking_lot 0.12.5",
  "pipewire",
  "rtrb",
  "serde",
  "serde_json",
  "uuid",
- "vst3",
- "zestbay-ui-toolkit",
+ "zest-host",
 ]
 
 [[package]]
@@ -6158,7 +6186,8 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-toolkit"
-version = "1.7.0"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=21bbb8c2a44706f97b51a092f423a42d65970ba2#21bbb8c2a44706f97b51a092f423a42d65970ba2"
 dependencies = [
  "libc",
 ]

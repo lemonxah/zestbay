@@ -1,22 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RawMidiEvent {
-    pub offset: u32,
-    pub data: [u8; 3],
-    pub size: u8,
-}
-
-impl RawMidiEvent {
-    pub const EMPTY: RawMidiEvent = RawMidiEvent {
-        offset: 0,
-        data: [0; 3],
-        size: 0,
-    };
-}
-
-pub const MAX_MIDI_EVENTS: usize = 256;
-
 pub fn extract_midi_events(seq: &[u8], out: &mut [RawMidiEvent; MAX_MIDI_EVENTS]) -> usize {
     let mut count = 0usize;
     for control in controls(seq) {
@@ -29,6 +12,7 @@ pub fn extract_midi_events(seq: &[u8], out: &mut [RawMidiEvent; MAX_MIDI_EVENTS]
                 offset: control.offset,
                 data: [0; 3],
                 size: size as u8,
+                ..RawMidiEvent::EMPTY
             };
             event.data[..size].copy_from_slice(control.value);
             out[count] = event;

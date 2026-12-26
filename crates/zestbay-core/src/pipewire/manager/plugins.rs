@@ -194,21 +194,21 @@ impl Host {
             }
             true
         } else if self.clap_instances.borrow().contains_key(&instance_id) {
-            crate::clap::ui::close_clap_gui(instance_id, &self.event_tx);
+            crate::clap::ui::close_clap_gui(instance_id, &self.ui_events());
             let filter = self.clap_filters.borrow_mut().remove(&instance_id);
             drop(filter);
             let inst = self.clap_instances.borrow_mut().remove(&instance_id);
             drop(inst);
             true
         } else if self.vst3_instances.borrow().contains_key(&instance_id) {
-            crate::vst3::ui::close_vst3_gui(instance_id, &self.event_tx);
+            crate::vst3::ui::close_vst3_gui(instance_id, &self.ui_events());
             let filter = self.vst3_filters.borrow_mut().remove(&instance_id);
             drop(filter);
             let inst = self.vst3_instances.borrow_mut().remove(&instance_id);
             drop(inst);
             true
         } else if self.vst2_instances.borrow().contains_key(&instance_id) {
-            crate::vst2::ui::close_vst2_gui(instance_id, &self.event_tx);
+            crate::vst2::ui::close_vst2_gui(instance_id, &self.ui_events());
             let filter = self.vst2_filters.borrow_mut().remove(&instance_id);
             drop(filter);
             let inst = self.vst2_instances.borrow_mut().remove(&instance_id);

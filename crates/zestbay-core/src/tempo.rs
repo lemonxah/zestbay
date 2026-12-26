@@ -4,11 +4,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-pub const MIN_BPM: f64 = 20.0;
-pub const MAX_BPM: f64 = 400.0;
-pub const DEFAULT_BPM: f64 = 120.0;
-pub const MAX_BEATS_PER_BAR: u32 = 32;
-pub const BEAT_UNITS: [u32; 6] = [1, 2, 4, 8, 16, 32];
+pub use zest_host::tempo::{
+    BEAT_UNITS, BlockTime, DEFAULT_BPM, MAX_BEATS_PER_BAR, MAX_BPM, MIN_BPM, Meter, Transport,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -55,46 +53,15 @@ impl Tempo {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Meter {
-    pub bpm: f64,
-    pub beats_per_bar: u32,
-    pub beat_unit: u32,
+fn signature(meter: &Meter) -> u32 {
+    packed_signature(meter.beats_per_bar, meter.beat_unit & 0xffff)
 }
 
-impl Default for Meter {
-    fn default() -> Self {
-        Tempo::default().meter()
-    }
-}
-
-impl Meter {
-    pub fn sanitized(self) -> Self {
-        Self {
-            bpm: if self.bpm.is_finite() {
-                self.bpm.clamp(MIN_BPM, MAX_BPM)
-            } else {
-                DEFAULT_BPM
-            },
-            beats_per_bar: self.beats_per_bar.clamp(1, MAX_BEATS_PER_BAR),
-            beat_unit: if BEAT_UNITS.contains(&self.beat_unit) {
-                self.beat_unit
-            } else {
-                4
-            },
-        }
-    }
-
-    fn signature(&self) -> u32 {
-        (self.beats_per_bar << 16) | (self.beat_unit & 0xffff)
-    }
-
-    fn from_parts(bpm_bits: u64, signature: u32) -> Self {
-        Self {
-            bpm: f64::from_bits(bpm_bits),
-            beats_per_bar: signature >> 16,
-            beat_unit: signature & 0xffff,
-        }
+fn meter_from_parts(bpm_bits: u64, signature: u32) -> Meter {
+    Meter {
+        bpm: f64::from_bits(bpm_bits),
+        beats_per_bar: signature >> 16,
+        beat_unit: signature & 0xffff,
     }
 }
 
@@ -120,12 +87,12 @@ pub struct GraphTime {
 pub fn publish(tempo: Tempo) {
     let tempo = tempo.sanitized();
     BPM_BITS.store(tempo.bpm.to_bits(), Ordering::Relaxed);
-    SIGNATURE.store(tempo.meter().signature(), Ordering::Relaxed);
+    SIGNATURE.store(signature(&tempo.meter()), Ordering::Relaxed);
     FOLLOW_GRAPH.store(tempo.follow_graph, Ordering::Relaxed);
 }
 
 pub fn current() -> Tempo {
-    let meter = Meter::from_parts(
+    let meter = meter_from_parts(
         BPM_BITS.load(Ordering::Relaxed),
         SIGNATURE.load(Ordering::Relaxed),
     );
@@ -142,7 +109,7 @@ pub fn graph_meter() -> Option<Meter> {
     if bits == 0 {
         return None;
     }
-    Some(Meter::from_parts(bits, GRAPH_SIGNATURE.load(Ordering::Relaxed)))
+    Some(meter_from_parts(bits, GRAPH_SIGNATURE.load(Ordering::Relaxed)))
 }
 
 pub fn graph_playing() -> Option<bool> {
@@ -176,7 +143,7 @@ fn record_transport(playing: Option<bool>) {
 
 fn record_graph(meter: Option<Meter>) {
     let (bits, signature) = match meter {
-        Some(m) => (m.bpm.to_bits(), m.signature()),
+        Some(m) => (m.bpm.to_bits(), signature(&m)),
         None => (0, 0),
     };
     if GRAPH_BPM_BITS.load(Ordering::Relaxed) != bits {
@@ -214,14 +181,12 @@ pub fn meter_from_bar(bar: &libspa::sys::spa_io_segment_bar) -> Option<Meter> {
     )
 }
 
-/// # Safety
-/// `position` must point to a live `spa_io_position` that PipeWire handed to the calling process callback.
 pub unsafe fn cycle_time(position: *const libspa::sys::spa_io_position, rate: u32) -> BlockTime {
     let tempo = current();
     let pos = unsafe { &*position };
     let segment = (pos.n_segments > 0).then(|| &pos.segments[0]);
     let graph = segment.and_then(|s| meter_from_bar(&s.bar));
-    let transport = Transport::read(pos);
+    let transport = read_transport(pos);
     record_graph(graph);
     record_transport(transport.map(|t| t.playing));
     let meter = match graph {
@@ -235,122 +200,21 @@ pub unsafe fn cycle_time(position: *const libspa::sys::spa_io_position, rate: u3
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Transport {
-    pub frame: u64,
-    pub playing: bool,
-    pub beat: Option<f64>,
-}
-
-impl Transport {
-    pub fn read(pos: &libspa::sys::spa_io_position) -> Option<Self> {
-        let segment = (pos.n_segments > 0).then(|| &pos.segments[0])?;
-        let running = pos.clock.position as i64 - pos.offset;
-        let start = segment.start as i64;
-        let inside = running >= start && (segment.duration == 0 || running < start + segment.duration as i64);
-        let frame = if running >= 0 && inside && segment.rate.is_finite() {
-            ((running - start) as f64 * segment.rate + segment.position as f64).max(0.0) as u64
-        } else {
-            segment.position
-        };
-        let playing = pos.state != libspa::sys::SPA_IO_POSITION_STATE_STOPPED;
-        let bar = &segment.bar;
-        let beat = (bar.flags & libspa::sys::SPA_IO_SEGMENT_BAR_FLAG_VALID != 0 && bar.beat.is_finite()).then_some(bar.beat);
-        let in_use = playing || frame != 0 || beat.is_some();
-        in_use.then_some(Self { frame, playing, beat })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BlockTime {
-    pub sample_rate: f64,
-    pub frame: u64,
-    pub bpm: f64,
-    pub beats_per_bar: u32,
-    pub beat_unit: u32,
-    pub playing: bool,
-    pub quarter_offset: f64,
-}
-
-impl Default for BlockTime {
-    fn default() -> Self {
-        Self::at(0, 48000.0, Meter::default())
-    }
-}
-
-impl BlockTime {
-    pub fn at(frame: u64, sample_rate: f64, meter: Meter) -> Self {
-        let meter = meter.sanitized();
-        Self {
-            sample_rate: if sample_rate.is_finite() && sample_rate > 0.0 {
-                sample_rate
-            } else {
-                48000.0
-            },
-            frame,
-            bpm: meter.bpm,
-            beats_per_bar: meter.beats_per_bar,
-            beat_unit: meter.beat_unit,
-            playing: true,
-            quarter_offset: 0.0,
-        }
-    }
-
-    pub fn following(self, transport: Transport) -> Self {
-        let moved = Self { frame: transport.frame, playing: transport.playing, quarter_offset: 0.0, ..self };
-        let quarter_offset = match transport.beat {
-            Some(beat) => beat / moved.unit_beats_per_quarter() - moved.quarters(),
-            None => 0.0,
-        };
-        Self { quarter_offset, ..moved }
-    }
-
-    pub fn advanced(self, frames: usize) -> Self {
-        if !self.playing {
-            return self;
-        }
-        Self {
-            frame: self.frame.wrapping_add(frames as u64),
-            ..self
-        }
-    }
-
-    pub fn seconds(&self) -> f64 {
-        self.frame as f64 / self.sample_rate
-    }
-
-    pub fn quarters(&self) -> f64 {
-        self.seconds() * self.bpm / 60.0 + self.quarter_offset
-    }
-
-    pub fn quarters_per_bar(&self) -> f64 {
-        self.beats_per_bar as f64 * 4.0 / self.beat_unit as f64
-    }
-
-    pub fn bar(&self) -> i64 {
-        (self.quarters() / self.quarters_per_bar()).floor() as i64
-    }
-
-    pub fn bar_start_quarters(&self) -> f64 {
-        self.bar() as f64 * self.quarters_per_bar()
-    }
-
-    pub fn unit_beats_per_quarter(&self) -> f64 {
-        self.beat_unit as f64 / 4.0
-    }
-
-    pub fn beats(&self) -> f64 {
-        self.quarters() * self.unit_beats_per_quarter()
-    }
-
-    pub fn bar_beat(&self) -> f64 {
-        ((self.quarters() - self.bar_start_quarters()) * self.unit_beats_per_quarter())
-            .clamp(0.0, self.beats_per_bar as f64)
-    }
-
-    pub fn unit_bpm(&self) -> f64 {
-        self.bpm * self.unit_beats_per_quarter()
-    }
+pub fn read_transport(pos: &libspa::sys::spa_io_position) -> Option<Transport> {
+    let segment = (pos.n_segments > 0).then(|| &pos.segments[0])?;
+    let running = pos.clock.position as i64 - pos.offset;
+    let start = segment.start as i64;
+    let inside = running >= start && (segment.duration == 0 || running < start + segment.duration as i64);
+    let frame = if running >= 0 && inside && segment.rate.is_finite() {
+        ((running - start) as f64 * segment.rate + segment.position as f64).max(0.0) as u64
+    } else {
+        segment.position
+    };
+    let playing = pos.state != libspa::sys::SPA_IO_POSITION_STATE_STOPPED;
+    let bar = &segment.bar;
+    let beat = (bar.flags & libspa::sys::SPA_IO_SEGMENT_BAR_FLAG_VALID != 0 && bar.beat.is_finite()).then_some(bar.beat);
+    let in_use = playing || frame != 0 || beat.is_some();
+    in_use.then_some(Transport { frame, playing, beat })
 }
 
 const TAP_RESET: Duration = Duration::from_secs(2);

@@ -13,7 +13,7 @@ fn preset_files_dir(plugin_uri: &str, name: &str) -> PathBuf {
 }
 
 pub fn store_preset_files(plugin_uri: &str, scope: &str, name: &str) {
-    let src = crate::lv2::state::instance_state_dir(plugin_uri, scope);
+    let src = crate::lv2::state::instance_state_dir(&crate::session::dir(), plugin_uri, scope);
     let dst = preset_files_dir(plugin_uri, name);
     let _ = std::fs::remove_dir_all(&dst);
     if let Err(e) = crate::lv2::state::copy_dir_contents(&src, &dst) {
@@ -23,7 +23,7 @@ pub fn store_preset_files(plugin_uri: &str, scope: &str, name: &str) {
 
 pub fn restore_preset_files(plugin_uri: &str, scope: &str, name: &str) {
     let src = preset_files_dir(plugin_uri, name);
-    let dst = crate::lv2::state::instance_state_dir(plugin_uri, scope);
+    let dst = crate::lv2::state::instance_state_dir(&crate::session::dir(), plugin_uri, scope);
     if let Err(e) = crate::lv2::state::copy_dir_contents(&src, &dst) {
         log::warn!("Could not restore state files of preset \"{}\": {}", name, e);
     }
