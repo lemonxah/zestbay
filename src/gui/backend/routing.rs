@@ -2,11 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use super::board::Board;
+use super::bundles::{Bundle, Plan, bundles};
+use super::spread::spread;
 use crate::gui::graph::types::WireId;
 
-const CLEARANCE: f32 = 6.0;
-const BEND_COST: f32 = 30.0;
-const STUB: f32 = 16.0;
+pub const CLEARANCE: f32 = 6.0;
+pub const BEND_COST: f32 = 30.0;
+pub const STUB: f32 = 16.0;
 const LANE_GAP: f32 = 10.0;
 
 pub type Pt = [f32; 2];
@@ -21,11 +23,7 @@ pub struct Obstacle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Route {
-    pub x1: f32,
-    pub y1: f32,
-    pub x2: f32,
-    pub y2: f32,
-    pub base: Vec<Pt>,
+    pub ends: [f32; 4],
     pub pts: Vec<Pt>,
     pub routed: bool,
 }
@@ -33,7 +31,7 @@ pub struct Route {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wire {
     pub id: WireId,
-    pub source: u32,
+    pub cards: [u32; 2],
     pub ends: [f32; 4],
 }
 
@@ -47,31 +45,41 @@ pub struct Job {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Routes {
     pub paths: BTreeMap<WireId, Route>,
-    pub lanes: HashMap<u32, f32>,
 }
 
 #[derive(Default)]
 pub struct Router {
-    known: Routes,
+    shown: Routes,
+    known: HashMap<(WireId, u8), Plan>,
     obstacles: Vec<Obstacle>,
 }
 
 impl Route {
-    pub fn joins(&self, [x1, y1, x2, y2]: [f32; 4]) -> bool {
-        self.x1 == x1 && self.y1 == y1 && self.x2 == x2 && self.y2 == y2
-    }
-
-    pub fn stretched(&self, [x1, y1, x2, y2]: [f32; 4]) -> Option<Vec<Pt>> {
-        let n = self.pts.len();
-        if !self.routed || n < 4 {
-            return None;
-        }
+    pub fn fitted(&self, ends: [f32; 4]) -> Vec<Pt> {
         let mut pts = self.pts.clone();
+        if self.ends == ends {
+            return pts;
+        }
+        let ([x1, y1, x2, y2], n) = (ends, pts.len());
+        if !self.routed && n <= 4 {
+            let lane = if n == 4 { pts[1][0] - (self.ends[0] + self.ends[2]) / 2.0 } else { 0.0 };
+            return ortho_points(x1, y1, x2, y2, lane);
+        }
+        if n < 4 {
+            return ortho_points(x1, y1, x2, y2, 0.0);
+        }
+        if !self.routed {
+            let [dx1, dy1, dx2, dy2] = std::array::from_fn(|i| ends[i] - self.ends[i]);
+            pts[1][0] += dx1;
+            pts[2] = [pts[2][0] + dx1, pts[2][1] + (dy1 + dy2) / 2.0];
+            pts[3] = [pts[3][0] + dx2, pts[2][1]];
+            pts[4][0] += dx2;
+        }
         pts[0] = [x1, y1];
         pts[1][1] = y1;
         pts[n - 2][1] = y2;
         pts[n - 1] = [x2, y2];
-        Some(pts)
+        pts
     }
 }
 
@@ -81,7 +89,7 @@ impl Routes {
     }
 
     pub fn same_for_lasting_wires(&self, other: &Self) -> bool {
-        self.lanes == other.lanes && self.lasting().eq(other.lasting())
+        self.lasting().eq(other.lasting())
     }
 }
 
@@ -89,30 +97,64 @@ impl Router {
     pub fn answer(&mut self, job: Job) -> Option<Routes> {
         let Job { lanes, wires, obstacles } = job;
         let fresh: Vec<Obstacle> = obstacles.iter().filter(|o| !self.obstacles.contains(o)).copied().collect();
-        let mut routes = Routes { lanes: if lanes { wire_lanes(&wires) } else { HashMap::new() }, ..Routes::default() };
-        let mut links = Vec::new();
-        for Wire { id, ends: [x1, y1, x2, y2], .. } in wires {
-            let lane = match &id {
-                WireId::Link(link) => routes.lanes.get(link).copied().unwrap_or(0.0),
-                _ => 0.0,
-            };
-            let Some(route) = plan_ortho(x1, y1, x2, y2, lane, &obstacles, self.known.paths.get(&id), &fresh) else {
-                continue;
-            };
-            if lanes && route.routed && matches!(id, WireId::Link(_)) {
-                links.push((id, route));
-            } else {
-                routes.paths.insert(id, route);
+        let known = std::mem::take(&mut self.known);
+        let mut plan = |bundle: Bundle| {
+            let key = (bundle.strands[0].id.clone(), bundle.level());
+            let plan = bundle.plan(&obstacles, known.get(&key), &fresh)?;
+            self.known.insert(key, plan.clone());
+            Ok::<Plan, Bundle>(plan)
+        };
+        let mut plans: Vec<Plan> = Vec::new();
+        for bundle in bundles(&wires, lanes) {
+            let mut best = plan(bundle.clone());
+            if bundle.is_wide()
+                && best.as_ref().map_or(true, |wide| wide.routed || wide.is_squeezed())
+                && let Some(narrow) = bundle.narrower()
+                && let Ok(narrow) = plan(narrow)
+                && best.as_ref().map_or(true, |wide| wide.is_squeezed() || wide.is_detour_beside(&narrow))
+            {
+                best = Ok(narrow);
+            }
+            match best {
+                Ok(whole) => plans.push(whole),
+                Err(bundle) if bundle.strands.len() > 1 => plans.extend(bundle.split().into_iter().filter_map(|b| plan(b).ok())),
+                Err(_) => {}
             }
         }
-        let (ids, mut around): (Vec<WireId>, Vec<Route>) = links.into_iter().unzip();
-        nudge_routes(&mut around, &obstacles);
-        routes.paths.extend(ids.into_iter().zip(around));
+        if lanes {
+            loop {
+                let mut apart = plans.clone();
+                let tight = spread(&mut apart, &obstacles);
+                let mut narrowed = false;
+                for (index, fit) in tight {
+                    let bundle = &plans[index].bundle;
+                    let enough = if bundle.is_wide() { 1.0 } else { 0.1 };
+                    if fit < enough
+                        && let Some(narrow) = bundle.narrower()
+                        && let Ok(narrow) = plan(narrow)
+                    {
+                        plans[index] = narrow;
+                        narrowed = true;
+                    }
+                }
+                if !narrowed {
+                    plans = apart;
+                    break;
+                }
+            }
+        }
+        let mut routes = Routes::default();
+        for plan in &plans {
+            for strand in &plan.bundle.strands {
+                let route = Route { ends: strand.ends, pts: plan.centre.track(strand), routed: plan.routed };
+                routes.paths.insert(strand.id.clone(), route);
+            }
+        }
         self.obstacles = obstacles;
-        if routes == self.known {
+        if routes == self.shown {
             return None;
         }
-        self.known = routes.clone();
+        self.shown = routes.clone();
         Some(routes)
     }
 }
@@ -133,43 +175,6 @@ impl Board {
             })
             .collect()
     }
-}
-
-fn wire_lanes(wires: &[Wire]) -> HashMap<u32, f32> {
-    let mut lanes = HashMap::new();
-    let mut index: HashMap<(u32, i64), usize> = HashMap::new();
-    let mut list: Vec<LaneEntity> = Vec::new();
-    for Wire { id, source, ends: [x1, y1, x2, y2] } in wires {
-        let WireId::Link(link) = id else {
-            continue;
-        };
-        if x2 - x1 < 2.0 * STUB || (y2 - y1).abs() < 0.5 {
-            continue;
-        }
-        let mid = (x1 + x2) / 2.0;
-        let slot = *index.entry((*source, js_round(mid) as i64)).or_insert_with(|| {
-            list.push(LaneEntity { mid, y1: *y1, lo: *y1, hi: *y1, sum_dy: 0.0, room: f32::INFINITY, links: Vec::new() });
-            list.len() - 1
-        });
-        let e = &mut list[slot];
-        e.lo = e.lo.min(*y2);
-        e.hi = e.hi.max(*y2);
-        e.sum_dy += y2 - y1;
-        e.room = e.room.min(x2 - x1 - 2.0 * STUB);
-        e.links.push(*link);
-    }
-    list.sort_by(|p, q| p.mid.total_cmp(&q.mid).then(p.lo.total_cmp(&q.lo)));
-    let mut i = 0;
-    while i < list.len() {
-        let mut j = i + 1;
-        while j < list.len() && list[j].mid - list[j - 1].mid <= LANE_GAP * 1.5 {
-            j += 1;
-        }
-        let mut group: Vec<&LaneEntity> = list[i..j].iter().collect();
-        assign_lane_group(&mut group, &mut lanes);
-        i = j;
-    }
-    lanes
 }
 
 pub fn samples(pts: &[Pt], step: f32) -> Vec<Pt> {
@@ -209,12 +214,12 @@ fn segment_blocked(ax: f32, ay: f32, bx: f32, by: f32, obs: &[Obstacle], shrink:
         .any(|o| r > o.l + e && l < o.r - e && b > o.t + e && t < o.b - e)
 }
 
-fn path_blocked(pts: &[Pt], x1: f32, x2: f32, obs: &[Obstacle]) -> bool {
+pub fn path_blocked(pts: &[Pt], x1: f32, x2: f32, obs: &[Obstacle], shrink: f32) -> bool {
     let n = pts.len();
     for i in 1..n {
         let ax = if i == 1 { pts[0][0].max(x1 + STUB) } else { pts[i - 1][0] };
         let bx = if i == n - 1 { pts[n - 1][0].min(x2 - STUB) } else { pts[i][0] };
-        if segment_blocked(ax, pts[i - 1][1], bx, pts[i][1], obs, 0.0) {
+        if segment_blocked(ax, pts[i - 1][1], bx, pts[i][1], obs, shrink) {
             return true;
         }
     }
@@ -289,11 +294,13 @@ fn grid_route(sx: f32, sy: f32, ex: f32, ey: f32, obs: &[Obstacle]) -> Option<Ve
     xs.push(max_x + 3.0 * LANE_GAP);
     ys.push(min_y - 3.0 * LANE_GAP);
     ys.push(max_y + 3.0 * LANE_GAP);
-    let xs = unique_sorted(xs);
-    let ys = unique_sorted(ys);
+    let mut xs = unique_sorted(xs);
+    let mut ys = unique_sorted(ys);
     let (nx, ny) = (xs.len(), ys.len());
     let (si, sj) = (nearest_index(&xs, sx), nearest_index(&ys, sy));
     let (gi, gj) = (nearest_index(&xs, ex), nearest_index(&ys, ey));
+    (xs[gi], ys[gj]) = (ex, ey);
+    (xs[si], ys[sj]) = (sx, sy);
     if inside_obstacle(obs, xs[si], ys[sj]) || inside_obstacle(obs, xs[gi], ys[gj]) {
         return None;
     }
@@ -461,7 +468,7 @@ fn search_grid(
     None
 }
 
-fn simplify_ortho(pts: &[Pt]) -> Vec<Pt> {
+pub fn simplify_ortho(pts: &[Pt]) -> Vec<Pt> {
     let mut out: Vec<Pt> = Vec::with_capacity(pts.len());
     for &p in pts {
         if let Some(last) = out.last()
@@ -494,9 +501,9 @@ fn with_ends(x1: f32, y1: f32, mid: Vec<Pt>, x2: f32, y2: f32) -> Vec<Pt> {
     simplify_ortho(&all)
 }
 
-fn route_ortho(x1: f32, y1: f32, x2: f32, y2: f32, obs: &[Obstacle]) -> Option<Vec<Pt>> {
-    let sx = x1 + STUB;
-    let ex = x2 - STUB;
+pub fn route_ortho([x1, y1, x2, y2]: [f32; 4], stub: f32, obs: &[Obstacle]) -> Option<Vec<Pt>> {
+    let sx = x1 + stub;
+    let ex = x2 - stub;
     let pad = 160.0;
     let (bx0, bx1) = (sx.min(ex) - pad, sx.max(ex) + pad);
     let (by0, by1) = (y1.min(y2) - pad, y1.max(y2) + pad);
@@ -506,178 +513,15 @@ fn route_ortho(x1: f32, y1: f32, x2: f32, y2: f32, obs: &[Obstacle]) -> Option<V
         .copied()
         .collect();
     let mut full = grid_route(sx, y1, ex, y2, &local).map(|mid| with_ends(x1, y1, mid, x2, y2));
-    let bad = full.as_ref().is_none_or(|f| path_blocked(f, x1, x2, obs));
+    let bad = full.as_ref().is_none_or(|f| path_blocked(f, x1, x2, obs, 0.0));
     if bad && local.len() < obs.len() {
         full = grid_route(sx, y1, ex, y2, obs).map(|mid| with_ends(x1, y1, mid, x2, y2));
     }
     full
 }
 
-#[allow(clippy::too_many_arguments)]
-fn plan_ortho(
-    x1: f32,
-    y1: f32,
-    x2: f32,
-    y2: f32,
-    lane: f32,
-    obs: &[Obstacle],
-    prev: Option<&Route>,
-    fresh: &[Obstacle],
-) -> Option<Route> {
-    let simple = ortho_points(x1, y1, x2, y2, lane);
-    let known = prev.is_some_and(|p| !p.routed && p.pts == simple && p.x1 == x1 && p.x2 == x2);
-    if !path_blocked(&simple, x1, x2, if known { fresh } else { obs }) {
-        return Some(Route { x1, y1, x2, y2, base: Vec::new(), pts: simple, routed: false });
-    }
-    let base = match prev {
-        Some(p)
-            if p.routed
-                && p.x1 == x1
-                && p.y1 == y1
-                && p.x2 == x2
-                && p.y2 == y2
-                && !path_blocked(&p.base, x1, x2, fresh) =>
-        {
-            p.base.clone()
-        }
-        _ => route_ortho(x1, y1, x2, y2, obs)?,
-    };
-    Some(Route { x1, y1, x2, y2, pts: base.clone(), base, routed: true })
-}
-
-struct Seg {
-    route: usize,
-    k: usize,
-    vertical: bool,
-    lo: f32,
-    hi: f32,
-}
-
-fn nudge_routes(routes: &mut [Route], obs: &[Obstacle]) {
-    let mut order: Vec<(bool, i64)> = Vec::new();
-    let mut groups: HashMap<(bool, i64), Vec<Seg>> = HashMap::new();
-    for (ri, route) in routes.iter().enumerate() {
-        let pts = &route.pts;
-        let mut k = 1;
-        while pts.len() >= 3 && k < pts.len() - 2 {
-            let a = pts[k];
-            let b = pts[k + 1];
-            let vertical = (a[0] - b[0]).abs() < 0.01;
-            let key = (vertical, js_round(if vertical { a[0] } else { a[1] }) as i64);
-            let (lo, hi) = if vertical {
-                (a[1].min(b[1]), a[1].max(b[1]))
-            } else {
-                (a[0].min(b[0]), a[0].max(b[0]))
-            };
-            let group = groups.entry(key).or_default();
-            if group.is_empty() {
-                order.push(key);
-            }
-            group.push(Seg { route: ri, k, vertical, lo, hi });
-            k += 1;
-        }
-    }
-    for key in order {
-        let Some(mut segs) = groups.remove(&key) else {
-            continue;
-        };
-        if segs.len() < 2 {
-            continue;
-        }
-        segs.sort_by(|p, q| p.lo.total_cmp(&q.lo));
-        let mut i = 0;
-        while i < segs.len() {
-            let mut reach = segs[i].hi;
-            let mut j = i + 1;
-            while j < segs.len() && segs[j].lo <= reach + 1.0 {
-                reach = reach.max(segs[j].hi);
-                j += 1;
-            }
-            let count = j - i;
-            if count > 1 {
-                for c in 0..count {
-                    let offset = (c as f32 - (count as f32 - 1.0) / 2.0) * LANE_GAP;
-                    let seg = &segs[i + c];
-                    shift_segment(&mut routes[seg.route].pts, seg.k, seg.vertical, offset, obs);
-                }
-            }
-            i = j;
-        }
-    }
-}
-
 pub fn js_round(v: f32) -> f32 {
     (v + 0.5).floor()
-}
-
-fn shift_segment(pts: &mut [Pt], k: usize, vertical: bool, offset: f32, obs: &[Obstacle]) {
-    if offset == 0.0 {
-        return;
-    }
-    let axis = if vertical { 0 } else { 1 };
-    let n = pts.len();
-    let saved = [pts[k][axis], pts[k + 1][axis]];
-    pts[k][axis] += offset;
-    pts[k + 1][axis] += offset;
-    let mut bad = pts[1][0] < pts[0][0] + STUB / 2.0 || pts[n - 2][0] > pts[n - 1][0] - STUB / 2.0;
-    let mut s = k.max(1);
-    while !bad && s <= (n - 1).min(k + 2) {
-        let ax = if s == 1 { pts[0][0] + STUB } else { pts[s - 1][0] };
-        let bx = if s == n - 1 { pts[n - 1][0] - STUB } else { pts[s][0] };
-        if segment_blocked(ax, pts[s - 1][1], bx, pts[s][1], obs, CLEARANCE - 2.0) {
-            bad = true;
-        }
-        s += 1;
-    }
-    if bad {
-        pts[k][axis] = saved[0];
-        pts[k + 1][axis] = saved[1];
-    }
-}
-
-struct LaneEntity {
-    mid: f32,
-    y1: f32,
-    lo: f32,
-    hi: f32,
-    sum_dy: f32,
-    room: f32,
-    links: Vec<u32>,
-}
-
-fn assign_lane_group(group: &mut [&LaneEntity], lanes: &mut HashMap<u32, f32>) {
-    group.sort_by(|p, q| p.lo.total_cmp(&q.lo));
-    let mut k = 0;
-    while k < group.len() {
-        let mut reach = group[k].hi;
-        let mut m = k + 1;
-        while m < group.len() && group[m].lo <= reach + LANE_GAP {
-            reach = reach.max(group[m].hi);
-            m += 1;
-        }
-        let mut comp: Vec<&LaneEntity> = group[k..m].to_vec();
-        comp.sort_by(|p, q| {
-            let pd = p.sum_dy >= 0.0;
-            let qd = q.sum_dy >= 0.0;
-            if pd != qd {
-                return if pd { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
-            }
-            if pd { q.y1.total_cmp(&p.y1) } else { p.y1.total_cmp(&q.y1) }
-        });
-        let room = comp.iter().map(|e| e.room).fold(f32::INFINITY, f32::min);
-        let gap = if comp.len() > 1 {
-            LANE_GAP.min(room / (comp.len() as f32 - 1.0))
-        } else {
-            0.0
-        };
-        for (c, e) in comp.iter().enumerate() {
-            let offset = (c as f32 - (comp.len() as f32 - 1.0) / 2.0) * gap;
-            for &l in &e.links {
-                lanes.insert(l, offset);
-            }
-        }
-        k = m;
-    }
 }
 
 #[cfg(test)]
@@ -738,8 +582,18 @@ mod tests {
         };
         let card = |l: f32, t: f32| Obstacle { l, t, r: l + 90.0, b: t + 60.0 };
         let mut obs: Vec<Obstacle> = (0..14).map(|_| card(next(900), next(700))).collect();
-        let ends: Vec<[f32; 4]> = (0..30).map(|_| [next(900), next(700), next(900), next(700)]).collect();
-        let mut known: Vec<Option<Route>> = vec![None; ends.len()];
+        let ends = (0..30).map(|_| [next(900), next(700), next(900), next(700)]).enumerate();
+        let pair = |(n, [x1, y1, x2, y2]): (usize, [f32; 4])| {
+            let n = n as u32;
+            [0, 1].map(|k| (k, k as f32 * 20.0)).map(|(k, by)| Wire {
+                id: WireId::Link(n * 2 + k),
+                cards: [n, n + 100],
+                ends: [x1, y1 + by, x2, y2 + by],
+            })
+        };
+        let wires: Vec<Wire> = ends.flat_map(pair).collect();
+        let all: Vec<Bundle> = [true, false].into_iter().flat_map(|together| bundles(&wires, together)).collect();
+        let mut known: Vec<Option<Plan>> = vec![None; all.len()];
         let mut routed = 0;
         for step in 0..80 {
             let old = obs.clone();
@@ -747,9 +601,9 @@ mod tests {
                 obs[next(14) as usize] = card(next(900), next(700));
             }
             let fresh: Vec<Obstacle> = obs.iter().filter(|o| !old.contains(o)).copied().collect();
-            for (prev, [x1, y1, x2, y2]) in known.iter_mut().zip(&ends) {
-                let quick = plan_ortho(*x1, *y1, *x2, *y2, 0.0, &obs, prev.as_ref(), &fresh);
-                let full = plan_ortho(*x1, *y1, *x2, *y2, 0.0, &obs, prev.as_ref(), &obs);
+            for (prev, bundle) in known.iter_mut().zip(&all) {
+                let quick = bundle.clone().plan(&obs, prev.as_ref(), &fresh).ok();
+                let full = bundle.clone().plan(&obs, prev.as_ref(), &obs).ok();
                 assert_eq!(quick, full, "step {step}");
                 routed += usize::from(full.as_ref().is_some_and(|r| r.routed));
                 *prev = full;
@@ -770,7 +624,7 @@ mod tests {
     }
 
     fn link(id: u32, ends: [f32; 4]) -> Wire {
-        Wire { id: WireId::Link(id), source: id, ends }
+        Wire { id: WireId::Link(id), cards: [id, 0], ends }
     }
 
     #[test]
@@ -792,9 +646,9 @@ mod tests {
         let card = Obstacle { l: 80.0, t: -40.0, r: 160.0, b: 60.0 };
         let job = Job { lanes: false, wires: vec![link(1, [0.0, 0.0, 300.0, 10.0])], obstacles: vec![card] };
         let route = router.answer(job).unwrap().paths.remove(&WireId::Link(1)).unwrap();
-        let pts = route.stretched([5.0, 7.0, 310.0, 22.0]).expect("it goes around the card");
+        assert_eq!(route.fitted(route.ends), route.pts);
+        let pts = route.fitted([5.0, 7.0, 310.0, 22.0]);
         assert_eq!((pts[0], pts[pts.len() - 1]), ([5.0, 7.0], [310.0, 22.0]));
         assert!(pts.windows(2).all(|p| p[0][0] == p[1][0] || p[0][1] == p[1][1]));
-        assert!(!route.joins([5.0, 7.0, 310.0, 22.0]));
     }
 }

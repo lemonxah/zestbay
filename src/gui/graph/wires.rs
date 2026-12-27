@@ -107,24 +107,11 @@ impl GraphView {
         self.wire_style == "stepped" || self.wire_style == "circuit"
     }
 
-    pub fn wire_lane(&self, wid: Option<&WireId>) -> f32 {
-        if self.wire_style != "circuit" {
-            return 0.0;
-        }
-        match wid {
-            Some(WireId::Link(id)) => self.routes.lanes.get(id).copied().unwrap_or(0.0),
-            _ => 0.0,
-        }
-    }
-
     pub fn wire_path_points(&self, x1: f32, y1: f32, x2: f32, y2: f32, wid: Option<&WireId>) -> Vec<Pt> {
-        let ends = [x1, y1, x2, y2];
         match wid.and_then(|w| self.routes.paths.get(w)) {
-            Some(route) if route.joins(ends) => Some(route.pts.clone()),
-            Some(route) => route.stretched(ends),
-            None => None,
+            Some(route) => route.fitted([x1, y1, x2, y2]),
+            None => ortho_points(x1, y1, x2, y2, 0.0),
         }
-        .unwrap_or_else(|| ortho_points(x1, y1, x2, y2, self.wire_lane(wid)))
     }
 
     pub(super) fn plan_routes(&mut self) {
@@ -132,10 +119,10 @@ impl GraphView {
             let links = self.links.iter().filter_map(|link| {
                 let (a, b) = (self.port_positions.get(&link.output_port_id)?, self.port_positions.get(&link.input_port_id)?);
                 let shown = !self.is_snap_internal(a, b);
-                shown.then_some(Wire { id: WireId::Link(link.id), source: link.output_port_id, ends: [a.cx, a.cy, b.cx, b.cy] })
+                shown.then_some(Wire { id: WireId::Link(link.id), cards: [a.node_id, b.node_id], ends: [a.cx, a.cy, b.cx, b.cy] })
             });
-            let blocks = self.block_geom.iter().map(|b| Wire { id: WireId::Block(b.pair.key()), source: 0, ends: [b.x1, b.y1, b.x2, b.y2] });
-            let drags = self.drag_wires.iter().map(|d| Wire { id: d.wid.clone(), source: 0, ends: [d.from.x, d.from.y, d.to.x, d.to.y] });
+            let blocks = self.block_geom.iter().map(|b| Wire { id: WireId::Block(b.pair.key()), cards: [0, 0], ends: [b.x1, b.y1, b.x2, b.y2] });
+            let drags = self.drag_wires.iter().map(|d| Wire { id: d.wid.clone(), cards: [0, 0], ends: [d.from.x, d.from.y, d.to.x, d.to.y] });
             Job { lanes: self.wire_style == "circuit", wires: links.chain(blocks).chain(drags).collect(), obstacles: self.wire_obstacles() }
         });
     }
