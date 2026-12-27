@@ -6104,7 +6104,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "alsa",
  "base64 0.23.1",
@@ -6144,7 +6144,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-core"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "alsa",
  "dirs",
@@ -6164,7 +6164,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ctl"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6176,7 +6176,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-bridge"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "libc",
  "serde",

@@ -2,7 +2,7 @@
 %{!?cargo_target:%global cargo_target target}
 
 Name:           zestbay
-Version:        1.7.0
+Version:        1.7.1
 Release:        1%{?dist}
 Summary:        PipeWire patchbay and audio routing manager
 
