@@ -202,6 +202,8 @@ pub struct App {
     quitting: bool,
     watch: Watch,
     windows: HashMap<window::Id, Target>,
+    opening: Option<window::Id>,
+    hide_once_open: bool,
     sizes: HashMap<window::Id, Size>,
     main: main_window::State,
     screens: Screens,
@@ -224,6 +226,8 @@ impl App {
             quitting: false,
             watch: Watch::default(),
             windows: HashMap::new(),
+            opening: None,
+            hide_once_open: false,
             sizes: HashMap::new(),
             main: main_window::State::new(colors),
             screens: Screens::default(),
@@ -350,7 +354,9 @@ impl App {
     fn reopen_windows(&mut self) -> Task<Message> {
         self.save_geometry();
         self.focused = None;
+        let hidden = std::mem::take(&mut self.hide_once_open);
         let mut open: Vec<(window::Id, Target)> = self.windows.drain().collect();
+        open.retain(|(_, target)| !hidden || *target != Target::Main);
         open.sort_by_key(|(id, _)| *id);
         let mut sizes = std::mem::take(&mut self.sizes);
         let mut tasks: Vec<Task<Message>> = open.iter().map(|(id, _)| window::close(*id)).collect();
@@ -371,6 +377,7 @@ impl App {
     }
 
     fn open_main_window(&mut self) -> Task<Message> {
+        self.hide_once_open = false;
         if let Some(id) = self.main_window() {
             self.backend.set_window_visible(true);
             return window::gain_focus(id);
@@ -391,6 +398,7 @@ impl App {
         };
         let (id, open) = window::open(settings);
         self.windows.insert(id, Target::Main);
+        self.opening = Some(id);
         self.sizes.insert(id, size);
         self.geometry.size = Some(size);
         self.backend.set_window_visible(true);
@@ -400,6 +408,10 @@ impl App {
     fn close_main_window(&mut self) -> Task<Message> {
         self.backend.set_window_visible(false);
         match self.main_window() {
+            Some(id) if self.opening == Some(id) => {
+                self.hide_once_open = true;
+                Task::none()
+            }
             Some(id) => {
                 self.windows.remove(&id);
                 window::close(id)
@@ -657,7 +669,10 @@ impl App {
 
     fn window_event(&mut self, id: window::Id, event: window::Event) -> Task<Message> {
         let Some(target) = self.windows.get(&id).copied() else {
-            return Task::none();
+            return match event {
+                window::Event::Opened { .. } => window::close(id),
+                _ => Task::none(),
+            };
         };
         match event {
             window::Event::Resized(s) => {
@@ -668,6 +683,14 @@ impl App {
             _ => {}
         }
         match (target, event) {
+            (Target::Main, window::Event::Opened { .. }) => {
+                self.opening = None;
+                if std::mem::take(&mut self.hide_once_open) {
+                    self.close_main_window()
+                } else {
+                    Task::none()
+                }
+            }
             (Target::Main, window::Event::CloseRequested) => {
                 if self.shown.close_to_tray {
                     let ((), actions) = self.with_main(|main, cx| main.on_close(cx));
@@ -763,3 +786,6 @@ mod screenshots;
 
 #[cfg(test)]
 mod settings_test;
+
+#[cfg(test)]
+mod window_test;

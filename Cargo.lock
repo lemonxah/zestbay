@@ -183,7 +183,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -194,7 +194,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1123,7 +1123,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6071,8 +6071,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
+name = "zest-host"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=5e6e93d0d0ac72a0911ad438525486b4d9b1355f#5e6e93d0d0ac72a0911ad438525486b4d9b1355f"
+dependencies = [
+ "base64 0.23.1",
+ "clap-sys",
+ "env_logger",
+ "libc",
+ "lilv",
+ "log",
+ "lv2_raw 0.3.2",
+ "parking_lot 0.12.5",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "vst3",
+ "zest-host-ipc",
+ "zestbay-ui-toolkit",
+]
+
+[[package]]
+name = "zest-host-ipc"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=5e6e93d0d0ac72a0911ad438525486b4d9b1355f#5e6e93d0d0ac72a0911ad438525486b4d9b1355f"
+dependencies = [
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zestbay"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "alsa",
  "base64 0.23.1",
@@ -6112,31 +6144,27 @@ dependencies = [
 
 [[package]]
 name = "zestbay-core"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "alsa",
- "base64 0.23.1",
- "clap-sys",
  "dirs",
  "env_logger",
  "libc",
  "libspa",
  "lilv",
  "log",
- "lv2_raw 0.3.2",
  "parking_lot 0.12.5",
  "pipewire",
  "rtrb",
  "serde",
  "serde_json",
  "uuid",
- "vst3",
- "zestbay-ui-toolkit",
+ "zest-host",
 ]
 
 [[package]]
 name = "zestbay-ctl"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6148,7 +6176,7 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-bridge"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "libc",
  "serde",
@@ -6158,7 +6186,8 @@ dependencies = [
 
 [[package]]
 name = "zestbay-ui-toolkit"
-version = "1.7.0"
+version = "0.1.0"
+source = "git+https://github.com/lemonxah/zest-host?rev=5e6e93d0d0ac72a0911ad438525486b4d9b1355f#5e6e93d0d0ac72a0911ad438525486b4d9b1355f"
 dependencies = [
  "libc",
 ]

@@ -57,52 +57,38 @@ impl MidiOutBuffer {
     }
 }
 
-pub struct MidiSink {
-    outs: Vec<MidiOutBuffer>,
-    block_start: u32,
-    block_len: u32,
+pub struct MidiOutputs {
+    sink: MidiSink,
+    buffers: Vec<MidiOutBuffer>,
 }
 
-impl MidiSink {
+impl MidiOutputs {
     pub fn new(ports: usize) -> Self {
         Self {
-            outs: (0..ports).map(|_| MidiOutBuffer::new(MIDI_OUT_CAPACITY)).collect(),
-            block_start: 0,
-            block_len: 0,
+            sink: MidiSink::new(ports),
+            buffers: (0..ports).map(|_| MidiOutBuffer::new(MIDI_OUT_CAPACITY)).collect(),
         }
     }
 
     pub fn port_count(&self) -> usize {
-        self.outs.len()
+        self.buffers.len()
     }
 
-    pub fn begin_cycle(&mut self) {
-        for o in &mut self.outs {
-            o.clear();
-        }
+    pub fn sink(&mut self) -> &mut MidiSink {
+        &mut self.sink
     }
 
-    pub fn set_block(&mut self, start: usize, len: usize) {
-        self.block_start = start as u32;
-        self.block_len = len as u32;
-    }
-
-    pub fn push(&mut self, port: usize, frame: u32, data: &[u8]) {
-        let frame = frame.min(self.block_len.saturating_sub(1));
-        if let Some(o) = self.outs.get_mut(port) {
-            o.push(self.block_start + frame, data);
-        }
-    }
-
-    pub fn thru(&mut self, events: &[RawMidiEvent]) {
-        for e in events {
-            let n = (e.size as usize).min(e.data.len());
-            self.push(0, e.offset, &e.data[..n]);
+    pub fn encode(&mut self) {
+        for (port, buffer) in self.buffers.iter_mut().enumerate() {
+            buffer.clear();
+            for (offset, data) in self.sink.events(port) {
+                buffer.push(offset, data);
+            }
         }
     }
 
     pub fn output(&self, port: usize) -> &[u8] {
-        self.outs.get(port).map_or(&[], |o| o.as_bytes())
+        self.buffers.get(port).map_or(&[], |o| o.as_bytes())
     }
 }
 

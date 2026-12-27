@@ -30,6 +30,7 @@ fn ev(offset: u32) -> RawMidiEvent {
         offset,
         data: [0x90, 60, 100],
         size: 3,
+        ..RawMidiEvent::EMPTY
     }
 }
 
@@ -63,6 +64,7 @@ fn raw_midi_event_copy() {
         offset: 42,
         data: [0x90, 60, 100],
         size: 3,
+        ..RawMidiEvent::EMPTY
     };
     let copy = evt;
     assert_eq!(copy.offset, 42);

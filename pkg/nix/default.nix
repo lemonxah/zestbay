@@ -22,7 +22,6 @@
   libXi,
   libXrandr,
   makeWrapper,
-  ladspa-header,
   copyDesktopItems,
   makeDesktopItem,
 }:
@@ -48,7 +47,10 @@ rustPlatform.buildRustPackage {
     ];
   };
 
-  cargoLock.lockFile = root + "/Cargo.lock";
+  cargoLock = {
+    lockFile = root + "/Cargo.lock";
+    allowBuiltinFetchGit = true;
+  };
 
   cargoBuildFlags = [ "--workspace" ];
 
@@ -70,8 +72,6 @@ rustPlatform.buildRustPackage {
     libx11
     dbus
   ];
-
-  checkInputs = [ ladspa-header ];
 
   env = {
     LIBCLANG_PATH = "${clang.cc.lib}/lib";

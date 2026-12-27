@@ -13,43 +13,11 @@ use crate::midi::rt::{
 use crate::plugin::cpu_stats::global_cpu_tracker;
 use crate::plugin::types::PluginInstanceId;
 
+pub use zest_host::processor::{FilterProcessor, RtZone};
+
 mod create;
 
 const TEARDOWN_WAIT: Duration = Duration::from_secs(2);
-
-pub struct RtZone<T>(UnsafeCell<T>);
-
-impl<T> RtZone<T> {
-    pub fn new(value: T) -> Self {
-        Self(UnsafeCell::new(value))
-    }
-
-    pub fn get(&self) -> *mut T {
-        self.0.get()
-    }
-
-    pub fn get_mut(&mut self) -> &mut T {
-        self.0.get_mut()
-    }
-}
-
-pub trait FilterProcessor {
-    const FORMAT: &'static str;
-
-    /// # Safety
-    /// `instance` must point to a live instance of `Self`, and this must be called only from that instance's audio thread.
-    unsafe fn process_cycle(
-        instance: *const Self,
-        inputs: &[&[f32]],
-        outputs: &mut [&mut [f32]],
-        samples: usize,
-        midi: &[crate::midi::processing::RawMidiEvent],
-        midi_out: &mut crate::midi::processing::MidiSink,
-        time: &crate::tempo::BlockTime,
-    ) -> u64;
-
-    fn reset(&self);
-}
 
 pub struct FilterNode<P: FilterProcessor> {
     filter: *mut pipewire::sys::pw_filter,

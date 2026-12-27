@@ -1,6 +1,30 @@
 use super::*;
+use zest_host::ui_events::{UiEvent, UiEvents};
+
+fn forward_ui_event(event: UiEvent, event_tx: &Sender<PwEvent>, cmd_tx: &Sender<PwCommand>) {
+    let event = match event {
+        UiEvent::Opened { instance_id } => PluginEvent::PluginUiOpened { instance_id },
+        UiEvent::Closed { instance_id } => PluginEvent::PluginUiClosed { instance_id },
+        UiEvent::Failed { instance_id, message } => PluginEvent::PluginError {
+            instance_id: Some(instance_id),
+            message,
+            fatal: false,
+        },
+        UiEvent::ParameterSet { instance_id, port_index, value } => {
+            let _ = cmd_tx.send(PwCommand::SetPluginParameter { instance_id, port_index, value });
+            return;
+        }
+    };
+    let _ = event_tx.send(PwEvent::Plugin(event));
+}
 
 impl Host {
+    pub(crate) fn ui_events(&self) -> UiEvents {
+        let event_tx = self.event_tx.clone();
+        let cmd_tx = self.cmd_tx.clone();
+        UiEvents::new(move |event| forward_ui_event(event, &event_tx, &cmd_tx))
+    }
+
     pub(crate) fn open_plugin_ui(&self, instance_id: u64) {
         if let Some(inst) = self.lv2_instances.borrow().get(&instance_id) {
             let plugin_uri = inst.plugin_uri.clone();
@@ -15,8 +39,7 @@ impl Host {
             crate::lv2::ui::open_plugin_ui(
                 &plugin_uri,
                 instance_id,
-                self.cmd_tx.clone(),
-                self.event_tx.clone(),
+                self.ui_events(),
                 control_values,
                 port_updates,
                 self.urid_mapper.clone(),
@@ -31,8 +54,7 @@ impl Host {
                     plugin_ptr,
                     instance_id,
                     &display_name,
-                    &self.event_tx,
-                    &self.cmd_tx,
+                    &self.ui_events(),
                 );
             }
         } else if let Some(inst) = self.vst3_instances.borrow().get(&instance_id) {
@@ -43,8 +65,7 @@ impl Host {
                     controller_ptr,
                     instance_id,
                     &display_name,
-                    &self.event_tx,
-                    &self.cmd_tx,
+                    &self.ui_events(),
                 );
             }
         } else if let Some(inst) = self.vst2_instances.borrow().get(&instance_id) {
@@ -55,8 +76,7 @@ impl Host {
                     effect_ptr,
                     instance_id,
                     &display_name,
-                    &self.event_tx,
-                    &self.cmd_tx,
+                    &self.ui_events(),
                 );
             }
         }
@@ -66,8 +86,9 @@ impl Host {
         if !self.is_non_lv2_instance(instance_id) {
             let _ = crate::lv2::ui::close_plugin_ui(instance_id);
         }
-        crate::clap::ui::close_clap_gui(instance_id, &self.event_tx);
-        crate::vst3::ui::close_vst3_gui(instance_id, &self.event_tx);
-        crate::vst2::ui::close_vst2_gui(instance_id, &self.event_tx);
+        let events = self.ui_events();
+        crate::clap::ui::close_clap_gui(instance_id, &events);
+        crate::vst3::ui::close_vst3_gui(instance_id, &events);
+        crate::vst2::ui::close_vst2_gui(instance_id, &events);
     }
 }

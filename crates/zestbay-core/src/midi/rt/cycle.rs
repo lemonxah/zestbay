@@ -75,8 +75,6 @@ struct CycleShape {
 }
 
 impl FilterRt {
-    /// # Safety
-    /// `position` must be null or point to the `spa_io_position` PipeWire gave this filter, and this must be called from that filter's process callback.
     pub unsafe fn run_cycle<F>(
         &mut self,
         position: *mut libspa::sys::spa_io_position,
@@ -130,7 +128,7 @@ impl FilterRt {
         let time = unsafe { crate::tempo::cycle_time(position, rate) };
         let t0 = std::time::Instant::now();
         let mut worker_ns = 0u64;
-        self.midi_sink.begin_cycle();
+        self.midi_outputs.sink().begin_cycle();
         let shape = CycleShape {
             n_samples,
             n_midi_events,
@@ -143,6 +141,7 @@ impl FilterRt {
         self.in_slices.clear();
         self.out_slices.clear();
 
+        self.midi_outputs.encode();
         unsafe {
             self.write_plugin_midi_outputs();
             self.hear_outputs(n_samples);
@@ -204,7 +203,7 @@ impl FilterRt {
 
     #[inline]
     unsafe fn forward_midi_input(&self, midi_in_buf: &[u8]) {
-        if self.midi_sink.port_count() == 0
+        if self.midi_outputs.port_count() == 0
             && let Some(&out) = self.ports.midi_outs.first()
         {
             unsafe { write_midi_sequence(out, midi_in_buf) };
@@ -239,7 +238,7 @@ impl FilterRt {
     #[inline]
     unsafe fn hear_outputs(&self, n_samples: usize) {
         let signal = &self.cpu_slot.signal;
-        signal.hear_midi(false, (0..self.midi_sink.port_count()).any(|i| !self.midi_sink.output(i).is_empty()));
+        signal.hear_midi(false, (0..self.midi_outputs.port_count()).any(|i| !self.midi_outputs.output(i).is_empty()));
         for (i, &(p, cap)) in self.out_bufs.iter().enumerate() {
             if !p.is_null() {
                 signal.hear_output(i, unsafe { std::slice::from_raw_parts(p, n_samples.min(cap)) });
@@ -258,7 +257,7 @@ impl FilterRt {
     where
         F: FnMut(&[&[f32]], &mut [&mut [f32]], usize, &[RawMidiEvent], &mut MidiSink, &BlockTime) -> u64,
     {
-        self.midi_sink.set_block(start, len);
+        self.midi_outputs.sink().set_block(start, len);
         self.in_slices.clear();
         self.out_slices.clear();
         let scratch = self.scratch.as_mut_ptr();
@@ -277,7 +276,7 @@ impl FilterRt {
         );
         let worker_ns = if shape.held {
             pass_through(&self.in_slices, &mut self.out_slices, len);
-            self.midi_sink.thru(&self.chunk_events[..n_ev]);
+            self.midi_outputs.sink().thru(&self.chunk_events[..n_ev]);
             0
         } else {
             process(
@@ -285,7 +284,7 @@ impl FilterRt {
                 &mut self.out_slices,
                 len,
                 &self.chunk_events[..n_ev],
-                &mut self.midi_sink,
+                self.midi_outputs.sink(),
                 &shape.time.advanced(start),
             )
         };
@@ -378,9 +377,9 @@ impl FilterRt {
 
     #[inline]
     unsafe fn write_plugin_midi_outputs(&self) {
-        for i in 0..self.midi_sink.port_count() {
+        for i in 0..self.midi_outputs.port_count() {
             if let Some(&port) = self.ports.midi_outs.get(i) {
-                unsafe { write_midi_sequence(port, self.midi_sink.output(i)) };
+                unsafe { write_midi_sequence(port, self.midi_outputs.output(i)) };
             }
         }
     }

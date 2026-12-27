@@ -33,7 +33,7 @@ impl Host {
     pub(crate) fn instantiate_lv2(&self, req: &AddRequest, sr: f64) -> Result<(), String> {
         let (world, lilv_plugin) = crate::lv2::find_in_thread_world(&req.plugin_uri)
             .ok_or_else(|| format!("Plugin not found: {}", req.plugin_uri))?;
-        let plugin_info = build_plugin_info(&world, &lilv_plugin)
+        let plugin_info = crate::lv2::scanner::plugin_info(&world, &lilv_plugin)
             .ok_or_else(|| format!("Failed to parse plugin info: {}", req.plugin_uri))?;
 
         let mut inst = unsafe {
@@ -44,6 +44,7 @@ impl Host {
                 sr,
                 self.quantum.get(),
                 &self.urid_mapper,
+                &crate::session::dir(),
             )
         }
         .ok_or_else(|| load_failure(&req.plugin_uri, crate::lv2::library_path(&lilv_plugin)))?;
@@ -57,7 +58,7 @@ impl Host {
         let midi_outputs = inst.midi_output_names.clone();
         let instance_rc = Rc::new(inst);
 
-        let filter_config = crate::lv2::filter::FilterConfig {
+        let filter_config = crate::plugin::filter::FilterConfig {
             instance_id: req.instance_id,
             display_name: req.display_name.clone(),
             audio_inputs: plugin_info.audio_inputs,
@@ -68,7 +69,7 @@ impl Host {
             hold: req.hold,
             midi_ports: true,
         };
-        let filter = crate::lv2::filter::Lv2FilterNode::new(
+        let filter = crate::plugin::filters::Lv2FilterNode::new(
             &self.core,
             filter_config,
             instance_rc.clone(),
@@ -109,7 +110,7 @@ impl Host {
             inst.set_bypassed(true);
         }
 
-        let filter_config = crate::clap::filter::FilterConfig {
+        let filter_config = crate::plugin::filter::FilterConfig {
             instance_id: req.instance_id,
             display_name: req.display_name.clone(),
             audio_inputs: inst.audio_input_channels,
@@ -121,7 +122,7 @@ impl Host {
             midi_ports: true,
         };
         let instance_rc = Rc::new(inst);
-        let filter = crate::clap::filter::ClapFilterNode::new(
+        let filter = crate::plugin::filters::ClapFilterNode::new(
             &self.core,
             filter_config,
             instance_rc.clone(),
@@ -162,7 +163,7 @@ impl Host {
             inst.set_bypassed(true);
         }
 
-        let filter_config = crate::vst3::filter::FilterConfig {
+        let filter_config = crate::plugin::filter::FilterConfig {
             instance_id: req.instance_id,
             display_name: req.display_name.clone(),
             audio_inputs: inst.audio_input_channels,
@@ -174,7 +175,7 @@ impl Host {
             midi_ports: true,
         };
         let instance_rc = Rc::new(inst);
-        let filter = crate::vst3::filter::Vst3FilterNode::new(
+        let filter = crate::plugin::filters::Vst3FilterNode::new(
             &self.core,
             filter_config,
             instance_rc.clone(),
@@ -215,7 +216,7 @@ impl Host {
             inst.set_bypassed(true);
         }
 
-        let filter_config = crate::vst2::filter::FilterConfig {
+        let filter_config = crate::plugin::filter::FilterConfig {
             instance_id: req.instance_id,
             display_name: req.display_name.clone(),
             audio_inputs: inst.audio_input_channels,
@@ -227,7 +228,7 @@ impl Host {
             midi_ports: true,
         };
         let instance_rc = Rc::new(inst);
-        let filter = crate::vst2::filter::Vst2FilterNode::new(
+        let filter = crate::plugin::filters::Vst2FilterNode::new(
             &self.core,
             filter_config,
             instance_rc.clone(),
@@ -268,7 +269,7 @@ impl Host {
             inst.set_bypassed(true);
         }
 
-        let filter_config = crate::ladspa::filter::FilterConfig {
+        let filter_config = crate::plugin::filter::FilterConfig {
             instance_id: req.instance_id,
             display_name: req.display_name.clone(),
             audio_inputs: inst.audio_input_channels,
@@ -282,7 +283,7 @@ impl Host {
         let meter_levels = crate::ladspa::builtin::meter_channels(&req.plugin_uri)
             .map(|_| inst.port_updates.clone());
         let instance_rc = Rc::new(inst);
-        let filter = crate::ladspa::filter::LadspaFilterNode::new(
+        let filter = crate::plugin::filters::LadspaFilterNode::new(
             &self.core,
             filter_config,
             instance_rc.clone(),
@@ -323,46 +324,6 @@ fn restore_lv2_settings(inst: &mut crate::lv2::host::Lv2PluginInstance, req: &Ad
     if req.bypassed {
         inst.set_bypassed(true);
     }
-}
-
-pub(crate) fn build_plugin_info(
-    world: &lilv::World,
-    plugin: &lilv::plugin::Plugin,
-) -> Option<crate::lv2::Lv2PluginInfo> {
-    let uri = plugin.uri().as_uri()?.to_string();
-    let name = plugin.name().as_str()?.to_string();
-    let category = crate::lv2::Lv2PluginCategory::from_class_label(
-        plugin.class().label().as_str().unwrap_or("Plugin"),
-    );
-    let author = plugin
-        .author_name()
-        .and_then(|n| n.as_str().map(String::from));
-
-    let classification = crate::lv2::scanner::classify_lv2_ports(world, plugin)?;
-
-    let required_features: Vec<String> = plugin
-        .required_features()
-        .iter()
-        .filter_map(|n| n.as_uri().map(String::from))
-        .collect();
-
-    Some(crate::lv2::Lv2PluginInfo {
-        uri,
-        name,
-        category,
-        author,
-        ports: classification.ports,
-        audio_inputs: classification.audio_inputs,
-        audio_outputs: classification.audio_outputs,
-        control_inputs: classification.control_inputs,
-        control_outputs: classification.control_outputs,
-        required_features,
-        compatible: true,
-        has_ui: false,
-        format: crate::lv2::PluginFormat::Lv2,
-        library_path: String::new(),
-        ladspa_ids: Vec::new(),
-    })
 }
 
 fn load_failure(plugin_uri: &str, library: Option<std::path::PathBuf>) -> String {

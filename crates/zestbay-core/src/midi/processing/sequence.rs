@@ -16,8 +16,6 @@ pub fn pod_in_chunk(buffer: &[u8], offset: u32, size: u32) -> Option<&[u8]> {
     Some(&chunk[..POD_HEADER_SIZE + body])
 }
 
-/// # Safety
-/// `port` must be null or a live PipeWire filter port, and this must be called from that filter's process callback; the returned slice is valid only until the buffer is requeued.
 pub unsafe fn midi_input<'a>(port: *mut std::ffi::c_void) -> &'a [u8] {
     if port.is_null() {
         return &[];
@@ -137,8 +135,6 @@ pub fn copy_sequence_bounded(input: &[u8], out: &mut [u8]) -> usize {
     written
 }
 
-/// # Safety
-/// `out_port` must be null or a live PipeWire filter port, and this must be called from that filter's process callback.
 pub unsafe fn write_midi_sequence(out_port: *mut std::ffi::c_void, seq: &[u8]) {
     if out_port.is_null() {
         return;

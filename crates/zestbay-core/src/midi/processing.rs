@@ -15,8 +15,9 @@ mod tests;
 
 pub use controller::{handle_midi_message, process_midi_buffer};
 pub use learn::LearnFlags;
-pub use output::{MIDI_OUT_CAPACITY, MidiOutBuffer, MidiSink, midi_out_port_names};
-pub use raw_events::{MAX_MIDI_EVENTS, RawMidiEvent, chunk_midi_events, extract_midi_events};
+pub use output::{MidiOutBuffer, MidiOutputs, midi_out_port_names};
+pub use raw_events::{chunk_midi_events, extract_midi_events};
+pub use zest_host::midi::{MAX_MIDI_EVENTS, MIDI_OUT_CAPACITY, MidiSink, RawMidiEvent};
 pub use scaling::*;
 pub use sequence::{
     Control, Controls, controls, copy_sequence_bounded, midi_input, pod_in_chunk,

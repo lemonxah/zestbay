@@ -37,6 +37,14 @@ pub fn server_address(url: &str) -> Option<String> {
     Some(host_port.to_string())
 }
 
+fn resolve(address: &str) -> Option<SocketAddr> {
+    prefer_ipv4(address.to_socket_addrs().ok()?.collect())
+}
+
+fn prefer_ipv4(found: Vec<SocketAddr>) -> Option<SocketAddr> {
+    found.iter().find(|a| a.is_ipv4()).or(found.first()).copied()
+}
+
 fn text(arg: Option<&OscType>) -> Option<String> {
     match arg? {
         OscType::String(s) => Some(s.clone()),
@@ -190,15 +198,21 @@ pub fn executable_name() -> String {
         .unwrap_or_else(|| "zestbay".into())
 }
 
-pub fn start() -> Result<Option<&'static Nsm>, String> {
-    let Ok(url) = std::env::var(ENV) else {
-        return Ok(None);
-    };
-    let Some(address) = server_address(&url) else {
+struct Joined {
+    socket: UdpSocket,
+    server: SocketAddr,
+    early: Vec<Event>,
+    server_name: String,
+    path: String,
+    client_id: String,
+}
+
+fn join(url: &str) -> Result<Option<Joined>, String> {
+    let Some(address) = server_address(url) else {
         log::warn!("NSM: ignoring {ENV}={url}: not an osc.udp:// address");
         return Ok(None);
     };
-    let Some(server) = address.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+    let Some(server) = resolve(&address) else {
         log::warn!("NSM: ignoring {ENV}={url}: the address does not resolve");
         return Ok(None);
     };
@@ -221,8 +235,7 @@ pub fn start() -> Result<Option<&'static Nsm>, String> {
     let mut buf = [0u8; 65536];
     while open.is_none() && Instant::now() < deadline {
         let n = match socket.recv_from(&mut buf) {
-            Ok((n, from)) if from.ip() == server.ip() => n,
-            Ok(_) => continue,
+            Ok((n, _)) => n,
             Err(_) => continue,
         };
         for msg in decode(&buf[..n]) {
@@ -246,6 +259,16 @@ pub fn start() -> Result<Option<&'static Nsm>, String> {
     log::info!("NSM: opening {path} as {client_id} (\"{display_name}\")");
 
     socket.set_read_timeout(None).map_err(|e| e.to_string())?;
+    Ok(Some(Joined { socket, server, early, server_name, path, client_id }))
+}
+
+pub fn start() -> Result<Option<&'static Nsm>, String> {
+    let Ok(url) = std::env::var(ENV) else {
+        return Ok(None);
+    };
+    let Some(Joined { socket, server, early, server_name, path, client_id }) = join(&url)? else {
+        return Ok(None);
+    };
     let reader = socket.try_clone().map_err(|e| e.to_string())?;
     let events = Arc::new(Mutex::new(early));
     let queue = events.clone();
@@ -255,8 +278,7 @@ pub fn start() -> Result<Option<&'static Nsm>, String> {
             let mut buf = [0u8; 65536];
             loop {
                 let n = match reader.recv_from(&mut buf) {
-                    Ok((n, from)) if from.ip() == server.ip() => n,
-                    Ok(_) => continue,
+                    Ok((n, _)) => n,
                     Err(e) => {
                         log::warn!("NSM: lost the session manager socket: {e}");
                         return;
@@ -312,6 +334,38 @@ mod tests {
         assert_eq!(server_address("osc.tcp://host:1/"), None);
         assert_eq!(server_address("osc.udp://host/"), None);
         assert_eq!(server_address("osc.udp://:99/"), None);
+    }
+
+    #[test]
+    fn prefers_ipv4_for_the_server() {
+        let v4: SocketAddr = "127.0.1.1:9".parse().unwrap();
+        let v6: SocketAddr = "[::1]:9".parse().unwrap();
+        assert_eq!(prefer_ipv4(vec![v6, v4]), Some(v4));
+        assert_eq!(prefer_ipv4(vec![v6]), Some(v6));
+        assert_eq!(prefer_ipv4(vec![]), None);
+    }
+
+    #[test]
+    fn joins_a_server_that_answers_from_another_address() {
+        let server = UdpSocket::bind("0.0.0.0:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let url = format!("osc.udp://127.0.1.1:{}/", server.local_addr().unwrap().port());
+        let client = std::thread::spawn(move || join(&url));
+        let mut buf = [0u8; 4096];
+        let (n, from) = server.recv_from(&mut buf).unwrap();
+        assert_eq!(decode(&buf[..n])[0].addr, "/nsm/server/announce");
+        let s = |v: &str| OscType::String(v.into());
+        for msg in [
+            message("/reply", vec![s("/nsm/server/announce"), s("hi"), s("Test Manager"), s("")]),
+            message("/nsm/client/open", vec![s("/s/ZestBay.nABC"), s("ZestBay"), s("ZestBay.nABC")]),
+        ] {
+            let bytes = rosc::encoder::encode(&OscPacket::Message(msg)).unwrap();
+            server.send_to(&bytes, from).unwrap();
+        }
+        let joined = client.join().unwrap().unwrap().unwrap();
+        assert_eq!(joined.server_name, "Test Manager");
+        assert_eq!(joined.path, "/s/ZestBay.nABC");
+        assert_eq!(joined.client_id, "ZestBay.nABC");
     }
 
     #[test]
