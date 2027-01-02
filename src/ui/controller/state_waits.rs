@@ -8,6 +8,7 @@ pub(super) enum AfterStates {
     SaveForSessionManager,
     DuplicateSubgraph { id: String, x: f64, y: f64 },
     SaveTemplate { id: String, name: String },
+    DuplicateSession { name: String, new_name: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,7 +88,10 @@ impl AppController {
 
     pub(super) fn finish_saves_before_quit(mut self: Pin<&mut Self>) {
         for wait in std::mem::take(&mut self.as_mut().rust_mut().state_waits) {
-            if matches!(wait.then, AfterStates::SaveForSessionManager | AfterStates::SaveTemplate { .. }) {
+            if matches!(
+                wait.then,
+                AfterStates::SaveForSessionManager | AfterStates::SaveTemplate { .. } | AfterStates::DuplicateSession { .. }
+            ) {
                 self.as_mut().continue_after_states(wait.then);
             }
         }
@@ -99,6 +103,7 @@ impl AppController {
             AfterStates::SaveForSessionManager => self.finish_session_manager_save(),
             AfterStates::DuplicateSubgraph { id, x, y } => self.insert_subgraph_copy(&id, x, y),
             AfterStates::SaveTemplate { id, name } => self.write_subgraph_template(&id, name),
+            AfterStates::DuplicateSession { name, new_name } => self.duplicate_open_session(&name, &new_name),
         }
     }
 }
@@ -249,6 +254,22 @@ mod tests {
         bench.poll();
         bench.requests();
 
+        bench.ctl().begin_session_duplicate("studio", "live").unwrap_err();
+        bench.ctl().begin_session_duplicate("studio", "backup").unwrap();
+        assert_eq!(bench.requests(), 1);
+        bench.poll();
+        assert!(!crate::session::list().iter().any(|s| s == "backup"));
+        bench.answer(6);
+        assert!(bench.poll().contains(&UiSignal::SessionListChanged));
+        let copy = crate::session::sessions_dir().join("backup/plugins.json");
+        let copied: Vec<SavedPlugin> = serde_json::from_slice(&std::fs::read(copy).unwrap()).unwrap();
+        assert_eq!(copied.iter().find(|p| p.stable_id == "s11").unwrap().lv2_state, state(6));
+        assert_eq!(crate::session::current_name().as_deref(), Some("studio"));
+        bench.ctl().begin_session_rename("backup", "studio").unwrap_err();
+        bench.ctl().begin_session_rename("backup", "archive").unwrap();
+        assert!(bench.controller.rust().session_swap.is_none());
+        assert!(crate::session::list().iter().any(|s| s == "archive"));
+
         bench.ctl().begin_session_swap("live").unwrap();
         assert_eq!(bench.requests(), 1);
         assert!(bench.ctl().begin_session_swap("live").is_err());
@@ -285,6 +306,22 @@ mod tests {
         assert!(!crate::session::writes_suspended() && bench.controller.rust().session_swap.is_none());
 
         bench.ctl().begin_session_swap("gone").unwrap_err();
+
+        bench.ctl().begin_session_rename("live", "stage").unwrap();
+        assert!(bench.poll().contains(&UiSignal::SessionChanged));
+        assert_eq!(crate::session::current_name().as_deref(), Some("stage"));
+        assert_eq!(crate::session::remembered_name(), "stage");
+        assert_eq!(config_path("plugins.json"), crate::session::sessions_dir().join("stage/plugins.json"));
+        assert!(!crate::session::list().iter().any(|s| s == "live"));
+        assert!(!crate::session::writes_suspended() && bench.controller.rust().session_swap.is_none());
+
+        bench.ctl().begin_session_rename("stage", "taken").unwrap();
+        std::fs::create_dir_all(crate::session::sessions_dir().join("taken")).unwrap();
+        let signals = bench.poll();
+        assert!(signals.iter().any(|s| matches!(s, UiSignal::ErrorOccurred(e) if e.contains("already exists"))));
+        assert!(signals.contains(&UiSignal::SessionChanged));
+        assert_eq!(crate::session::current_name().as_deref(), Some("stage"));
+        assert!(!crate::session::writes_suspended() && bench.controller.rust().session_swap.is_none());
         println!("every wait finished");
     }
 }

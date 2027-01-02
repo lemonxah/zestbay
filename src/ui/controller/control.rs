@@ -121,6 +121,8 @@ impl AppController {
             Request::Sessions => Self::control_sessions(),
             Request::SessionSwitch { name } => self.as_mut().control_session_switch(name),
             Request::SessionCreate { name } => self.as_mut().control_session_create(name),
+            Request::SessionRename { name, new_name } => self.as_mut().control_session_rename(name, new_name),
+            Request::SessionDuplicate { name, new_name } => self.as_mut().control_session_duplicate(name, new_name),
             Request::SessionDelete { name } => self.as_mut().control_session_delete(name),
             Request::Subgraphs => self.control_subgraphs(),
             Request::SubgraphBypass { subgraph, state } => self.as_mut().control_subgraph_bypass(subgraph, state),

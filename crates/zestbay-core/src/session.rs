@@ -166,14 +166,109 @@ pub fn create(name: &str) -> Result<(), String> {
     if read_only() {
         return Err("ZestBay was started with --no-save, so sessions can't be created.".into());
     }
+    let dir = free_dir(&root_dir(), name)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the session: {e}"))
+}
+
+fn free_dir(root: &Path, name: &str) -> Result<PathBuf, String> {
     if !valid_name(name) {
         return Err("Use a plain name without slashes, and not starting with a dot.".into());
     }
-    let dir = sessions_dir().join(name);
-    if dir.exists() {
+    let dir = root.join("sessions").join(name);
+    if dir.symlink_metadata().is_ok() {
         return Err(format!("A session called \"{name}\" already exists."));
     }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the session: {e}"))
+    Ok(dir)
+}
+
+fn existing_dir(root: &Path, name: &str) -> Result<PathBuf, String> {
+    let dir = root.join("sessions").join(name);
+    if !valid_name(name) || !dir.is_dir() {
+        return Err(format!("There is no session called \"{name}\"."));
+    }
+    Ok(dir)
+}
+
+pub fn check_rename(name: &str, new_name: &str) -> Result<(), String> {
+    if read_only() {
+        return Err("ZestBay was started with --no-save, so sessions can't be renamed.".into());
+    }
+    let dir = existing_dir(&root_dir(), name)?;
+    free_dir(&root_dir(), new_name)?;
+    if current_name().as_deref() != Some(name) && holds(&dir, &self::dir())? {
+        return Err("ZestBay opened this session from its folder, so it can't be renamed now.".into());
+    }
+    Ok(())
+}
+
+pub fn rename(name: &str, new_name: &str) -> Result<(), String> {
+    check_rename(name, new_name)?;
+    let dir = rename_at(&root_dir(), name, new_name)?;
+    if current_name().as_deref() == Some(name) {
+        set_active(Active {
+            dir,
+            name: Some(new_name.to_string()),
+        });
+    }
+    log::info!("Renamed session \"{name}\" to \"{new_name}\"");
+    Ok(())
+}
+
+fn rename_at(root: &Path, name: &str, new_name: &str) -> Result<PathBuf, String> {
+    let from = existing_dir(root, name)?;
+    let to = free_dir(root, new_name)?;
+    std::fs::rename(&from, &to).map_err(|e| format!("Could not rename the session: {e}"))?;
+    let remembered = root.join("current_session");
+    if std::fs::read_to_string(&remembered).map_or(name == DEFAULT_NAME, |s| s.trim() == name)
+        && let Err(e) = std::fs::write(&remembered, new_name)
+    {
+        log::warn!("Could not remember the session: {e}");
+    }
+    Ok(to)
+}
+
+pub fn check_duplicate(name: &str, new_name: &str) -> Result<(), String> {
+    if read_only() {
+        return Err("ZestBay was started with --no-save, so sessions can't be duplicated.".into());
+    }
+    existing_dir(&root_dir(), name)?;
+    free_dir(&root_dir(), new_name).map(|_| ())
+}
+
+pub fn duplicate(name: &str, new_name: &str) -> Result<(), String> {
+    check_duplicate(name, new_name)?;
+    duplicate_at(&root_dir(), name, new_name)?;
+    log::info!("Duplicated session \"{name}\" as \"{new_name}\"");
+    Ok(())
+}
+
+fn duplicate_at(root: &Path, name: &str, new_name: &str) -> Result<(), String> {
+    let from = existing_dir(root, name)?;
+    let to = free_dir(root, new_name)?;
+    let tmp = to.with_file_name(format!(".duplicating-{}", uuid::Uuid::new_v4()));
+    let copied = copy_session_files(&from, &tmp).and_then(|()| std::fs::rename(&tmp, &to));
+    copied.map_err(|e| {
+        let _ = std::fs::remove_dir_all(&tmp);
+        format!("Could not duplicate the session: {e}")
+    })
+}
+
+fn copy_session_files(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &dst.join(name))?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), dst.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
@@ -195,14 +290,18 @@ pub fn delete(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn remove_session_directory(dir: &Path, active: &Path) -> Result<(), String> {
+fn holds(dir: &Path, active: &Path) -> Result<bool, String> {
     let target = dir
         .canonicalize()
         .map_err(|e| format!("Could not locate the session: {e}"))?;
     let active = active
         .canonicalize()
         .map_err(|e| format!("Could not locate the open session: {e}"))?;
-    if active.starts_with(&target) {
+    Ok(active.starts_with(&target))
+}
+
+fn remove_session_directory(dir: &Path, active: &Path) -> Result<(), String> {
+    if holds(dir, active)? {
         return Err("The open session can't be deleted. Switch to another one first.".into());
     }
     std::fs::remove_dir_all(dir).map_err(|e| format!("Could not delete the session: {e}"))
@@ -444,6 +543,69 @@ mod tests {
         std::os::unix::fs::symlink(root.0.join("studio"), &alias).unwrap();
         assert!(remove_session_directory(&alias, &active).is_err());
         assert!(active.exists());
+    }
+
+    fn session(root: &Directory, name: &str, plugins: &str) -> PathBuf {
+        let dir = root.0.join("sessions").join(name);
+        std::fs::create_dir_all(dir.join("plugin-state/reverb/one")).unwrap();
+        std::fs::write(dir.join("plugins.json"), plugins).unwrap();
+        std::fs::write(dir.join("plugin-state/reverb/one/room.wav"), plugins).unwrap();
+        std::fs::write(dir.join(".zestbay-restoring"), "").unwrap();
+        dir
+    }
+
+    fn read(path: PathBuf) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn a_renamed_session_keeps_its_files_and_is_opened_next_time() {
+        let root = Directory::new();
+        let old = session(&root, "live", "live plugins");
+        session(&root, "studio", "studio plugins");
+        let remembered = root.0.join("current_session");
+        std::fs::write(&remembered, "live\n").unwrap();
+
+        assert!(rename_at(&root.0, "live", "studio").unwrap_err().contains("already exists"));
+        assert!(rename_at(&root.0, "live", "a/b").unwrap_err().contains("plain name"));
+        assert!(rename_at(&root.0, "gone", "new").unwrap_err().contains("no session"));
+        assert!(old.is_dir());
+
+        let new = rename_at(&root.0, "live", "stage").unwrap();
+        assert!(!old.exists());
+        assert_eq!(read(new.join("plugins.json")), "live plugins");
+        assert_eq!(read(new.join("plugin-state/reverb/one/room.wav")), "live plugins");
+        assert_eq!(read(remembered.clone()), "stage");
+
+        rename_at(&root.0, "studio", "desk").unwrap();
+        assert_eq!(read(remembered), "stage");
+    }
+
+    #[test]
+    fn a_renamed_default_session_is_opened_next_time() {
+        let root = Directory::new();
+        session(&root, DEFAULT_NAME, "plugins");
+        rename_at(&root.0, DEFAULT_NAME, "studio").unwrap();
+        assert_eq!(read(root.0.join("current_session")), "studio");
+    }
+
+    #[test]
+    fn a_duplicate_has_every_file_and_leaves_the_original_alone() {
+        let root = Directory::new();
+        let old = session(&root, "live", "live plugins");
+        session(&root, "studio", "studio plugins");
+        assert!(duplicate_at(&root.0, "live", "studio").unwrap_err().contains("already exists"));
+        assert!(duplicate_at(&root.0, "gone", "new").unwrap_err().contains("no session"));
+
+        duplicate_at(&root.0, "live", "live copy").unwrap();
+        let copy = root.0.join("sessions/live copy");
+        assert_eq!(read(copy.join("plugins.json")), "live plugins");
+        assert_eq!(read(copy.join("plugin-state/reverb/one/room.wav")), "live plugins");
+        assert!(!copy.join(".zestbay-restoring").exists());
+        std::fs::write(copy.join("plugins.json"), "changed").unwrap();
+        assert_eq!(read(old.join("plugins.json")), "live plugins");
+        assert_eq!(read(root.0.join("sessions/studio/plugins.json")), "studio plugins");
+        assert_eq!(std::fs::read_dir(root.0.join("sessions")).unwrap().count(), 3);
     }
 
     #[test]

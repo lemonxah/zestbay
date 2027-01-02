@@ -23,6 +23,19 @@ impl AppController {
         Ok((json!({ "created": name.trim() }), false))
     }
 
+    pub(super) fn control_session_rename(mut self: Pin<&mut Self>, name: String, new_name: String) -> Reply {
+        let new_name = new_name.trim();
+        let open = crate::session::current_name().as_deref() == Some(name.as_str());
+        self.as_mut().begin_session_rename(&name, new_name)?;
+        Ok((json!({ "renamed": name, "to": new_name, "reloading": open }), false))
+    }
+
+    pub(super) fn control_session_duplicate(mut self: Pin<&mut Self>, name: String, new_name: String) -> Reply {
+        let new_name = new_name.trim();
+        self.as_mut().begin_session_duplicate(&name, new_name)?;
+        Ok((json!({ "duplicated": name, "to": new_name }), false))
+    }
+
     pub(super) fn control_session_delete(mut self: Pin<&mut Self>, name: String) -> Reply {
         crate::session::delete(&name)?;
         self.as_mut().session_changed();

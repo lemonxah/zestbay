@@ -34,6 +34,7 @@ pub enum UiSignal {
     SubgraphDuplicated(String),
     SessionChanging,
     SessionChanged,
+    SessionListChanged,
     MidiMappingAdded(String),
     MidiMappingRemoved {
         instance_id: u64,
@@ -147,6 +148,10 @@ impl AppController {
 
     pub fn session_changed(self: Pin<&mut Self>) {
         self.emit(UiSignal::SessionChanged);
+    }
+
+    pub fn session_list_changed(self: Pin<&mut Self>) {
+        self.emit(UiSignal::SessionListChanged);
     }
 
     pub fn midi_mapping_added(self: Pin<&mut Self>, mapping_json: String) {
@@ -421,6 +426,7 @@ pub struct AppControllerRust {
 
 struct SessionSwap {
     target: String,
+    renames: Option<String>,
     started: Instant,
     saving: bool,
 }

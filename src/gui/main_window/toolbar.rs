@@ -291,7 +291,10 @@ pub fn menu(state: &State, vcx: &Vcx, bar: &Bar, kind: MenuKind) -> Menu {
                     }
                 })
                 .collect();
+            let named = !current.is_empty();
             entries.push(MenuItem::new("New session\u{2026}").on(Msg::SessionNew).entry());
+            entries.push(MenuItem::new("Rename this session\u{2026}").enabled(named).on(Msg::SessionRename).entry());
+            entries.push(MenuItem::new("Duplicate this session\u{2026}").enabled(named).on(Msg::SessionDuplicate).entry());
             Menu {
                 entries,
                 width: SESSION_MENU_WIDTH,

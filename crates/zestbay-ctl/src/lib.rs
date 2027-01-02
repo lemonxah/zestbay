@@ -225,6 +225,14 @@ pub enum Request {
     SessionCreate {
         name: String,
     },
+    SessionRename {
+        name: String,
+        new_name: String,
+    },
+    SessionDuplicate {
+        name: String,
+        new_name: String,
+    },
     SessionDelete {
         name: String,
     },

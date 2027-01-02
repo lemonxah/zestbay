@@ -92,6 +92,8 @@ pub(crate) fn print_human(request: &Request, data: &Value) {
         Request::Sessions => app::sessions(data),
         Request::SessionSwitch { .. } => app::session_switching(data),
         Request::SessionCreate { .. } => app::session_created(data),
+        Request::SessionRename { .. } => app::session_renamed(data),
+        Request::SessionDuplicate { .. } => app::session_duplicated(data),
         Request::SessionDelete { .. } => app::session_deleted(data),
         Request::Subgraphs => graph::subgraphs(data),
         Request::SubgraphBypass { .. } => graph::subgraph_bypass(data),

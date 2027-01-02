@@ -16,6 +16,8 @@ pub enum Dialog {
     SwitchSession,
     DeleteSession,
     NewSession,
+    RenameSession,
+    DuplicateSession,
     RestartPipewire,
 }
 
@@ -42,6 +44,12 @@ impl SessionInfo {
     pub fn can_create(&self, name: &str) -> bool {
         let name = name.trim();
         !name.is_empty() && !self.sessions.iter().any(|s| s == name)
+    }
+
+    pub fn free_copy_name(&self) -> String {
+        let base = format!("{} copy", self.current);
+        let numbered = (2..).map(|n| format!("{base} {n}"));
+        std::iter::once(base.clone()).chain(numbered).find(|name| self.can_create(name)).unwrap_or(base)
     }
 }
 
@@ -135,6 +143,35 @@ pub fn shortcuts<'a>(c: Colors, window_h: f32) -> Element<'a, Msg> {
     )
 }
 
+fn session_name<'a>(
+    c: Colors,
+    title: &str,
+    accept: &str,
+    note: &'a str,
+    name: &'a str,
+    sessions: &SessionInfo,
+) -> DialogSpec<'a, Msg> {
+    let field = widgets::text_field(c, "Session name", name)
+        .id(NEW_SESSION_ID)
+        .width(Length::Fill)
+        .on_input(Msg::NewSessionName)
+        .on_submit(Msg::NewSessionSubmit);
+    let body = column![
+        watch(field).on_escape(Msg::DialogReject),
+        text(note)
+            .size(size::CAPTION)
+            .font(SANS)
+            .color(c.text_muted)
+            .width(Length::Fill),
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+    DialogSpec::new(title, body)
+        .primary(accept, sessions.can_create(name).then_some(Msg::DialogAccept))
+        .secondary("Cancel", Msg::DialogReject)
+        .width(380.0)
+}
+
 pub fn view<'a>(
     c: Colors,
     which: Dialog,
@@ -179,28 +216,30 @@ pub fn view<'a>(
         .primary("Restart", Some(Msg::DialogAccept))
         .secondary("Cancel", Msg::DialogReject)
         .width(narrow),
-        Dialog::NewSession => {
-            let enabled = sessions.can_create(new_name);
-            let field = widgets::text_field(c, "Session name", new_name)
-                .id(NEW_SESSION_ID)
-                .width(Length::Fill)
-                .on_input(Msg::NewSessionName)
-                .on_submit(Msg::NewSessionSubmit);
-            let body = column![
-                watch(field).on_escape(Msg::DialogReject),
-                text("The new session starts empty. ZestBay saves this one and switches to it.")
-                    .size(size::CAPTION)
-                    .font(SANS)
-                    .color(c.text_muted)
-                    .width(Length::Fill),
-            ]
-            .spacing(8)
-            .width(Length::Fill);
-            DialogSpec::new("New session", body)
-                .primary("Create and switch", enabled.then_some(Msg::DialogAccept))
-                .secondary("Cancel", Msg::DialogReject)
-                .width(380.0)
-        }
+        Dialog::NewSession => session_name(
+            c,
+            "New session",
+            "Create and switch",
+            "The new session starts empty. ZestBay saves this one and switches to it.",
+            new_name,
+            sessions,
+        ),
+        Dialog::RenameSession => session_name(
+            c,
+            "Rename session",
+            "Rename",
+            "ZestBay saves this session, stops its plugins and loads it again under the new name. Audio through ZestBay's plugins stops for a few seconds.",
+            new_name,
+            sessions,
+        ),
+        Dialog::DuplicateSession => session_name(
+            c,
+            "Duplicate session",
+            "Duplicate",
+            "ZestBay saves this session and stores a copy under this name. This session stays open.",
+            new_name,
+            sessions,
+        ),
     };
     widgets::dialog(c, spec)
 }
@@ -241,6 +280,20 @@ mod tests {
         assert!(!info.can_create("  "));
         assert!(!info.can_create(" live "));
         assert!(info.can_create("studio"));
+    }
+
+    #[test]
+    fn a_copy_gets_a_name_that_is_free() {
+        let mut info = SessionInfo {
+            current: "live".into(),
+            sessions: vec!["live".into()],
+            ..SessionInfo::default()
+        };
+        assert_eq!(info.free_copy_name(), "live copy");
+        info.sessions.push("live copy".into());
+        assert_eq!(info.free_copy_name(), "live copy 2");
+        info.sessions.push("live copy 2".into());
+        assert_eq!(info.free_copy_name(), "live copy 3");
     }
 
     #[test]

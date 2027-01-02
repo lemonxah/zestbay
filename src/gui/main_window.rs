@@ -97,6 +97,8 @@ pub enum Msg {
     OpenRestart,
     SessionPick(String),
     SessionNew,
+    SessionRename,
+    SessionDuplicate,
     SessionDelete(String),
     NewSessionName(String),
     NewSessionSubmit,
@@ -315,6 +317,7 @@ impl State {
                 let label = self.sessions.label();
                 self.graph.show_toast(format!("Session \u{201c}{label}\u{201d} is open"));
             }
+            UiSignal::SessionListChanged => self.load_sessions(cx),
             UiSignal::Notice(message) => self.graph.show_toast(message.clone()),
             UiSignal::TrayActionRequested(action) if action == "add_plugin" => self.graph.add_plugin_at_center(cx),
             UiSignal::ErrorOccurred(message) => self.error(message.clone()),
@@ -413,6 +416,13 @@ impl State {
         cx.ctl().presets_changed();
     }
 
+    fn ask_session_name(&mut self, dialog: Dialog, suggested: String) -> Task<Msg> {
+        self.pending_session = self.sessions.current.clone();
+        self.new_session_name = suggested;
+        self.dialog = Some(dialog);
+        Task::batch([operation::focus(dialogs::NEW_SESSION_ID), operation::select_all(dialogs::NEW_SESSION_ID)])
+    }
+
     fn accept_dialog(&mut self, cx: &mut Cx) {
         let Some(which) = self.dialog.take() else { return };
         match which {
@@ -442,6 +452,22 @@ impl State {
                         }
                         (error, shown::sessions(ctl))
                     },
+                    Self::sessions_answer,
+                );
+            }
+            Dialog::RenameSession => {
+                self.graph.session_changing(cx);
+                let (name, new_name) = (self.pending_session.clone(), self.new_session_name.clone());
+                cx.ask(
+                    move |mut ctl| (ctl.as_mut().rename_session(name, new_name), shown::sessions(ctl)),
+                    Self::sessions_answer,
+                );
+            }
+            Dialog::DuplicateSession => {
+                self.graph.session_changing(cx);
+                let (name, new_name) = (self.pending_session.clone(), self.new_session_name.clone());
+                cx.ask(
+                    move |mut ctl| (ctl.as_mut().duplicate_session(name, new_name), shown::sessions(ctl)),
                     Self::sessions_answer,
                 );
             }
@@ -556,6 +582,14 @@ impl State {
                 self.new_session_name.clear();
                 self.dialog = Some(Dialog::NewSession);
                 return operation::focus(dialogs::NEW_SESSION_ID);
+            }
+            Msg::SessionRename => {
+                let name = self.sessions.current.clone();
+                return self.ask_session_name(Dialog::RenameSession, name);
+            }
+            Msg::SessionDuplicate => {
+                let name = self.sessions.free_copy_name();
+                return self.ask_session_name(Dialog::DuplicateSession, name);
             }
             Msg::SessionDelete(name) => {
                 self.pending_session = name;
@@ -985,6 +1019,34 @@ mod tests {
         press(&mut state, Key::Named(Named::Enter), Modifiers::empty());
         assert!(state.menu.is_none());
         assert!(state.shortcuts_open);
+    }
+
+    #[test]
+    fn the_session_menu_renames_and_duplicates_the_open_session() {
+        let (backend, bench) = Backend::inline(AppController::default());
+        let state = with_canvas(|state, cx| {
+            let cx = &mut Cx { backend: &backend, shown: cx.shown, colors: cx.colors, actions: cx.actions };
+            state.sessions = SessionInfo {
+                current: "live".into(),
+                sessions: vec!["live".into(), "studio".into()],
+                ..SessionInfo::default()
+            };
+            for (msg, dialog, suggested) in [
+                (Msg::SessionRename, Dialog::RenameSession, "live"),
+                (Msg::SessionDuplicate, Dialog::DuplicateSession, "live copy"),
+            ] {
+                let _ = state.update(msg, cx);
+                assert_eq!((state.dialog, state.new_session_name.as_str()), (Some(dialog), suggested));
+                let _ = state.update(Msg::NewSessionName("studio".into()), cx);
+                let _ = state.update(Msg::NewSessionSubmit, cx);
+                assert_eq!(state.dialog, Some(dialog));
+                while bench.orders.try_recv().is_ok() {}
+                let _ = state.update(Msg::NewSessionName("stage".into()), cx);
+                let _ = state.update(Msg::NewSessionSubmit, cx);
+                assert!(state.dialog.is_none() && bench.orders.try_recv().is_ok());
+            }
+        });
+        assert_eq!(state.pending_session, "live");
     }
 
     #[test]

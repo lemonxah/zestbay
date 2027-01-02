@@ -33,6 +33,14 @@ fn commands_map_to_requests() {
     assert_eq!(parse(&["rules", "exclusive"]).unwrap(), Request::Exclusive { state: None });
     assert_eq!(parse(&["session"]).unwrap(), Request::Sessions);
     assert_eq!(
+        parse(&["session", "rename", "default", "Studio"]).unwrap(),
+        Request::SessionRename { name: "default".into(), new_name: "Studio".into() }
+    );
+    assert_eq!(
+        parse(&["session", "duplicate", "Studio", "Studio backup"]).unwrap(),
+        Request::SessionDuplicate { name: "Studio".into(), new_name: "Studio backup".into() }
+    );
+    assert_eq!(
         parse(&["vdev", "add", "Mic Chain", "--source", "--channels", "1"]).unwrap(),
         Request::VdevAdd { name: "Mic Chain".into(), kind: VdevKind::Source, channels: 1 }
     );

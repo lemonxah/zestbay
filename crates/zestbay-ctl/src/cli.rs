@@ -210,7 +210,7 @@ pub(crate) enum Command {
     },
     #[command(about = "List the sessions")]
     Sessions,
-    #[command(about = "Show the open session, or switch, create or delete one")]
+    #[command(about = "Show the open session, or switch, create, rename, duplicate or delete one")]
     Session {
         #[command(subcommand)]
         action: Option<SessionCommand>,
@@ -382,6 +382,10 @@ pub(crate) enum SessionCommand {
     Switch { name: String },
     #[command(about = "Create an empty session")]
     Create { name: String },
+    #[command(about = "Rename a session; the open one stops its plugins and loads again")]
+    Rename { name: String, new_name: String },
+    #[command(about = "Save a copy of a session under a new name")]
+    Duplicate { name: String, new_name: String },
     #[command(about = "Delete a session that isn't open")]
     Delete { name: String },
 }

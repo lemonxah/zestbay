@@ -66,6 +66,15 @@ pub(super) fn session_created(data: &Value) {
     println!("Created session \"{}\"", s(data, "created"));
 }
 
+pub(super) fn session_renamed(data: &Value) {
+    let verb = if b(data, "reloading") { "Renaming" } else { "Renamed" };
+    println!("{verb} session \"{}\" to \"{}\"", s(data, "renamed"), s(data, "to"));
+}
+
+pub(super) fn session_duplicated(data: &Value) {
+    println!("Duplicating session \"{}\" as \"{}\"", s(data, "duplicated"), s(data, "to"));
+}
+
 pub(super) fn session_deleted(data: &Value) {
     println!("Deleted session \"{}\"", s(data, "deleted"));
 }

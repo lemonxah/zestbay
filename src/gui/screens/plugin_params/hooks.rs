@@ -226,7 +226,7 @@ pub fn key_catcher<'a, M>(on_key: impl Fn(Key, Location, Modifiers) -> M + 'a, o
 
 impl<M: Clone> Widget<M, Theme, Renderer> for KeyCatcher<'_, M> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(0.0), Length::Fixed(0.0))
+        Size::new(Length::Shrink, Length::Shrink)
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) -> layout::Node {

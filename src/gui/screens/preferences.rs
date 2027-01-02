@@ -336,7 +336,7 @@ impl State {
     }
 
     pub fn signal(&mut self, signal: &UiSignal, cx: &mut Cx) {
-        if matches!(signal, UiSignal::SessionChanged) {
+        if matches!(signal, UiSignal::SessionChanged | UiSignal::SessionListChanged) {
             self.load_sessions(cx);
         }
     }

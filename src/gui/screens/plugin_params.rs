@@ -719,3 +719,109 @@ impl State {
         view::view(self, vcx)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    use iced::advanced::clipboard;
+    use iced::advanced::renderer::Headless;
+    use iced::keyboard::{self, key};
+    use iced::{mouse, Event};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    use super::*;
+    use crate::gui::backend::shown::Shown;
+    use crate::gui::screen::with_cx;
+    use crate::gui::theme::Colors;
+    use crate::gui::widgets;
+
+    const WINDOW: Size = Size::new(600.0, 720.0);
+    const PORT: u32 = 3;
+
+    fn renderer() -> crate::gui::Renderer {
+        let mut future = pin!(crate::gui::Renderer::new(widgets::SANS, 16.0.into(), Some("tiny-skia")));
+        match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(Some(renderer)) => renderer,
+            _ => panic!("the software renderer could not start"),
+        }
+    }
+
+    fn pressed(key: Key, modifiers: Modifiers) -> Event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        })
+    }
+
+    fn waiting_for_a_key() -> State {
+        let mut state = State {
+            open: true,
+            node_id: Some(7),
+            instance_id: Some(1),
+            params: vec![Param { port_index: PORT, name: "Talk".into(), is_toggle: true, ..Param::default() }],
+            ports: vec![PORT],
+            ..State::default()
+        };
+        with_cx(|cx| drop(state.update(Msg::KeyButton(PORT), cx)));
+        assert!(state.is_capturing(PORT));
+        state
+    }
+
+    fn send(state: &mut State, event: Event) -> bool {
+        let shown = Shown::default();
+        let mut messages = Vec::new();
+        let status = {
+            let vcx = Vcx { colors: Colors::resolve("zest", true), shown: &shown, size: WINDOW, focused: true };
+            let mut renderer = renderer();
+            let mut ui = UserInterface::build(widgets::paced(state.view(&vcx)), WINDOW, Cache::new(), &mut renderer);
+            let (_, statuses) =
+                ui.update(&[event], mouse::Cursor::Unavailable, &mut renderer, &mut clipboard::Null, &mut messages);
+            statuses[0]
+        };
+        with_cx(|cx| {
+            for message in messages {
+                drop(state.update(message, cx));
+            }
+        });
+        status == iced::event::Status::Captured
+    }
+
+    #[test]
+    fn a_pressed_key_ends_the_wait_for_a_key() {
+        let mut state = waiting_for_a_key();
+        assert!(send(&mut state, pressed(Key::Named(Named::Control), Modifiers::empty())));
+        assert!(state.is_capturing(PORT));
+        assert!(send(&mut state, pressed(Key::Named(Named::F9), Modifiers::CTRL)));
+        assert!(!state.is_capturing(PORT));
+    }
+
+    #[test]
+    fn escape_cancels_the_wait_for_a_key_and_keeps_the_window_open() {
+        let mut state = waiting_for_a_key();
+        assert!(send(&mut state, pressed(Key::Named(Named::Escape), Modifiers::empty())));
+        assert!(!state.is_capturing(PORT));
+        assert!(!send(&mut state, pressed(Key::Named(Named::Escape), Modifiers::empty())));
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_used_asks_for_another_one() {
+        let mut state = waiting_for_a_key();
+        assert!(send(&mut state, pressed(Key::Character("\u{20ac}".into()), Modifiers::empty())));
+        assert!(state.is_capturing(PORT) && state.key_rejected);
+    }
+
+    #[test]
+    fn leaving_the_window_cancels_the_wait_for_a_key() {
+        let mut state = waiting_for_a_key();
+        send(&mut state, Event::Window(window::Event::Unfocused));
+        assert!(!state.is_capturing(PORT));
+    }
+}

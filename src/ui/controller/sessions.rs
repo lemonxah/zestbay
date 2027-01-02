@@ -59,21 +59,61 @@ impl AppController {
         }
     }
 
-    pub(super) fn begin_session_swap(mut self: Pin<&mut Self>, name: &str) -> Result<(), String> {
-        if let Some(manager) = self.session_manager_name() {
-            return Err(format!("ZestBay was started by {manager}; switch sessions there."));
+    pub fn rename_session(mut self: Pin<&mut Self>, name: String, new_name: String) -> String {
+        self.as_mut().begin_session_rename(&name, new_name.trim()).err().unwrap_or_default()
+    }
+
+    pub fn duplicate_session(mut self: Pin<&mut Self>, name: String, new_name: String) -> String {
+        self.as_mut().begin_session_duplicate(&name, new_name.trim()).err().unwrap_or_default()
+    }
+
+    pub(super) fn begin_session_rename(mut self: Pin<&mut Self>, name: &str, new_name: &str) -> Result<(), String> {
+        crate::session::check_rename(name, new_name)?;
+        if crate::session::current_name().as_deref() != Some(name) {
+            crate::session::rename(name, new_name)?;
+            self.as_mut().session_list_changed();
+            return Ok(());
         }
+        self.session_can_be_left()?;
+        log::info!("Renaming the open session \"{name}\" to \"{new_name}\"");
+        self.start_session_swap(new_name, Some(name.to_string()));
+        Ok(())
+    }
+
+    pub(super) fn begin_session_duplicate(self: Pin<&mut Self>, name: &str, new_name: &str) -> Result<(), String> {
+        crate::session::check_duplicate(name, new_name)?;
+        if crate::session::current_name().as_deref() == Some(name) {
+            self.session_can_be_left()?;
+            self.once_plugins_answer(AfterStates::DuplicateSession {
+                name: name.to_string(),
+                new_name: new_name.to_string(),
+            });
+            return Ok(());
+        }
+        self.write_session_duplicate(name, new_name);
+        Ok(())
+    }
+
+    pub(super) fn duplicate_open_session(mut self: Pin<&mut Self>, name: &str, new_name: &str) {
+        self.as_mut().save_session_files();
+        self.write_session_duplicate(name, new_name);
+    }
+
+    fn write_session_duplicate(mut self: Pin<&mut Self>, name: &str, new_name: &str) {
+        if let Err(e) = crate::session::duplicate(name, new_name) {
+            self.error_occurred(e);
+            return;
+        }
+        self.as_mut().session_list_changed();
+        self.notice(format!("Duplicated \u{201c}{name}\u{201d} as \u{201c}{new_name}\u{201d}"));
+    }
+
+    fn session_can_be_left(&self) -> Result<(), String> {
         if self.rust().session_swap.is_some() {
             return Err("A session switch is already in progress.".into());
         }
         if !self.rust().state_waits.is_empty() {
             return Err("ZestBay is still saving. Try again in a moment.".into());
-        }
-        if !crate::session::list().iter().any(|n| n == name) {
-            return Err(format!("There is no session called \"{name}\"."));
-        }
-        if crate::session::current_name().as_deref() == Some(name) {
-            return Err(format!("\"{name}\" is already open."));
         }
         let ready = !self.rust().plugins_scanning
             && self.rust().plugin_scan_progress >= 1.0
@@ -87,23 +127,48 @@ impl AppController {
         if !ready {
             return Err("ZestBay is still starting up. Try again in a moment.".into());
         }
-        log::info!("Switching to session \"{name}\"");
+        Ok(())
+    }
+
+    fn start_session_swap(mut self: Pin<&mut Self>, target: &str, renames: Option<String>) {
         self.as_mut().session_changing();
         self.as_mut().release_held_keys();
         self.as_mut().rust_mut().session_swap = Some(SessionSwap {
-            target: name.to_string(),
+            target: target.to_string(),
+            renames,
             started: Instant::now(),
             saving: true,
         });
         self.once_plugins_answer(AfterStates::SwitchSession);
+    }
+
+    pub(super) fn begin_session_swap(self: Pin<&mut Self>, name: &str) -> Result<(), String> {
+        if let Some(manager) = self.session_manager_name() {
+            return Err(format!("ZestBay was started by {manager}; switch sessions there."));
+        }
+        if !crate::session::list().iter().any(|n| n == name) {
+            return Err(format!("There is no session called \"{name}\"."));
+        }
+        if crate::session::current_name().as_deref() == Some(name) {
+            return Err(format!("\"{name}\" is already open."));
+        }
+        self.session_can_be_left()?;
+        log::info!("Switching to session \"{name}\"");
+        self.start_session_swap(name, None);
         Ok(())
     }
 
     pub(super) fn leave_session(mut self: Pin<&mut Self>) {
-        let Some(target) = self.as_mut().rust_mut().session_swap.take().map(|swap| swap.target) else {
+        let Some(SessionSwap { target, renames, .. }) = self.as_mut().rust_mut().session_swap.take() else {
             return;
         };
-        if !crate::session::list().contains(&target) {
+        if let Some(name) = &renames
+            && let Err(e) = crate::session::check_rename(name, &target)
+        {
+            self.error_occurred(e);
+            return;
+        }
+        if renames.is_none() && !crate::session::list().contains(&target) {
             self.error_occurred(format!("There is no session called \"{target}\"."));
             return;
         }
@@ -149,6 +214,7 @@ impl AppController {
         }
         self.as_mut().rust_mut().session_swap = Some(SessionSwap {
             target,
+            renames,
             started: Instant::now(),
             saving: false,
         });
@@ -170,13 +236,18 @@ impl AppController {
         if !drained {
             log::warn!("Old plugins did not all stop in time; switching session anyway");
         }
-        let target = swap.target.clone();
-        self.as_mut().finish_session_swap(&target);
+        let (target, renames) = (swap.target.clone(), swap.renames.clone());
+        self.as_mut().finish_session_swap(target, renames);
     }
 
-    pub(super) fn finish_session_swap(mut self: Pin<&mut Self>, target: &str) {
+    fn finish_session_swap(mut self: Pin<&mut Self>, mut target: String, renames: Option<String>) {
         self.as_mut().rust_mut().session_swap = None;
-        if let Err(e) = crate::session::activate(target) {
+        if let Some(name) = renames {
+            if let Err(e) = crate::session::rename(&name, &target) {
+                self.as_mut().error_occurred(e);
+                target = name;
+            }
+        } else if let Err(e) = crate::session::activate(&target) {
             crate::session::suspend_writes(false);
             self.as_mut().error_occurred(String::from(&e));
             return;

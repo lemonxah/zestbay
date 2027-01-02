@@ -11,6 +11,7 @@ mod pipewire_outage;
 mod plugin_formats;
 mod quantum_guard;
 mod quitting;
+mod sessions;
 mod stalled_host;
 mod transport;
 

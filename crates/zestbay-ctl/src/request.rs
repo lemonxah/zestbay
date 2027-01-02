@@ -135,6 +135,8 @@ fn session_request(action: SessionCommand) -> Request {
         SessionCommand::Show => Request::Sessions,
         SessionCommand::Switch { name } => Request::SessionSwitch { name },
         SessionCommand::Create { name } => Request::SessionCreate { name },
+        SessionCommand::Rename { name, new_name } => Request::SessionRename { name, new_name },
+        SessionCommand::Duplicate { name, new_name } => Request::SessionDuplicate { name, new_name },
         SessionCommand::Delete { name } => Request::SessionDelete { name },
     }
 }
