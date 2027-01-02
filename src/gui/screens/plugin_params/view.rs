@@ -9,12 +9,14 @@ use crate::gui::Element;
 
 use super::hooks::{blinking, focus_watch, key_catcher};
 use super::logic::{self, KeyBindingInfo, Param};
-use super::{copy_id, value_id, Msg, OpenMenu, State, FILTER_ID, TOP_ID};
+use super::{copy_id, value_id, Msg, OpenMenu, Rejected, State, FILTER_ID, TOP_ID};
 use crate::gui::screen::Vcx;
 use crate::gui::theme::{dim, radius, size, tint, Colors};
 use crate::gui::widgets::{
     self, mono, sans, MenuEntry, MenuItem, MEDIUM, MONO, SANS, SEMIBOLD,
 };
+
+const CHIP_HEIGHT: f32 = 22.0;
 
 fn elided<'a>(content: String, font: Font, px: f32, color: Color) -> Element<'a, Msg> {
     responsive(move |bounds| {
@@ -50,6 +52,10 @@ fn labeled_switch<'a>(
 }
 
 fn tag_button<'a>(c: Colors, label: &'static str, color: Color, on_press: Msg) -> Element<'a, Msg> {
+    tag_button_sized(c, label, color, dim::COMPACT_BUTTON_HEIGHT, on_press)
+}
+
+fn tag_button_sized<'a>(c: Colors, label: &'static str, color: Color, height: f32, on_press: Msg) -> Element<'a, Msg> {
     iced::widget::button(
         container(
             text(label)
@@ -58,12 +64,12 @@ fn tag_button<'a>(c: Colors, label: &'static str, color: Color, on_press: Msg) -
                 .color(color)
                 .wrapping(text::Wrapping::None),
         )
-        .center_y(dim::COMPACT_BUTTON_HEIGHT)
+        .center_y(height)
         .align_x(Horizontal::Center)
         .padding(Padding::from([0.0, 12.0])),
     )
     .padding(0)
-    .height(dim::COMPACT_BUTTON_HEIGHT)
+    .height(height)
     .style(move |_, status| {
         let hot = matches!(status, iced_button::Status::Hovered | iced_button::Status::Pressed);
         iced_button::Style {
@@ -278,6 +284,7 @@ fn binding<'a>(
     is_switch: bool,
     momentary: bool,
     note: String,
+    settings: bool,
     copy: Option<(iced::widget::Id, String)>,
     on_remove: Msg,
     on_momentary: impl Fn(bool) -> Msg + 'a,
@@ -300,7 +307,7 @@ fn binding<'a>(
         .align_y(Vertical::Center),
     )
     .padding(Padding::from([0.0, 7.0]))
-    .center_y(22)
+    .center_y(CHIP_HEIGHT)
     .style(widgets::rounded_style(
         if hovered { c.hover_overlay } else { Color::TRANSPARENT },
         if hovered { c.border_hover } else { c.border_strong },
@@ -324,6 +331,13 @@ fn binding<'a>(
         ));
     }
     line = line.push(space::horizontal());
+    if settings {
+        line = line.push(widgets::with_tooltip(
+            c,
+            tag_button_sized(c, "CHOOSE KEY", c.accent, CHIP_HEIGHT, Msg::DesktopKeys),
+            "Open your desktop's shortcut settings",
+        ));
+    }
     let mut body = column![line].spacing(4).width(Length::Fill);
     if !note.is_empty() {
         body = body.push(
@@ -368,6 +382,7 @@ fn key_binding<'a>(s: &'a State, c: Colors, p: &Param, b: &KeyBindingInfo) -> El
         p.is_toggle,
         b.action == "momentary",
         logic::key_note(b, &s.keys),
+        s.keys.needs_desktop_key(b),
         Some((copy_id(&b.id), copy)),
         Msg::RemoveKey(b.id.clone()),
         move |on| Msg::KeyMomentary(id.clone(), on),
@@ -383,12 +398,11 @@ fn param_row<'a>(s: &'a State, c: Colors, index: usize, p: &'a Param) -> Element
         .spacing(8)
         .align_y(Vertical::Center);
     if learning || capturing {
-        let label = if !capturing {
-            "Listening\u{2026}"
-        } else if s.key_rejected {
-            "Try another key\u{2026}"
-        } else {
-            "Press a key\u{2026}"
+        let label = match s.key_rejected {
+            _ if !capturing => "Listening\u{2026}",
+            Some(Rejected::ForTyping) => "Add Ctrl, Alt or Super\u{2026}",
+            Some(Rejected::Unknown) => "Try another key\u{2026}",
+            None => "Press a key\u{2026}",
         };
         let base = if capturing { c.accent } else { c.sig_midi };
         let label = text(label).font(MONO).size(size::BADGE).wrapping(text::Wrapping::None);
@@ -437,7 +451,7 @@ fn param_row<'a>(s: &'a State, c: Colors, index: usize, p: &'a Param) -> Element
     } else if capturing {
         "Cancel (Esc)"
     } else {
-        "Keyboard key: press one to control this parameter from any window"
+        "Keyboard key: press one to control this parameter from any window.\nKeys for typing need Ctrl, Alt or Super."
     };
     top = top.push(widgets::with_tooltip(c, key_button, key_tip));
     top = top.push(widgets::with_tooltip(
@@ -508,6 +522,7 @@ fn param_row<'a>(s: &'a State, c: Colors, index: usize, p: &'a Param) -> Element
             p.is_toggle,
             midi.momentary(),
             String::new(),
+            false,
             None,
             Msg::RemoveMidi(port),
             move |on| Msg::MidiMomentary(port, on),

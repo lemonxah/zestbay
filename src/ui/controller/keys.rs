@@ -235,10 +235,23 @@ impl AppController {
             &serde_json::json!({
                 "status": self.shortcuts_status(),
                 "hyprland": std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(),
+                "canConfigure": self.rust().shortcuts.as_ref().is_some_and(|s| s.can_configure()),
                 "bindings": bindings,
             })
             .to_string(),
         )
+    }
+
+    pub fn open_shortcut_settings(self: Pin<&mut Self>) {
+        let waker = self.waker();
+        if let Some(shortcuts) = self.rust().shortcuts.as_ref() {
+            shortcuts.configure(move |error| {
+                push_config_error(error);
+                if let Some(waker) = &waker {
+                    waker();
+                }
+            });
+        }
     }
 
     pub fn set_key_binding(
@@ -252,6 +265,10 @@ impl AppController {
             log::warn!("Unknown key action '{action}'");
             return;
         };
+        if key_bindings::is_for_typing(&trigger) {
+            log::warn!("set_key_binding: {trigger} is for typing");
+            return;
+        }
         let target = self
             .rust()
             .plugin_manager

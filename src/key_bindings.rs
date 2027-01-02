@@ -128,6 +128,18 @@ impl KeyBinding {
     }
 }
 
+pub fn is_for_typing(trigger: &str) -> bool {
+    let mut held: Vec<&str> = trigger.split('+').collect();
+    let key = held.pop().unwrap_or_default();
+    let is_held = held.iter().any(|m| matches!(*m, "CTRL" | "ALT" | "LOGO"));
+    let is_function = key
+        .strip_prefix('F')
+        .and_then(|number| number.parse::<u8>().ok())
+        .is_some_and(|number| (1..=35).contains(&number));
+    let is_lone = matches!(key, "" | "Pause" | "Scroll_Lock" | "Print") || key.starts_with("XF86");
+    !is_held && !is_function && !is_lone
+}
+
 fn step(p: &ParameterValue, steps: Steps, direction: f32) -> f32 {
     let range = p.max - p.min;
     if range.is_nan() || range <= 0.0 {
@@ -251,6 +263,26 @@ mod tests {
         assert_eq!(held.at_rest(&p), Some(0.0));
         assert_eq!(bound(KeyAction::Toggle, 0.0).at_rest(&p), None);
         assert_eq!(bound(KeyAction::HoldSet, 0.3).at_rest(&p), None);
+    }
+
+    #[test]
+    fn keys_for_typing_need_ctrl_alt_or_super() {
+        for trigger in ["g", "SHIFT+g", "SHIFT+1", "space", "KP_5", "SHIFT+Tab", "Return"] {
+            assert!(is_for_typing(trigger), "{trigger}");
+        }
+        for trigger in [
+            "CTRL+g",
+            "ALT+SHIFT+g",
+            "SHIFT+LOGO+g",
+            "F9",
+            "SHIFT+F13",
+            "Pause",
+            "Print",
+            "XF86AudioPlay",
+            "",
+        ] {
+            assert!(!is_for_typing(trigger), "{trigger}");
+        }
     }
 
     #[test]

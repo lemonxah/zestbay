@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 use super::key_trigger;
+use crate::key_bindings::is_for_typing;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Param {
@@ -63,6 +64,8 @@ pub struct KeyBindingInfo {
 pub struct KeyInfo {
     pub status: String,
     pub hyprland: bool,
+    #[serde(rename = "canConfigure")]
+    pub can_configure: bool,
     pub bindings: Vec<KeyBindingInfo>,
 }
 
@@ -71,6 +74,7 @@ impl Default for KeyInfo {
         Self {
             status: "off".into(),
             hyprland: false,
+            can_configure: false,
             bindings: Vec::new(),
         }
     }
@@ -93,6 +97,10 @@ impl KeyInfo {
             .first()
             .map(|b| b.action.clone())
             .unwrap_or_else(|| "toggle".into())
+    }
+
+    pub fn needs_desktop_key(&self, binding: &KeyBindingInfo) -> bool {
+        self.can_configure && !self.hyprland && self.status == "active" && binding.key.is_empty()
     }
 
     pub fn copy_text(&self, binding: &KeyBindingInfo) -> String {
@@ -462,7 +470,10 @@ pub fn key_note(binding: &KeyBindingInfo, info: &KeyInfo) -> String {
     if info.hyprland {
         return "Add this to your Hyprland config:".into();
     }
-    "If the key does nothing, choose one for ZestBay in your desktop's shortcut settings.".into()
+    if is_for_typing(&binding.trigger) {
+        return "This key is for typing, so your desktop may not assign it. Press KEY and choose one with Ctrl, Alt or Super, or a function key.".into();
+    }
+    "Your desktop has not assigned a key to this yet. Until it does, pressing the key may do nothing. Allow or choose the key in your desktop's shortcut settings.".into()
 }
 
 pub fn count_text(filter: &str, matches: usize, total: usize) -> String {
@@ -620,6 +631,29 @@ mod tests {
         info.hyprland = true;
         assert_eq!(key_note(&b, &info), "Add this to your Hyprland config:");
         assert_eq!(info.copy_text(&b), "bind = SUPER, F9, global, zestbay:fade-up");
+    }
+
+    #[test]
+    fn a_key_the_desktop_has_not_assigned_offers_its_settings() {
+        let mut info = KeyInfo::parse(
+            r#"{"status":"active","hyprland":false,"canConfigure":true,"bindings":[{"id":"talk","portIndex":4,"action":"momentary","value":null,"trigger":"CTRL+F9","key":""}]}"#,
+        );
+        let waiting = info.bindings[0].clone();
+        assert!(info.needs_desktop_key(&waiting));
+        assert!(key_note(&waiting, &info).starts_with("Your desktop has not assigned a key"));
+        let typed = KeyBindingInfo { trigger: "SHIFT+g".into(), ..waiting.clone() };
+        assert!(key_note(&typed, &info).starts_with("This key is for typing"));
+        let assigned = KeyBindingInfo { key: "Ctrl+F9".into(), ..waiting.clone() };
+        assert!(!info.needs_desktop_key(&assigned));
+        assert_eq!(key_note(&assigned, &info), "");
+        info.can_configure = false;
+        assert!(!info.needs_desktop_key(&waiting));
+        info.can_configure = true;
+        info.status = "starting".into();
+        assert!(!info.needs_desktop_key(&waiting));
+        info.status = "active".into();
+        info.hyprland = true;
+        assert!(!info.needs_desktop_key(&waiting));
     }
 
     #[test]

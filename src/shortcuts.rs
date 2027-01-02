@@ -10,6 +10,7 @@ const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const APP_ID: &str = "zestbay";
+const CONFIGURE_SINCE: u32 = 2;
 
 pub const MASTER_PREFIX: &str = "master-volume-";
 
@@ -92,6 +93,7 @@ struct Shared {
     status: Mutex<Status>,
     keys: Mutex<HashMap<String, String>>,
     stop: AtomicBool,
+    can_configure: AtomicBool,
     session: Mutex<Option<(Connection, String)>>,
 }
 
@@ -132,6 +134,7 @@ impl Shortcuts {
             status: Mutex::new(Status::Starting),
             keys: Mutex::new(HashMap::new()),
             stop: AtomicBool::new(false),
+            can_configure: AtomicBool::new(false),
             session: Mutex::new(None),
         });
         if let Some(previous) = &previous {
@@ -178,6 +181,26 @@ impl Shortcuts {
     pub fn key(&self, id: &str) -> Option<String> {
         lock(&self.shared.keys).get(id).cloned()
     }
+
+    pub fn can_configure(&self) -> bool {
+        self.shared.can_configure.load(Ordering::Acquire) && self.status() == Status::Active
+    }
+
+    pub fn configure(&self, failed: impl FnOnce(String) + Send + 'static) {
+        let Some((connection, session)) = lock(&self.shared.session).clone() else {
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("global-shortcuts-configure".into())
+            .spawn(move || {
+                if let Err(e) = open_settings(&connection, &session) {
+                    failed(format!("The desktop did not open its shortcut settings: {e}"));
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("Could not ask for the shortcut settings: {e}");
+        }
+    }
 }
 
 impl Drop for Shortcuts {
@@ -191,6 +214,12 @@ impl Drop for Shortcuts {
             .name("global-shortcuts-close".into())
             .spawn(move || shared.close());
     }
+}
+
+fn open_settings(connection: &Connection, session: &str) -> zbus::Result<()> {
+    let session = ObjectPath::try_from(session)?;
+    let options: HashMap<&str, Value> = HashMap::new();
+    Proxy::new(connection, DESTINATION, PATH, INTERFACE)?.call("ConfigureShortcuts", &(session, "", options))
 }
 
 struct Worker {
@@ -248,9 +277,10 @@ impl Worker {
             log::debug!("Portal app registration skipped: {e}");
         }
         let proxy = Proxy::new(&connection, DESTINATION, PATH, INTERFACE).map_err(|e| e.to_string())?;
-        proxy
+        let version = proxy
             .get_property::<u32>("version")
             .map_err(|_| "the desktop portal has no GlobalShortcuts support".to_string())?;
+        self.shared.can_configure.store(version >= CONFIGURE_SINCE, Ordering::Release);
         let sender = connection
             .unique_name()
             .map(|n| n.as_str().trim_start_matches(':').replace('.', "_"))

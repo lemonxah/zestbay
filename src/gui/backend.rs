@@ -357,6 +357,7 @@ orders! {
     follow_graph_tempo(on: bool);
     keep_plugin_off(stable_id: String);
     open_plugin_ui(node_id: u32);
+    open_shortcut_settings();
     reassign_midi_mapping();
     refresh_extension_catalog(force: bool);
     remove_key_binding(id: String);

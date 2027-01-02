@@ -15,6 +15,7 @@ use crate::gui::Element;
 use crate::gui::backend::shown::parse;
 use crate::gui::screen::{window_settings, Action, Cx, Vcx, Window};
 use crate::gui::widgets::{MenuKey, MenuState};
+use crate::key_bindings::is_for_typing;
 use crate::ui::controller::{AppController, UiSignal};
 use logic::{KeyInfo, MidiInfo, Param, VolumeInfo, MUTE_MODES};
 
@@ -65,6 +66,7 @@ pub enum Msg {
     RemoveMidi(u32),
     MidiMomentary(u32, bool),
     RemoveKey(String),
+    DesktopKeys,
     KeyMomentary(String, bool),
     StartCapture(u32, &'static str),
     Captured(Key, Location, Modifiers),
@@ -83,6 +85,12 @@ pub enum Msg {
 enum OpenMenu {
     Key { port: u32, value: Option<f64> },
     MuteSwitch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rejected {
+    Unknown,
+    ForTyping,
 }
 
 struct Conflict {
@@ -104,7 +112,7 @@ pub struct State {
     midi_learn: Option<(u64, u32)>,
     keys: KeyInfo,
     capture: Option<(u32, String)>,
-    key_rejected: bool,
+    key_rejected: Option<Rejected>,
     conflict: Option<Conflict>,
     filter: String,
     volume: VolumeInfo,
@@ -196,7 +204,7 @@ impl Default for State {
             midi_learn: None,
             keys: KeyInfo::default(),
             capture: None,
-            key_rejected: false,
+            key_rejected: None,
             conflict: None,
             filter: String::new(),
             volume: VolumeInfo::default(),
@@ -431,14 +439,14 @@ impl State {
         cx.ctl().cancel_midi_learn();
         self.clear_midi_learn_state();
         self.capture = Some((port, action));
-        self.key_rejected = false;
+        self.key_rejected = None;
         self.restart_blink();
         hooks::unfocus(self.my_inputs())
     }
 
     fn end_capture(&mut self) {
         self.capture = None;
-        self.key_rejected = false;
+        self.key_rejected = None;
     }
 
     fn focus_taken(&mut self) {
@@ -456,8 +464,12 @@ impl State {
             return;
         }
         let trigger = key_trigger::from_key(&key, location, modifiers);
-        if trigger.is_empty() {
-            self.key_rejected = true;
+        self.key_rejected = match trigger.as_str() {
+            "" => Some(Rejected::Unknown),
+            trigger if is_for_typing(trigger) => Some(Rejected::ForTyping),
+            _ => None,
+        };
+        if self.key_rejected.is_some() {
             return;
         }
         let (Some(instance), Some((port, action))) = (self.instance_id, self.capture.clone()) else {
@@ -633,6 +645,7 @@ impl State {
                     cx.ctl().set_midi_mapping_mode(instance, port, mode.to_string());
                 }
             }
+            Msg::DesktopKeys => cx.ctl().open_shortcut_settings(),
             Msg::RemoveKey(id) => {
                 cx.ctl().remove_key_binding(id);
                 self.load_params(cx);
@@ -815,7 +828,18 @@ mod tests {
     fn a_key_that_cannot_be_used_asks_for_another_one() {
         let mut state = waiting_for_a_key();
         assert!(send(&mut state, pressed(Key::Character("\u{20ac}".into()), Modifiers::empty())));
-        assert!(state.is_capturing(PORT) && state.key_rejected);
+        assert!(state.is_capturing(PORT) && state.key_rejected == Some(Rejected::Unknown));
+    }
+
+    #[test]
+    fn a_key_for_typing_is_refused_until_ctrl_alt_or_super_is_held() {
+        let mut state = waiting_for_a_key();
+        for (key, modifiers) in [("g", Modifiers::empty()), ("G", Modifiers::SHIFT)] {
+            assert!(send(&mut state, pressed(Key::Character(key.into()), modifiers)));
+            assert!(state.is_capturing(PORT) && state.key_rejected == Some(Rejected::ForTyping));
+        }
+        assert!(send(&mut state, pressed(Key::Character("G".into()), Modifiers::SHIFT | Modifiers::LOGO)));
+        assert!(!state.is_capturing(PORT));
     }
 
     #[test]
